@@ -26,6 +26,7 @@ import TrelicaWeldingHead, { getLocalMachineElectrodes, getLocalElectrodeHistory
 import DailyProductionReportSheetModal from './DailyProductionReportSheetModal';
 import MalhaConsumptionReportModal from './MalhaConsumptionReportModal';
 import TrelicaConsumptionReportModal, { TrelicaPackagesOperatorPanel } from './TrelicaConsumptionReportModal';
+import { WhatsAppAlertsModal } from './WhatsAppAlertsModal';
 import {
     CalendarIcon, PlusIcon, ChevronRightIcon, XIcon, ArrowLeftIcon,
     TrashIcon, PlayIcon, CheckCircleIcon, ClockIcon, ChartBarIcon,
@@ -311,6 +312,7 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
     const [lotWeightInput, setLotWeightInput] = useState<string>('');
     const [measuredGaugeInput, setMeasuredGaugeInput] = useState<string>('');
     const [isSavingLotWeight, setIsSavingLotWeight] = useState(false);
+    const [showWhatsAppAlertsModal, setShowWhatsAppAlertsModal] = useState(false);
 
     const handleOpenWeighLot = (op: ProductionOrderData, lotId: string, lotName: string, entryWeight: number) => {
         setWeighingLotModal({
@@ -5572,6 +5574,19 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                             </div>
                         )}
 
+                        {/* Botão Alertas WhatsApp (apenas para Gestor/Admin) */}
+                        {!isViewer && (currentUser?.role === 'gestor' || currentUser?.role === 'admin') && (
+                            <button
+                                type="button"
+                                onClick={() => setShowWhatsAppAlertsModal(true)}
+                                className="font-black text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 transition-all shadow-sm active:scale-95 whitespace-nowrap bg-emerald-600/85 hover:bg-emerald-500 text-white border border-emerald-400/40 cursor-pointer"
+                                title="Configurar alertas automáticos de paradas e retomadas no WhatsApp"
+                            >
+                                <span>📲</span>
+                                <span>WhatsApp</span>
+                            </button>
+                        )}
+
                         {/* Botão Tela Cheia / Foco Total */}
                         <button
                             onClick={handleToggleFullscreen}
@@ -5593,6 +5608,12 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                                 </>
                             )}
                         </button>
+
+                        <WhatsAppAlertsModal
+                            isOpen={showWhatsAppAlertsModal}
+                            onClose={() => setShowWhatsAppAlertsModal(false)}
+                            showNotification={showNotification}
+                        />
 
                         {/* Botão Sair / Voltar do Sistema (Para modo Visualizador ou Foco Total) */}
                         {onLogout && (

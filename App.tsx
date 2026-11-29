@@ -41,6 +41,7 @@ import type { StockGauge, StickyNote } from './types';
 
 import { fetchTable, insertItem, updateItem, deleteItem, deleteItemByColumn, updateItemByColumn, mapToCamelCase, fetchByColumn, deductTrelicaSpoolStandConsumption, fetchPcpShiftConfig, fetchPcpHolidays } from './services/supabaseService';
 import { DEFAULT_GLOBAL_SHIFT_CONFIG, DEFAULT_MACHINE_SHIFTS, checkMachineShiftStatus, resolveMachineShiftConfig } from './services/shiftConfigService';
+import { notifyMachineStopped, notifyMachineResumed } from './services/whatsappAlertService';
 import { useAllRealtimeSubscriptions } from './hooks/useSupabaseRealtime';
 import { getDeviceId, getDeviceInfo, getFocusStatus, getPageFriendlyName } from './utils/deviceTracker';
 
@@ -3119,6 +3120,7 @@ const App: React.FC = () => {
             const updatedOrder = await updateItem<ProductionOrderData>('production_orders', orderId, updates);
             setProductionOrders(prev => prev.map(o => o.id === orderId ? updatedOrder : o));
             showNotification('Parada registrada.', 'success');
+            notifyMachineStopped(order.scheduledMachine || (order.machine as string) || 'Máquina', reason, order.orderNumber);
         } catch (error) {
             showNotification('Erro ao registrar parada.', 'error');
         }
@@ -3130,16 +3132,21 @@ const App: React.FC = () => {
         const order = fetchedOrders[0];
         if (!order) return;
 
+        // Capturar a última parada aberta para calcular duração exata no alerta WhatsApp
+        const lastOpenStop = [...(order.downtimeEvents || [])].reverse().find(e => !e.resumeTime);
+
         // Close ALL open downtime events
         const newEvents = (order.downtimeEvents || []).map(event =>
             !event.resumeTime ? { ...event, resumeTime: now, justification } : event
         );
 
         // Trefila requirement: machine must be in "Troca de Rolo" if no lot is active
+        let autoEnteredRollChange = false;
         if (order.machine.startsWith('Trefila') && (!order.activeLotProcessing || !order.activeLotProcessing.lotId)) {
             const lastClosedReason = (order.downtimeEvents || []).filter(e => !e.resumeTime).map(e => e.reason).pop();
             if (lastClosedReason !== 'Troca de Rolo / Preparação') {
                 newEvents.push({ stopTime: now, resumeTime: null, reason: 'Troca de Rolo / Preparação' });
+                autoEnteredRollChange = true;
             }
         }
 
@@ -3147,6 +3154,10 @@ const App: React.FC = () => {
             const updatedOrder = await updateItem<ProductionOrderData>('production_orders', orderId, { downtimeEvents: newEvents });
             setProductionOrders(prev => prev.map(o => o.id === orderId ? updatedOrder : o));
             showNotification('Produção retomada.', 'success');
+            if (!autoEnteredRollChange) {
+                const durMs = lastOpenStop?.stopTime ? Math.max(0, new Date(now).getTime() - new Date(lastOpenStop.stopTime).getTime()) : 0;
+                notifyMachineResumed(order.scheduledMachine || (order.machine as string) || 'Máquina', durMs, order.orderNumber, lastOpenStop?.reason);
+            }
         } catch (error) {
             showNotification('Erro ao retomar produção.', 'error');
         }
@@ -3157,6 +3168,8 @@ const App: React.FC = () => {
         const fetchedOrders = await fetchByColumn<ProductionOrderData>('production_orders', 'id', orderId);
         const order = fetchedOrders[0];
         if (!order) return;
+
+        const lastOpenStop = [...(order.downtimeEvents || [])].reverse().find(e => !e.resumeTime);
 
         // Close ALL open downtime events
         const newEvents = (order.downtimeEvents || []).map(event =>
@@ -3172,6 +3185,10 @@ const App: React.FC = () => {
             const updatedOrder = await updateItem<ProductionOrderData>('production_orders', orderId, updates);
             setProductionOrders(prev => prev.map(o => o.id === orderId ? updatedOrder : o));
             showNotification('Processamento de lote iniciado.', 'success');
+            if (lastOpenStop?.stopTime) {
+                const durMs = Math.max(0, new Date(now).getTime() - new Date(lastOpenStop.stopTime).getTime());
+                notifyMachineResumed(order.scheduledMachine || (order.machine as string) || 'Máquina', durMs, order.orderNumber, lastOpenStop.reason);
+            }
         } catch (error) {
             showNotification('Erro ao iniciar lote.', 'error');
         }
@@ -3216,6 +3233,7 @@ const App: React.FC = () => {
             }
 
             showNotification('Processamento de lote finalizado.', 'success');
+            notifyMachineStopped(order.scheduledMachine || (order.machine as string) || 'Máquina', 'Troca de Rolo / Preparação', order.orderNumber);
         } catch (error) {
             showNotification('Erro ao finalizar lote.', 'error');
         }

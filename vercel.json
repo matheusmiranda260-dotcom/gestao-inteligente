@@ -5,7 +5,7 @@
             "destination": "https://lumgdncfbznjgvtsriwp.supabase.co/:path*"
         },
         {
-            "source": "/(.*)",
+            "source": "/((?!api/|supabase-proxy/).*)",
             "destination": "/index.html"
         }
     ]
