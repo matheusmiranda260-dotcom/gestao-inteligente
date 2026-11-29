@@ -313,6 +313,10 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
     const [measuredGaugeInput, setMeasuredGaugeInput] = useState<string>('');
     const [isSavingLotWeight, setIsSavingLotWeight] = useState(false);
     const [showWhatsAppAlertsModal, setShowWhatsAppAlertsModal] = useState(false);
+    const [mobileDayIndex, setMobileDayIndex] = useState<number>(() => {
+        const d = new Date().getDay(); // 1=Seg .. 5=Sex
+        return d >= 1 && d <= 5 ? d - 1 : 0;
+    });
 
     const handleOpenWeighLot = (op: ProductionOrderData, lotId: string, lotName: string, entryWeight: number) => {
         setWeighingLotModal({
@@ -5436,52 +5440,54 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
 
             {/* COLUNA PRINCIPAL: TIMELINE PCP SEMANAL */}
             <div className={`flex-1 pcp-glass rounded-2xl border border-blue-200/80 shadow-xl flex flex-col overflow-hidden relative ${isLargeZoom ? 'pcp-zoom-large' : ''
-                } ${isPcpFullscreen ? 'h-full flex-1' : 'h-[calc(100vh-112px)]'
+                } ${isPcpFullscreen ? 'h-full flex-1' : 'min-h-[calc(100vh-88px)] md:h-[calc(100vh-112px)]'
                 }`}>
 
                 {/* Cabeçalho de Controle e Ações (Identidade Ita Aços: Azul Royal + Faixa Laranja + Branco) */}
-                <div className="py-2 px-3 sm:px-3.5 border-b border-blue-900/40 flex flex-col sm:flex-row items-center justify-between gap-2.5 shrink-0 bg-gradient-to-r from-[#0C2B68] via-[#103E8C] to-[#0A2454] relative text-white shadow-md">
+                <div className="py-2 px-2.5 sm:px-3.5 border-b border-blue-900/40 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-[#0C2B68] via-[#103E8C] to-[#0A2454] relative text-white shadow-md">
                     {/* Faixa decorativa superior Laranja Ita Aços */}
                     <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-orange-500 via-amber-400 to-orange-600" />
 
                     {/* Título com Logo Ita Aços + Setor Trefila + Power by MSM */}
-                    <div className="flex items-center gap-3.5">
-                        {/* Logo Ita Aços em card com acabamento clean */}
-                        <div className="bg-white/95 px-3 py-1.5 rounded-xl border border-white/40 shadow-md backdrop-blur-sm flex items-center justify-center shrink-0 hover:bg-white transition-all">
-                            <img
-                                src="/ita-acos-logo.png"
-                                alt="Logo Grupo Ita Aços"
-                                className="h-7 sm:h-8 w-auto object-contain"
-                            />
-                        </div>
-
-                        <div className="flex flex-col justify-center">
-                            <div className="flex items-center gap-2 flex-wrap">
-                                <h1 className="text-sm sm:text-base font-black tracking-wider uppercase text-white drop-shadow-sm flex items-center gap-1.5">
-                                    Planejamento Semanal
-                                </h1>
-                                <span className="text-[9.5px] font-black uppercase text-white bg-gradient-to-r from-orange-500 via-orange-600 to-amber-500 px-2.5 py-0.5 rounded-full shadow-sm tracking-widest border border-orange-300/40">
-                                    Setor Trefila
-                                </span>
-                                {isViewer && (
-                                    <span className="text-[9.5px] font-black uppercase text-amber-950 bg-gradient-to-r from-amber-300 via-amber-200 to-yellow-300 px-2.5 py-0.5 rounded-full shadow-sm tracking-wider border border-amber-400 flex items-center gap-1">
-                                        👁️ Modo Visualizador (Somente Leitura)
-                                    </span>
-                                )}
+                    <div className="flex items-center justify-between md:justify-start gap-2.5 sm:gap-3.5">
+                        <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+                            {/* Logo Ita Aços em card com acabamento clean */}
+                            <div className="bg-white/95 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl border border-white/40 shadow-md backdrop-blur-sm flex items-center justify-center shrink-0 hover:bg-white transition-all">
+                                <img
+                                    src="/ita-acos-logo.png"
+                                    alt="Logo Grupo Ita Aços"
+                                    className="h-6 sm:h-8 w-auto object-contain"
+                                />
                             </div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                                <p className="text-[10px] text-blue-200/90 font-medium tracking-wide flex items-center gap-1.5">
-                                    <span>Painel de Produção</span>
-                                    <span className="text-blue-400/80">•</span>
-                                    <span className="text-orange-300 font-extrabold tracking-wider">Power by MSM</span>
-                                </p>
+
+                            <div className="flex flex-col justify-center min-w-0">
+                                <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                                    <h1 className="text-xs sm:text-base font-black tracking-wider uppercase text-white drop-shadow-sm flex items-center gap-1.5 truncate">
+                                        Planejamento Semanal
+                                    </h1>
+                                    <span className="text-[8.5px] sm:text-[9.5px] font-black uppercase text-white bg-gradient-to-r from-orange-500 via-orange-600 to-amber-500 px-2 py-0.5 rounded-full shadow-sm tracking-widest border border-orange-300/40">
+                                        Setor Trefila
+                                    </span>
+                                    {isViewer && (
+                                        <span className="text-[9px] font-black uppercase text-amber-950 bg-gradient-to-r from-amber-300 via-amber-200 to-yellow-300 px-2 py-0.5 rounded-full shadow-sm tracking-wider border border-amber-400 flex items-center gap-1">
+                                            👁️ Visualizador
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="hidden sm:flex items-center gap-1.5 mt-0.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                    <p className="text-[10px] text-blue-200/90 font-medium tracking-wide flex items-center gap-1.5">
+                                        <span>Painel de Produção</span>
+                                        <span className="text-blue-400/80">•</span>
+                                        <span className="text-orange-300 font-extrabold tracking-wider">Power by MSM</span>
+                                    </p>
+                                </div>
                             </div>
                         </div>
                     </div>
 
                     {/* Controles: Navegação da Semana & Botões de Ação */}
-                    <div className="flex items-center flex-wrap gap-2.5">
+                    <div className="flex items-center justify-between md:justify-end flex-wrap gap-1.5 sm:gap-2.5">
 
                         {/* Seletor de Semanas */}
                         <div className="flex items-center gap-1.5 bg-blue-950/70 p-1 rounded-xl border border-blue-400/30 text-white shadow-inner">
@@ -5587,10 +5593,10 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                             </button>
                         )}
 
-                        {/* Botão Tela Cheia / Foco Total */}
+                        {/* Botão Tela Cheia / Foco Total (oculto no celular) */}
                         <button
                             onClick={handleToggleFullscreen}
-                            className={`font-black text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 transition-all shadow-sm active:scale-95 whitespace-nowrap ${isPcpFullscreen
+                            className={`hidden md:flex font-black text-xs px-3 py-2 rounded-xl items-center gap-1.5 transition-all shadow-sm active:scale-95 whitespace-nowrap ${isPcpFullscreen
                                     ? 'bg-amber-500 text-white border border-amber-600 hover:bg-amber-600 shadow-[0_0_12px_rgba(245,158,11,0.3)]'
                                     : 'bg-blue-900/60 hover:bg-blue-800/80 text-blue-100 border border-blue-400/30'
                                 }`}
@@ -5630,8 +5636,263 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                     </div>
                 </div>
 
-                {/* Área da Timeline (Fundo Claro de Alta Legibilidade) */}
-                <div className="flex-1 min-h-0 overflow-hidden bg-[#F8FAFC] flex flex-col">
+                {/* VISÃO MOBILE DEDICADA (Celular < 768px): Abas de Dia + Cards de Máquinas em 100% da largura */}
+                <div className="md:hidden flex-1 flex flex-col bg-[#F1F5F9] overflow-y-auto">
+                    {/* Seletor de Dia da Semana (Seg a Sex) */}
+                    <div className="sticky top-0 z-20 bg-[#092354] border-b-2 border-orange-500 px-2 py-1.5 grid grid-cols-5 gap-1 shadow-md">
+                        {weekDays.map((day, idx) => {
+                            const dStr = formatDateString(day);
+                            const isTodayDay = dStr === formatDateString(new Date());
+                            const isHolidayDay = holidaysMap.has(dStr);
+                            const isSelected = mobileDayIndex === idx;
+                            const shortNames = ['SEG', 'TER', 'QUA', 'QUI', 'SEX'];
+                            return (
+                                <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => setMobileDayIndex(idx)}
+                                    className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all relative ${isSelected
+                                        ? 'bg-gradient-to-b from-orange-500 to-amber-500 text-white shadow-md scale-[1.02]'
+                                        : isTodayDay
+                                            ? 'bg-blue-800/80 text-amber-200 border border-amber-400/50'
+                                            : isHolidayDay
+                                                ? 'bg-rose-950/70 text-rose-200'
+                                                : 'bg-blue-950/60 text-blue-200'
+                                        }`}
+                                >
+                                    <span className="text-[10px] font-black tracking-wider">{shortNames[idx]}</span>
+                                    <span className="text-[11px] font-mono font-bold">{formatFriendlyDate(day)}</span>
+                                    {isTodayDay && (
+                                        <span className={`text-[7px] font-black uppercase px-1 rounded-full mt-0.5 ${isSelected ? 'bg-white text-orange-600' : 'bg-orange-500 text-white'}`}>
+                                            HOJE
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {/* Lista de Cards das Máquinas para o Dia Selecionado */}
+                    {(() => {
+                        const selectedDay = weekDays[mobileDayIndex] || weekDays[0];
+                        const selectedDayStr = formatDateString(selectedDay);
+                        const isHolidaySel = holidaysMap.has(selectedDayStr);
+                        const holidaySelName = holidaysMap.get(selectedDayStr) || '';
+
+                        return (
+                            <div className="p-3 space-y-3 pb-8">
+                                {isHolidaySel && (
+                                    <div className="bg-rose-50 border border-rose-200 text-rose-700 rounded-xl px-3 py-2 text-xs font-black flex items-center gap-2">
+                                        <span>🌴</span>
+                                        <span>Feriado / Folga: {holidaySelName}</span>
+                                    </div>
+                                )}
+
+                                {availableMachines.filter(mach => selectedMachinesFilter.includes(mach.name)).map((mach) => {
+                                    const machOps = scheduledOrders
+                                        .filter(op => op.scheduledMachine === mach.name || op.machine === mach.name)
+                                        .sort((a, b) => {
+                                            const aIsLive = a.status === 'in_progress' || a.status === 'Em Produção';
+                                            const bIsLive = b.status === 'in_progress' || b.status === 'Em Produção';
+                                            if (aIsLive && !bIsLive) return -1;
+                                            if (!aIsLive && bIsLive) return 1;
+                                            return (a.plannedStartDate || '').localeCompare(b.plannedStartDate || '');
+                                        });
+
+                                    const dayOps = machOps.filter(op => {
+                                        const isLiveOp = op.status === 'in_progress' || op.status === 'Em Produção';
+                                        const st = op.plannedStartDate || '';
+                                        const en = op.plannedEndDate || st;
+                                        if (st && en && selectedDayStr >= st && selectedDayStr <= en) return true;
+                                        const statsCheck = getOpDayStats(op, selectedDay, mach.name);
+                                        if (statsCheck.produced > 0 && statsCheck.status !== 'planned') return true;
+                                        return isLiveOp && selectedDayStr === formatDateString(liveNow);
+                                    });
+
+                                    const displayOps = dayOps.length > 0 ? dayOps : machOps.slice(0, 1);
+                                    const liveOp = getMachineOperator(mach.name);
+                                    const liveSt = machineLiveStatus.find(m => m.machine === mach.name);
+
+                                    const liveBadge = liveSt?.state === 'stopped'
+                                        ? { label: `PARADA${liveSt.reason ? ` • ${liveSt.reason}` : ''}`, cls: 'bg-rose-100 text-rose-700 border-rose-300' }
+                                        : liveSt?.state === 'prep'
+                                            ? { label: 'SETUP / PREPARAÇÃO', cls: 'bg-amber-100 text-amber-800 border-amber-300' }
+                                            : liveOp
+                                                ? { label: `EM PRODUÇÃO • ${liveOp.displayName || liveOp.name}`, cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' }
+                                                : { label: 'TURNO ENCERRADO', cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+
+                                    return (
+                                        <div
+                                            key={mach.name}
+                                            className={`bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden border-l-4 ${mach.color}`}
+                                        >
+                                            {/* Topo do Card da Máquina */}
+                                            <div className="px-3.5 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <div className="flex items-center gap-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => !isViewer && handleOpenMachineShiftModal(mach.name)}
+                                                            className="text-base font-black text-blue-950 tracking-wide flex items-center gap-1"
+                                                        >
+                                                            <span>{mach.name}</span>
+                                                            {!isViewer && <span className="text-xs text-blue-600">⚙️</span>}
+                                                        </button>
+                                                    </div>
+                                                    <div className={`inline-flex items-center gap-1.5 mt-1 px-2 py-0.5 rounded-full border text-[10px] font-black uppercase max-w-full truncate ${liveBadge.cls}`}>
+                                                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${liveSt?.state === 'stopped' ? 'bg-rose-500 animate-ping' : liveOp ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                                                        <span className="truncate">{liveBadge.label}</span>
+                                                    </div>
+                                                </div>
+
+                                                {!isViewer && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleOpenCreateModal(mach.name)}
+                                                        className="w-9 h-9 rounded-xl bg-blue-900 text-white flex items-center justify-center shadow-sm active:scale-95 shrink-0"
+                                                        title={`Criar OP para ${mach.name}`}
+                                                    >
+                                                        <PlusIcon className="w-4 h-4" />
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            {/* OPs da Máquina no Dia Selecionado */}
+                                            {displayOps.length === 0 ? (
+                                                <div className="p-4 text-center text-xs font-bold text-slate-400">
+                                                    Nenhuma OP programada para esta máquina.
+                                                </div>
+                                            ) : (
+                                                <div className="divide-y divide-slate-100">
+                                                    {displayOps.map((op) => {
+                                                        const dayStats = getOpDayStats(op, selectedDay, mach.name);
+                                                        const isTrefilaOp = mach.name.startsWith('Trefila');
+                                                        const targetTotal = isTrefilaOp
+                                                            ? (Number(op.totalWeight) || 0)
+                                                            : (Number(op.quantityToProduce) || 0);
+                                                        const producedTotal = isTrefilaOp
+                                                            ? (Number(op.actualProducedWeight || op.totalProducedWeight) || 0)
+                                                            : (Number(op.actualProducedQuantity) || 0);
+                                                        const pct = targetTotal > 0 ? Math.min(100, Math.round((producedTotal / targetTotal) * 100)) : 0;
+                                                        const opTitle = op.productDescription || op.trelicaModel || op.malhaModel || (isTrefilaOp ? `CA-60 ${op.targetBitola || ''}mm` : 'Ordem de Produção');
+                                                        const isPlanned = dayStats.status === 'planned';
+                                                        const isLiveCard = dayStats.status === 'live';
+
+                                                        return (
+                                                            <div key={op.id} className="p-3.5 space-y-3">
+                                                                {/* Identificação da OP + Progresso Geral */}
+                                                                <div>
+                                                                    <div className="flex items-center justify-between gap-2">
+                                                                        <span className="text-xs font-black text-blue-900 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-lg">
+                                                                            #{op.orderNumber}#
+                                                                        </span>
+                                                                        <span className="text-[11px] font-mono font-bold text-slate-500">
+                                                                            {producedTotal.toLocaleString('pt-BR')} / {targetTotal.toLocaleString('pt-BR')} {dayStats.unit} ({pct}%)
+                                                                        </span>
+                                                                    </div>
+                                                                    <p className="text-xs font-bold text-slate-700 mt-1 leading-snug">
+                                                                        {opTitle}
+                                                                    </p>
+                                                                    <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1.5">
+                                                                        <div
+                                                                            className={`h-full rounded-full ${pct >= 100 ? 'bg-emerald-500' : 'bg-blue-600'}`}
+                                                                            style={{ width: `${pct}%` }}
+                                                                        />
+                                                                    </div>
+                                                                </div>
+
+                                                                {/* Bloco de Produção e Estatísticas do Dia */}
+                                                                <div className={`rounded-xl p-3 border ${isLiveCard
+                                                                    ? 'bg-gradient-to-br from-blue-600 to-blue-700 text-white border-blue-500 shadow-md'
+                                                                    : isPlanned
+                                                                        ? 'bg-amber-50/70 text-amber-900 border-amber-200 border-dashed'
+                                                                        : 'bg-emerald-50/70 text-emerald-950 border-emerald-200'
+                                                                    }`}>
+                                                                    <div className="flex items-center justify-between">
+                                                                        <div>
+                                                                            <div className={`text-[10px] font-black uppercase tracking-wider ${isLiveCard ? 'text-blue-100' : isPlanned ? 'text-amber-600' : 'text-emerald-700'}`}>
+                                                                                {isLiveCard ? '🟢 Produzido Hoje (Ao Vivo)' : isPlanned ? '📅 Meta Planejada' : '✅ Produzido no Dia'}
+                                                                            </div>
+                                                                            <div className="text-2xl font-black tracking-tight mt-0.5">
+                                                                                {isPlanned ? '~' : ''}{Math.round(dayStats.produced || 0).toLocaleString('pt-BR')} <span className="text-sm font-bold">{dayStats.unit}</span>
+                                                                            </div>
+                                                                        </div>
+                                                                        {dayStats.operatorName && (
+                                                                            <span className={`text-[10px] font-bold px-2 py-1 rounded-lg ${isLiveCard ? 'bg-white/15 text-white' : 'bg-white/80 text-slate-700 border border-slate-200'}`}>
+                                                                                👤 {dayStats.operatorName}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+
+                                                                    {!isPlanned && (
+                                                                        <div className={`grid grid-cols-2 gap-2 mt-2.5 pt-2.5 border-t ${isLiveCard ? 'border-white/20' : 'border-emerald-200/80'}`}>
+                                                                            <div className={`rounded-lg px-2.5 py-1.5 ${isLiveCard ? 'bg-white/10' : 'bg-white/80'}`}>
+                                                                                <div className={`text-[9px] font-black uppercase ${isLiveCard ? 'text-blue-100' : 'text-slate-400'}`}>Tempo Efetivo</div>
+                                                                                <div className="text-xs font-mono font-black">{dayStats.effectiveFormatted || '0m'}</div>
+                                                                            </div>
+                                                                            <div className={`rounded-lg px-2.5 py-1.5 ${isLiveCard ? 'bg-white/10' : 'bg-white/80'}`}>
+                                                                                <div className={`text-[9px] font-black uppercase ${isLiveCard ? 'text-blue-100' : 'text-slate-400'}`}>Tempo Parado</div>
+                                                                                <div className="text-xs font-mono font-black">{dayStats.downtimeFormatted || '0m'}</div>
+                                                                            </div>
+                                                                            <div className={`rounded-lg px-2.5 py-1.5 ${isLiveCard ? 'bg-white/10' : 'bg-white/80'}`}>
+                                                                                <div className={`text-[9px] font-black uppercase ${isLiveCard ? 'text-blue-100' : 'text-slate-400'}`}>Ritmo</div>
+                                                                                <div className="text-xs font-mono font-black">
+                                                                                    {dayStats.ratePerHour > 0 ? `${Math.round(dayStats.ratePerHour).toLocaleString('pt-BR')} ${dayStats.rateUnit}` : '—'}
+                                                                                </div>
+                                                                            </div>
+                                                                            <div className={`rounded-lg px-2.5 py-1.5 ${isLiveCard ? 'bg-white/10' : 'bg-white/80'}`}>
+                                                                                <div className={`text-[9px] font-black uppercase ${isLiveCard ? 'text-blue-100' : 'text-slate-400'}`}>Velocidade</div>
+                                                                                <div className="text-xs font-mono font-black">
+                                                                                    {dayStats.speedFormatted ? `${dayStats.speedFormatted} ${dayStats.speedUnit}` : '—'}
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+
+                                                                {/* Botões de Ação Rápida */}
+                                                                <div className="grid grid-cols-2 gap-2">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setOfficialReportModalData({
+                                                                            op,
+                                                                            dateStr: selectedDayStr,
+                                                                            machine: mach.name,
+                                                                            initialProduced: dayStats.produced,
+                                                                            initialOperator: dayStats.operatorName,
+                                                                            initialDayStats: dayStats
+                                                                        })}
+                                                                        className="py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-black text-xs flex items-center justify-center gap-1.5 active:scale-95"
+                                                                    >
+                                                                        <span>📄</span>
+                                                                        <span>Relatório</span>
+                                                                    </button>
+                                                                    {!isViewer && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setDrawerOP(op)}
+                                                                            className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 font-black text-xs flex items-center justify-center gap-1.5 active:scale-95"
+                                                                        >
+                                                                            <span>⚙️</span>
+                                                                            <span>Detalhes OP</span>
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        );
+                    })()}
+                </div>
+
+                {/* Área da Timeline Desktop (Fundo Claro de Alta Legibilidade - 100% preservada no PC) */}
+                <div className="hidden md:flex flex-1 min-h-0 overflow-hidden bg-[#F8FAFC] flex-col">
 
                     {/* Cabeçalho dos Dias (Segunda a Sexta) com Destaque Corporativo Ita Aços */}
                     <div className="pcp-timeline-grid pcp-header-cell border-b-2 border-orange-500 relative z-30 shrink-0 shadow-sm">
