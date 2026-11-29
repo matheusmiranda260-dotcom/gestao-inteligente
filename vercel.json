@@ -5,7 +5,11 @@
             "destination": "https://lumgdncfbznjgvtsriwp.supabase.co/:path*"
         },
         {
-            "source": "/((?!api/|supabase-proxy/).*)",
+            "source": "/ntfy-proxy",
+            "destination": "https://ntfy.sh/"
+        },
+        {
+            "source": "/((?!api/|supabase-proxy/|ntfy-proxy).*)",
             "destination": "/index.html"
         }
     ]

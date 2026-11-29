@@ -116,6 +116,51 @@ const formatNowTimeBr = (): string => {
     }
 };
 
+const isLocalDevHost = (): boolean =>
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+const postToNtfy = async (payload: {
+    topic: string;
+    title: string;
+    message: string;
+    priority?: number;
+    tags?: string[];
+}): Promise<{ ok: boolean; error?: string }> => {
+    const body = JSON.stringify({
+        topic: payload.topic,
+        title: payload.title,
+        message: payload.message,
+        priority: payload.priority || 3,
+        ...(payload.tags && payload.tags.length > 0 ? { tags: payload.tags } : {}),
+    });
+
+    // Na Vercel usa /ntfy-proxy (passa pelo Fortinet); no localhost usa https://ntfy.sh/ direto
+    const endpoints = isLocalDevHost()
+        ? ['https://ntfy.sh/']
+        : ['/ntfy-proxy', 'https://ntfy.sh/'];
+
+    let lastError = 'Falha ao conectar ao serviço de notificações.';
+    for (const url of endpoints) {
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body,
+            });
+            const text = await res.text();
+            // ntfy.sh retorna JSON com "id" quando enviado com sucesso
+            if (res.ok && text.trim().startsWith('{')) {
+                return { ok: true };
+            }
+            lastError = `HTTP ${res.status}`;
+        } catch (err: any) {
+            lastError = err?.message || lastError;
+        }
+    }
+    return { ok: false, error: lastError };
+};
+
 const dispatchPushAlert = (payload: {
     topic: string;
     title: string;
@@ -123,16 +168,7 @@ const dispatchPushAlert = (payload: {
     priority?: number;
     tags?: string[];
 }): void => {
-    try {
-        fetch('/api/whatsapp-alert', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-            keepalive: true,
-        }).catch(() => {});
-    } catch {
-        // Nunca interrompe o fluxo de produção
-    }
+    postToNtfy(payload).catch(() => {});
 };
 
 export const notifyMachineStopped = (machine: string, reason: string, orderNumber?: string): void => {
@@ -190,34 +226,16 @@ export const notifyMachineResumed = (
 export const sendTestWhatsAppAlert = async (
     topic: string
 ): Promise<{ ok: boolean; error?: string }> => {
-    try {
-        const cleanTopic = sanitizeTopic(topic);
-        if (!cleanTopic) {
-            return { ok: false, error: 'Informe um nome de canal (ex: ita-acos-pcp-2026).' };
-        }
-        const timeStr = formatNowTimeBr();
-
-        const res = await fetch('/api/whatsapp-alert', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                topic: cleanTopic,
-                title: '✅ Alertas MSM Produção ativados!',
-                message: `Você receberá avisos aqui quando as máquinas pararem ou voltarem a produzir.\n⏰ Teste às ${timeStr}`,
-                priority: 3,
-                tags: ['white_check_mark'],
-                isTest: true,
-            }),
-        });
-
-        const text = await res.text();
-        try {
-            const parsed = JSON.parse(text);
-            return { ok: Boolean(parsed.ok), error: parsed.error };
-        } catch {
-            return { ok: false, error: 'O teste funciona na versão publicada (gestao-inteligente-three.vercel.app).' };
-        }
-    } catch (err: any) {
-        return { ok: false, error: err?.message || 'Erro de conexão.' };
+    const cleanTopic = sanitizeTopic(topic);
+    if (!cleanTopic) {
+        return { ok: false, error: 'Informe um nome de canal (ex: alertas_msm).' };
     }
+    const timeStr = formatNowTimeBr();
+    return postToNtfy({
+        topic: cleanTopic,
+        title: '✅ Alertas MSM Produção ativados!',
+        message: `Você receberá avisos aqui quando as máquinas pararem ou voltarem a produzir.\n⏰ Teste às ${timeStr}`,
+        priority: 3,
+        tags: ['white_check_mark'],
+    });
 };
