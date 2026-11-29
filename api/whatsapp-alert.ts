@@ -1,4 +1,4 @@
-// Vercel Serverless Function para envio gratuito de alertas WhatsApp via CallMeBot
+// Vercel Serverless Function para envio gratuito de notificações push via ntfy.sh
 // Roda no servidor da Vercel (contorna CORS e firewall Fortinet da fábrica)
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://lumgdncfbznjgvtsriwp.supabase.co';
@@ -19,18 +19,20 @@ export default async function handler(req: any, res: any) {
 
     try {
         const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+        const title = String(body.title || 'MSM Gestão de Produção').trim();
         const message = String(body.message || '').trim();
+        const priority = Number(body.priority) || 3;
+        const tags = Array.isArray(body.tags) ? body.tags : undefined;
         const isTest = Boolean(body.isTest);
 
         if (!message) {
             return res.status(400).json({ ok: false, error: 'Mensagem vazia.' });
         }
 
-        let phone = String(body.phone || '').replace(/\D/g, '');
-        let apikey = String(body.apikey || '').trim();
+        let topic = String(body.topic || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
 
-        // Se não vieram no body, busca a configuração salva no Supabase
-        if (!phone || !apikey) {
+        // Se não veio no body, busca o canal salvo no Supabase
+        if (!topic) {
             const cfgRes = await fetch(
                 `${SUPABASE_URL}/rest/v1/pcp_shift_config?id=eq.whatsapp_alerts&select=*`,
                 {
@@ -47,30 +49,40 @@ export default async function handler(req: any, res: any) {
                     if (!isTest && row.lunch_start !== 'enabled') {
                         return res.status(200).json({ ok: true, skipped: true, reason: 'Alertas desativados' });
                     }
-                    phone = phone || String(row.work_start || '').replace(/\D/g, '');
-                    apikey = apikey || String(row.work_end || '').trim();
+                    topic = String(row.work_start || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
                 }
             }
         }
 
-        if (!phone || !apikey) {
-            return res.status(200).json({ ok: false, skipped: true, error: 'WhatsApp não configurado.' });
+        if (!topic) {
+            return res.status(200).json({ ok: false, skipped: true, error: 'Canal ntfy não configurado.' });
         }
 
-        // Suporte a múltiplos números separados por vírgula (opcional futuro) ou único número
-        const callmebotUrl = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(phone)}&text=${encodeURIComponent(message)}&apikey=${encodeURIComponent(apikey)}`;
-        const cmRes = await fetch(callmebotUrl, { method: 'GET' });
-        const cmText = await cmRes.text();
+        const ntfyPayload: Record<string, any> = {
+            topic,
+            title,
+            message,
+            priority,
+        };
+        if (tags && tags.length > 0) {
+            ntfyPayload.tags = tags;
+        }
 
-        const hasError = !cmRes.ok || cmText.toLowerCase().includes('apikey is invalid') || cmText.toLowerCase().includes('error');
-        if (hasError) {
+        const ntfyRes = await fetch('https://ntfy.sh/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(ntfyPayload),
+        });
+
+        if (!ntfyRes.ok) {
+            const errText = await ntfyRes.text();
             return res.status(200).json({
                 ok: false,
-                error: cmText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200)
+                error: errText.slice(0, 200) || `HTTP ${ntfyRes.status}`,
             });
         }
 
-        return res.status(200).json({ ok: true, providerResponse: cmText.slice(0, 120) });
+        return res.status(200).json({ ok: true, topic });
     } catch (err: any) {
         return res.status(200).json({ ok: false, error: err?.message || 'Erro interno ao enviar alerta.' });
     }

@@ -2,8 +2,7 @@ import { supabase } from '../supabaseClient';
 
 export interface WhatsAppAlertConfig {
     enabled: boolean;
-    phone: string;
-    apikey: string;
+    topic: string;
     notifyStop: boolean;
     notifyResume: boolean;
     notifyRollChange: boolean;
@@ -11,8 +10,7 @@ export interface WhatsAppAlertConfig {
 
 const DEFAULT_CONFIG: WhatsAppAlertConfig = {
     enabled: false,
-    phone: '',
-    apikey: '',
+    topic: '',
     notifyStop: true,
     notifyResume: true,
     notifyRollChange: true,
@@ -21,6 +19,9 @@ const DEFAULT_CONFIG: WhatsAppAlertConfig = {
 const CACHE_TTL_MS = 60_000;
 let cachedConfig: WhatsAppAlertConfig | null = null;
 let cachedAt = 0;
+
+const sanitizeTopic = (raw?: string | null): string =>
+    String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
 
 const encodeFlags = (cfg: WhatsAppAlertConfig): string =>
     `stop:${cfg.notifyStop ? 1 : 0}|resume:${cfg.notifyResume ? 1 : 0}|roll:${cfg.notifyRollChange ? 1 : 0}`;
@@ -54,8 +55,7 @@ export const fetchWhatsAppAlertConfig = async (forceRefresh = false): Promise<Wh
         const flags = decodeFlags(data.lunch_end);
         cachedConfig = {
             enabled: data.lunch_start === 'enabled',
-            phone: String(data.work_start || '').replace(/\D/g, ''),
-            apikey: String(data.work_end || '').trim(),
+            topic: sanitizeTopic(data.work_start),
             ...flags,
         };
         cachedAt = Date.now();
@@ -66,12 +66,11 @@ export const fetchWhatsAppAlertConfig = async (forceRefresh = false): Promise<Wh
 };
 
 export const saveWhatsAppAlertConfig = async (cfg: WhatsAppAlertConfig): Promise<boolean> => {
-    const cleanPhone = String(cfg.phone || '').replace(/\D/g, '');
-    const cleanKey = String(cfg.apikey || '').trim();
+    const cleanTopic = sanitizeTopic(cfg.topic);
     const payload = {
         id: 'whatsapp_alerts',
-        work_start: cleanPhone,
-        work_end: cleanKey,
+        work_start: cleanTopic,
+        work_end: 'ntfy',
         lunch_start: cfg.enabled ? 'enabled' : 'disabled',
         lunch_end: encodeFlags(cfg),
         work_days: [1, 2, 3, 4, 5],
@@ -83,14 +82,13 @@ export const saveWhatsAppAlertConfig = async (cfg: WhatsAppAlertConfig): Promise
         .upsert(payload, { onConflict: 'id' });
 
     if (error) {
-        console.error('Erro ao salvar config WhatsApp:', error);
+        console.error('Erro ao salvar config de alertas:', error);
         return false;
     }
 
     cachedConfig = {
         ...cfg,
-        phone: cleanPhone,
-        apikey: cleanKey,
+        topic: cleanTopic,
     };
     cachedAt = Date.now();
     return true;
@@ -118,12 +116,18 @@ const formatNowTimeBr = (): string => {
     }
 };
 
-const dispatchWhatsAppAlert = (message: string, phone: string, apikey: string): void => {
+const dispatchPushAlert = (payload: {
+    topic: string;
+    title: string;
+    message: string;
+    priority?: number;
+    tags?: string[];
+}): void => {
     try {
         fetch('/api/whatsapp-alert', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message, phone, apikey }),
+            body: JSON.stringify(payload),
             keepalive: true,
         }).catch(() => {});
     } catch {
@@ -134,18 +138,22 @@ const dispatchWhatsAppAlert = (message: string, phone: string, apikey: string): 
 export const notifyMachineStopped = (machine: string, reason: string, orderNumber?: string): void => {
     const cleanReason = String(reason || '').trim();
     const reasonLower = cleanReason.toLowerCase();
-    // Ignorar eventos internos de sistema
     if (reasonLower.includes('final de turno') || reasonLower.includes('aguardando operador')) return;
 
     fetchWhatsAppAlertConfig()
         .then((cfg) => {
-            if (!cfg.enabled || !cfg.notifyStop || !cfg.phone || !cfg.apikey) return;
+            if (!cfg.enabled || !cfg.notifyStop || !cfg.topic) return;
             if (!cfg.notifyRollChange && reasonLower.includes('troca de rolo')) return;
 
             const timeStr = formatNowTimeBr();
             const opPart = orderNumber ? ` | OP #${orderNumber}` : '';
-            const msg = `🔴 *Máquina ${machine} PARADA*\nMotivo: ${cleanReason || 'Não informado'}\n⏰ ${timeStr}${opPart}`;
-            dispatchWhatsAppAlert(msg, cfg.phone, cfg.apikey);
+            dispatchPushAlert({
+                topic: cfg.topic,
+                title: `🔴 Máquina ${machine} PARADA`,
+                message: `Motivo: ${cleanReason || 'Não informado'}\n⏰ ${timeStr}${opPart}`,
+                priority: 4,
+                tags: ['red_circle'],
+            });
         })
         .catch(() => {});
 };
@@ -161,36 +169,45 @@ export const notifyMachineResumed = (
 
     fetchWhatsAppAlertConfig()
         .then((cfg) => {
-            if (!cfg.enabled || !cfg.notifyResume || !cfg.phone || !cfg.apikey) return;
+            if (!cfg.enabled || !cfg.notifyResume || !cfg.topic) return;
             if (!cfg.notifyRollChange && reasonLower.includes('troca de rolo')) return;
 
             const timeStr = formatNowTimeBr();
             const durText = formatDurationPtBr(durationMs);
             const opPart = orderNumber ? ` | OP #${orderNumber}` : '';
             const reasonLine = prevReason ? `\nMotivo anterior: ${prevReason}` : '';
-            const msg = `🟢 *Máquina ${machine} ATIVA*\nTempo de parada: ${durText}${reasonLine}\n⏰ ${timeStr}${opPart}`;
-            dispatchWhatsAppAlert(msg, cfg.phone, cfg.apikey);
+            dispatchPushAlert({
+                topic: cfg.topic,
+                title: `🟢 Máquina ${machine} ATIVA`,
+                message: `Tempo de parada: ${durText}${reasonLine}\n⏰ ${timeStr}${opPart}`,
+                priority: 3,
+                tags: ['green_circle'],
+            });
         })
         .catch(() => {});
 };
 
 export const sendTestWhatsAppAlert = async (
-    phone: string,
-    apikey: string
+    topic: string
 ): Promise<{ ok: boolean; error?: string }> => {
     try {
-        const cleanPhone = String(phone || '').replace(/\D/g, '');
-        const cleanKey = String(apikey || '').trim();
-        if (!cleanPhone || !cleanKey) {
-            return { ok: false, error: 'Preencha o número do WhatsApp e a API Key.' };
+        const cleanTopic = sanitizeTopic(topic);
+        if (!cleanTopic) {
+            return { ok: false, error: 'Informe um nome de canal (ex: ita-acos-pcp-2026).' };
         }
         const timeStr = formatNowTimeBr();
-        const message = `✅ *Alertas MSM Produção ativados!*\nVocê receberá avisos quando as máquinas pararem e voltarem a produzir.\n⏰ Teste realizado às ${timeStr}`;
 
         const res = await fetch('/api/whatsapp-alert', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message, phone: cleanPhone, apikey: cleanKey, isTest: true }),
+            body: JSON.stringify({
+                topic: cleanTopic,
+                title: '✅ Alertas MSM Produção ativados!',
+                message: `Você receberá avisos aqui quando as máquinas pararem ou voltarem a produzir.\n⏰ Teste às ${timeStr}`,
+                priority: 3,
+                tags: ['white_check_mark'],
+                isTest: true,
+            }),
         });
 
         const text = await res.text();
@@ -198,7 +215,7 @@ export const sendTestWhatsAppAlert = async (
             const parsed = JSON.parse(text);
             return { ok: Boolean(parsed.ok), error: parsed.error };
         } catch {
-            return { ok: false, error: 'O envio de teste funciona na versão publicada na Vercel (gestao-inteligente-three.vercel.app).' };
+            return { ok: false, error: 'O teste funciona na versão publicada (gestao-inteligente-three.vercel.app).' };
         }
     } catch (err: any) {
         return { ok: false, error: err?.message || 'Erro de conexão.' };

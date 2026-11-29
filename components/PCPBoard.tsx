@@ -5574,16 +5574,16 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                             </div>
                         )}
 
-                        {/* Botão Alertas WhatsApp (apenas para Gestor/Admin) */}
+                        {/* Botão Alertas no Celular (apenas para Gestor/Admin) */}
                         {!isViewer && (currentUser?.role === 'gestor' || currentUser?.role === 'admin') && (
                             <button
                                 type="button"
                                 onClick={() => setShowWhatsAppAlertsModal(true)}
                                 className="font-black text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 transition-all shadow-sm active:scale-95 whitespace-nowrap bg-emerald-600/85 hover:bg-emerald-500 text-white border border-emerald-400/40 cursor-pointer"
-                                title="Configurar alertas automáticos de paradas e retomadas no WhatsApp"
+                                title="Configurar alertas automáticos de paradas e retomadas no celular (ntfy)"
                             >
-                                <span>📲</span>
-                                <span>WhatsApp</span>
+                                <span>🔔</span>
+                                <span>Alertas</span>
                             </button>
                         )}
 
