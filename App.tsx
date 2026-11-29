@@ -3057,11 +3057,35 @@ const App: React.FC = () => {
 
                     console.log(`[Watchdog de Turno] Encerrando automaticamente ${machName} (OP #${order.orderNumber}). Horário limite: ${shiftEval.workEnd}`);
 
+                    // Usar o horário oficial de fim de expediente (workEnd) para não estender paradas nem gerar hora extra fantasma
+                    // caso todos os PCs tenham ficado desligados/sem energia e o sistema só seja reaberto horas depois (ex: 19:39).
+                    const scheduledEndDate = new Date(now);
+                    const [weH, weM] = (shiftEval.workEnd || '17:33').split(':').map(Number);
+                    if (!isNaN(weH) && !isNaN(weM)) {
+                        scheduledEndDate.setHours(weH, weM, 0, 0);
+                    }
+                    const latestOpenStartMs = Math.max(
+                        0,
+                        ...openLogs.map((l: any) => {
+                            const st = l.startTime || l.start_time;
+                            return st ? new Date(st).getTime() : 0;
+                        }),
+                        ...(order.downtimeEvents || [])
+                            .filter((e: any) => !e.resumeTime && !e.resume_time && (e.stopTime || e.stop_time))
+                            .map((e: any) => new Date(e.stopTime || e.stop_time).getTime() || 0)
+                    );
+                    const resolvedAutoEndMs = Math.min(
+                        now.getTime(),
+                        Math.max(scheduledEndDate.getTime(), latestOpenStartMs)
+                    );
+                    const customEndTime = new Date(resolvedAutoEndMs).toISOString();
+
                     const pkgPieces = (order.weighedPackages || []).reduce((acc: number, p: any) => acc + (Number(p.quantity) || 200), 0);
                     const finalQty = Math.max(Number(order.actualProducedQuantity) || 0, pkgPieces);
                     try {
                         await endOperatorShift(order.id, finalQty, {
                             autoClosed: true,
+                            customEndTime,
                             observation: `Encerramento automático pelo sistema por fim do ${shiftEval.shiftName} (${shiftEval.shiftLabel}). Horário limite atingido (${shiftEval.workEnd} + ${shiftEval.autoEndTimeoutMin}m de tolerância). Quantidade registrada: ${finalQty}.`
                         });
                     } catch (err) {
