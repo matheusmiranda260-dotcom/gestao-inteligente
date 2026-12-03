@@ -990,11 +990,48 @@ const MalhaActiveLotsCard: React.FC<{
         }
     };
 
+    // Conjunto de lotes já usados nesta OP (Longitudinal, Transversal, histórico e filas de pacotes)
+    const usedMalhaLotsMap = useMemo(() => {
+        const map = new Map<string, string>();
+        const norm = (v?: string) => formatCleanLotNumber(v || '').toLowerCase();
+        if (lotsState.longitudinal) map.set(norm(lotsState.longitudinal), 'ATIVO no Longitudinal');
+        if (lotsState.transversal) map.set(norm(lotsState.transversal), 'ATIVO no Transversal');
+        (lotsState.history || []).forEach(h => {
+            if (h.lotSai && !h.lotSai.toUpperCase().includes('REGISTRO')) {
+                const k = norm(h.lotSai);
+                if (k && !map.has(k)) map.set(k, `já usado no ${h.position}`);
+            }
+            if (h.lotEntra) {
+                const k = norm(h.lotEntra);
+                if (k && !map.has(k)) map.set(k, `já usado no ${h.position}`);
+            }
+        });
+        const pkgData = (activeOrder?.summary as any)?.malhaPackagesData || (activeOrder?.summary as any)?.malha_packages_data;
+        if (pkgData) {
+            (pkgData.longLotsQueue || pkgData.long_lots_queue || []).forEach((q: any) => {
+                const k = norm(q?.lot);
+                if (k && !map.has(k)) map.set(k, 'na fila do Longitudinal');
+            });
+            (pkgData.transLotsQueue || pkgData.trans_lots_queue || []).forEach((q: any) => {
+                const k = norm(q?.lot);
+                if (k && !map.has(k)) map.set(k, 'na fila do Transversal');
+            });
+        }
+        return map;
+    }, [lotsState, activeOrder?.summary]);
+
     const handleConfirmEdit = async () => {
         if (!editingPos) return;
         const cleanEntra = formatCleanLotNumber(lotEntraInput);
         if (!cleanEntra) {
             alert('Por favor, selecione ou digite o número do lote.');
+            return;
+        }
+        const currentPosVal = formatCleanLotNumber(editingPos === 'LONGITUDINAL' ? lotsState.longitudinal : lotsState.transversal);
+        const isSameSlotCurrent = editMode === 'SET_CURRENT' && currentPosVal.toLowerCase() === cleanEntra.toLowerCase();
+        const existingUse = usedMalhaLotsMap.get(cleanEntra.toLowerCase());
+        if (existingUse && !isSameSlotCurrent) {
+            alert(`🚫 O Lote #${cleanEntra} já foi selecionado nesta OP (${existingUse}) e não pode ser adicionado novamente!`);
             return;
         }
         const cleanSai = formatCleanLotNumber(lotSaiInput);
@@ -1067,6 +1104,9 @@ const MalhaActiveLotsCard: React.FC<{
         const expectedGauge = editingPos === 'LONGITUDINAL' ? expectedGauges.longitudinal : expectedGauges.transversal;
         const searchVal = formatCleanLotNumber(pickingSai ? lotSaiInput : lotEntraInput).toLowerCase();
         return availableLots.filter(item => {
+            const itemLotNorm = formatCleanLotNumber(item.internalLot || '').toLowerCase();
+            // Ao escolher o lote que ENTRA, nunca mostrar lotes já usados/selecionados nesta OP
+            if (!pickingSai && itemLotNorm && usedMalhaLotsMap.has(itemLotNorm)) return false;
             const itemGauge = String(item.bitola || '').replace(',', '.').trim();
             if (!showAllGauges && expectedGauge && itemGauge !== expectedGauge) return false;
             if (searchVal) {
@@ -1074,7 +1114,7 @@ const MalhaActiveLotsCard: React.FC<{
             }
             return true;
         }).slice(0, 24);
-    }, [editingPos, expectedGauges, showAllGauges, pickingSai, lotSaiInput, lotEntraInput, availableLots]);
+    }, [editingPos, expectedGauges, showAllGauges, pickingSai, lotSaiInput, lotEntraInput, availableLots, usedMalhaLotsMap]);
 
     return (
         <div className={`${isStoppedMode ? 'bg-slate-900 border-2 border-amber-500/50 text-white' : 'bg-white border border-slate-200 text-slate-800'} p-3.5 sm:p-5 rounded-2xl shadow-sm space-y-3.5 text-left w-full max-w-full overflow-hidden`}>

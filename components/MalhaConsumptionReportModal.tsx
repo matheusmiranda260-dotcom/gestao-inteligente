@@ -657,7 +657,9 @@ export const computeMalhaPackagesAndLots = (
         }
     }
 
-    const consumedLots = [...longSim.statusList, ...transSim.statusList];
+    // Exibir na tabela "LOTES CONSUMIDOS (CONVERSÃO E SOBRA)" apenas lotes que efetivamente tiveram consumo > 0
+    // (lotes ainda na reserva aguardando o rolo anterior acabar não inflam Entrada nem Sobra no fechamento)
+    const consumedLots = [...longSim.statusList, ...transSim.statusList].filter(l => l.cons > 0.05);
     const totalLotEntraKg = consumedLots.reduce((acc, l) => acc + l.kgEntra, 0);
     const totalLotConsKg = consumedLots.reduce((acc, l) => acc + l.cons, 0);
     const totalLotSobraKg = consumedLots.reduce((acc, l) => acc + l.sobra, 0);
@@ -1044,6 +1046,10 @@ const MalhaConsumptionReportModal: React.FC<MalhaConsumptionReportModalProps> = 
         if (targetPkg && (field === 'longLot' || field === 'longLotWeight')) {
             const cLot = cleanLotCode(targetPkg.longLot);
             if (cLot) {
+                if (field === 'longLot' && nextTransQ.some(q => cleanLotCode(q.lot).toLowerCase() === cLot.toLowerCase())) {
+                    alert(`🚫 O Lote #${cLot} já está cadastrado no TRANSVERSAL desta OP e não pode ser duplicado no LONGITUDINAL!`);
+                    return;
+                }
                 const existing = nextLongQ.find(q => cleanLotCode(q.lot) === cLot);
                 if (existing) {
                     if (targetPkg.longLotWeight > 0) existing.weight = targetPkg.longLotWeight;
@@ -1055,6 +1061,10 @@ const MalhaConsumptionReportModal: React.FC<MalhaConsumptionReportModalProps> = 
         if (targetPkg && (field === 'transLot' || field === 'transLotWeight')) {
             const cLot = cleanLotCode(targetPkg.transLot);
             if (cLot) {
+                if (field === 'transLot' && nextLongQ.some(q => cleanLotCode(q.lot).toLowerCase() === cLot.toLowerCase())) {
+                    alert(`🚫 O Lote #${cLot} já está cadastrado no LONGITUDINAL desta OP e não pode ser duplicado no TRANSVERSAL!`);
+                    return;
+                }
                 const existing = nextTransQ.find(q => cleanLotCode(q.lot) === cLot);
                 if (existing) {
                     if (targetPkg.transLotWeight > 0) existing.weight = targetPkg.transLotWeight;

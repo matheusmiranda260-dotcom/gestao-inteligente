@@ -825,9 +825,11 @@ export const computeTrelicaPackagesAndLots = (
     const totalWeightKg = computedRows.reduce((acc, r) => acc + r.packageWeightKg, 0);
     const avgPieceWeightKg = totalPieces > 0 ? totalWeightKg / totalPieces : techConfig.pesoFinalUnit;
 
-    const totalEntra = consumedLots.reduce((acc, r) => acc + r.kgEntra, 0);
-    const totalCons = consumedLots.reduce((acc, r) => acc + r.cons, 0);
-    const totalSobra = consumedLots.reduce((acc, r) => acc + r.sobra, 0);
+    // Totais da tabela de lotes consumidos consideram apenas lotes que efetivamente tiveram consumo > 0
+    const effectiveConsumedLots = consumedLots.filter(r => r.cons > 0.05);
+    const totalEntra = effectiveConsumedLots.reduce((acc, r) => acc + r.kgEntra, 0);
+    const totalCons = effectiveConsumedLots.reduce((acc, r) => acc + r.cons, 0);
+    const totalSobra = effectiveConsumedLots.reduce((acc, r) => acc + r.sobra, 0);
 
     return {
         computedRows,
@@ -2876,7 +2878,7 @@ export const TrelicaConsumptionReportModal: React.FC<TrelicaConsumptionReportMod
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-200">
-                                        {computed.consumedLots.map(row => (
+                                        {computed.consumedLots.filter(row => row.cons > 0.05).map(row => (
                                             <tr key={row.id}>
                                                 <td className="p-1 font-bold">{row.positionLabel}</td>
                                                 <td className="p-1 text-center">ø{formatBR(row.bitola, 2)}</td>
