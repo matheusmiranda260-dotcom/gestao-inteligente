@@ -2138,32 +2138,30 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
             });
         });
 
-        // 2. Modelos padrão do catálogo (DefaultMalhaGauges) apenas se não houver malhas cadastradas no banco
-        if (result.length === 0) {
-            DefaultMalhaGauges.forEach(d => {
-                const defId = d.id || `default_ml_${d.productCode}`;
-                if (deletedDefaults.includes(defId) || overriddenDefaults.includes(defId)) return;
-                const exists = result.some(g =>
-                    (d.productCode && g.productCode === d.productCode) ||
-                    (g.description === d.description && g.gauge === d.gauge) ||
-                    g.id === defId
-                );
-                if (!exists) {
-                    result.push({
-                        id: defId,
-                        productCode: d.productCode,
-                        description: d.description,
-                        gauge: d.gauge,
-                        meshSpacing: d.meshSpacing,
-                        panelDimensions: d.panelDimensions,
-                        peso_peca: d.peso_peca ? String(d.peso_peca) : d.peso_final ? String(d.peso_final) : undefined,
-                        peso_final: d.peso_final,
-                        longitudinal: d.longitudinal,
-                        transversal: d.transversal
-                    });
-                }
-            });
-        }
+        // 2. Modelos padrão do catálogo (DefaultMalhaGauges) que ainda não existem no banco e não foram excluídos
+        DefaultMalhaGauges.forEach(d => {
+            const defId = d.id || `default_ml_${d.productCode}`;
+            if (deletedDefaults.includes(defId) || overriddenDefaults.includes(defId)) return;
+            const exists = result.some(g =>
+                (d.productCode && g.productCode === d.productCode) ||
+                (g.description === d.description && g.gauge === d.gauge) ||
+                g.id === defId
+            );
+            if (!exists) {
+                result.push({
+                    id: defId,
+                    productCode: d.productCode,
+                    description: d.description,
+                    gauge: d.gauge,
+                    meshSpacing: d.meshSpacing,
+                    panelDimensions: d.panelDimensions,
+                    peso_peca: d.peso_peca ? String(d.peso_peca) : d.peso_final ? String(d.peso_final) : undefined,
+                    peso_final: d.peso_final,
+                    longitudinal: d.longitudinal,
+                    transversal: d.transversal
+                });
+            }
+        });
 
         return result;
     }, [gauges]);

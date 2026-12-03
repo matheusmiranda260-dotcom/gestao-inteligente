@@ -2763,9 +2763,18 @@ const App: React.FC = () => {
             ? (Number(order.actualProducedWeight) || Number(order.totalProducedWeight) || 0) 
             : (Number(order.actualProducedQuantity) || 0);
 
-        // Atualiza o último log de operador que foi auto-fechado
-        const updatedLogs = (order.operatorLogs || []).map((l: any) => {
-            if (l.autoClosed || l.auto_closed) {
+        // Atualiza EXCLUSIVAMENTE o último log de operador que foi auto-fechado (nunca sobrescreve dias anteriores!)
+        const rawOrderLogs = order.operatorLogs || [];
+        let lastAutoClosedIdx = -1;
+        for (let i = rawOrderLogs.length - 1; i >= 0; i--) {
+            const lg: any = rawOrderLogs[i];
+            if (lg && (lg.autoClosed || lg.auto_closed)) {
+                lastAutoClosedIdx = i;
+                break;
+            }
+        }
+        const updatedLogs = rawOrderLogs.map((l: any, idx: number) => {
+            if (idx === lastAutoClosedIdx) {
                 const note = operatorJustification || `Quantidade confirmada/retificada pelo operador após auto-encerramento: de ${oldQty} para ${adjustedQuantity} ${isTr ? 'kg' : 'pçs'}.`;
                 return {
                     ...l,
