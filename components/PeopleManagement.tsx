@@ -511,8 +511,8 @@ const DashboardRH: React.FC<{
                     const daysToDeadline = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
                     const isOverdue = daysToDeadline < 0;
 
-                    // Show alert if overdue or if deadline is in less than 90 days
-                    if (isOverdue || daysToDeadline <= 90) {
+                    // Show alert if overdue or if deadline is in less than 120 days (4 months)
+                    if (isOverdue || daysToDeadline <= 120) {
                         alerts.push({
                             employee: emp,
                             periodStr,
@@ -878,8 +878,18 @@ const EmployeeDetailModal: React.FC<{
         loadDetails();
     };
 
+    const [vacationTargetDays, setVacationTargetDays] = useState<number | null>(null);
+    const vacationFormRef = useRef<HTMLDivElement | null>(null);
+
     const handleAddVacation = async () => {
-        if (!newVacation.startDate || !newVacation.endDate) return;
+        if (!newVacation.period) {
+            alert('Selecione o Período Aquisitivo.');
+            return;
+        }
+        if (!newVacation.startDate || !newVacation.endDate) {
+            alert('Informe a Data Início e a Data Fim do gozo.');
+            return;
+        }
         try {
             await insertItem('employee_vacations', {
                 employeeId: employee.id,
@@ -890,7 +900,9 @@ const EmployeeDetailModal: React.FC<{
             } as any);
             alert('Férias registradas com sucesso!');
             setNewVacation({ period: periodsOptions[0] || '', startDate: '', endDate: '', status: 'Agendada' });
+            setVacationTargetDays(null);
             loadDetails();
+            onSave();
         } catch (e) { alert('Erro ao registrar férias'); }
     };
 
@@ -898,6 +910,60 @@ const EmployeeDetailModal: React.FC<{
         if (!confirm('Excluir registro?')) return;
         await deleteItem('employee_vacations', id);
         loadDetails();
+        onSave();
+    };
+
+    const handleUpdateVacationStatus = async (id: string, nextStatus: string) => {
+        try {
+            await updateItem('employee_vacations', id, { status: nextStatus } as any);
+            loadDetails();
+            onSave();
+        } catch (e) {
+            console.error(e);
+            alert('Erro ao atualizar status das férias.');
+        }
+    };
+
+    const handleQuickSellVacation = async (period: string, balance: number) => {
+        const inputStr = prompt(
+            `Vender / Receber dias restantes do Período ${period} (Abono Pecuniário).\nSaldo disponível em haver: ${balance} dias.\n\nQuantos dias serão vendidos/recebidos?`,
+            String(balance)
+        );
+        if (inputStr === null) return;
+        const sellDays = parseInt(inputStr.trim(), 10);
+        if (isNaN(sellDays) || sellDays <= 0 || sellDays > balance) {
+            alert(`Informe um número válido entre 1 e ${balance} dias.`);
+            return;
+        }
+        try {
+            const today = new Date();
+            const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+            const end = new Date(start);
+            end.setDate(start.getDate() + sellDays - 1);
+
+            const startDateStr = start.toISOString().split('T')[0];
+            const endDateStr = end.toISOString().split('T')[0];
+
+            await insertItem('employee_vacations', {
+                employeeId: employee.id,
+                period,
+                startDate: startDateStr,
+                endDate: endDateStr,
+                status: 'Vendida'
+            } as any);
+
+            const remainingAfter = balance - sellDays;
+            alert(
+                remainingAfter > 0
+                    ? `${sellDays} dias registrados como Vendidos (Abono)! Ainda restam ${remainingAfter} dias em haver para o período ${period}.`
+                    : `${sellDays} dias registrados como Vendidos (Abono)! Período ${period} totalmente quitado.`
+            );
+            loadDetails();
+            onSave();
+        } catch (e) {
+            console.error(e);
+            alert('Erro ao registrar venda/abono de férias.');
+        }
     };
 
     const handleQuickSettleVacation = async (period: string, balance: number) => {
@@ -905,7 +971,7 @@ const EmployeeDetailModal: React.FC<{
             return;
         }
         try {
-            const startYear = parseInt(period);
+            const startYear = parseInt(period) || new Date().getFullYear();
             const start = new Date(startYear, 0, 1);
             const end = new Date(start);
             end.setDate(start.getDate() + balance - 1);
@@ -928,6 +994,20 @@ const EmployeeDetailModal: React.FC<{
             console.error(e);
             alert('Erro ao quitar férias.');
         }
+    };
+
+    const handlePrefillScheduleRemaining = (period: string, balance: number) => {
+        setVacationTargetDays(balance);
+        setNewVacation(prev => ({
+            ...prev,
+            period,
+            status: 'Agendada',
+            startDate: '',
+            endDate: ''
+        }));
+        setTimeout(() => {
+            vacationFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 50);
     };
 
     // Document Handlers
@@ -2520,11 +2600,13 @@ const EmployeeDetailModal: React.FC<{
                                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4 bg-slate-50 p-4 rounded-lg">
                                         <div>
                                             <label className="text-xs font-bold text-slate-500">Tipo</label>
-                                            <select className="w-full p-2 border rounded" value={newAbsence.type} onChange={e => setNewAbsence({ ...newAbsence, type: e.target.value })}>
+                                            <select className="w-full p-2 border rounded bg-white" value={newAbsence.type} onChange={e => setNewAbsence({ ...newAbsence, type: e.target.value })}>
                                                 <option value="Falta Injustificada">Falta Injustificada</option>
                                                 <option value="Atestado Médico">Atestado Médico</option>
+                                                <option value="Declaração">Declaração</option>
                                                 <option value="Licença">Licença</option>
                                                 <option value="Suspensão">Suspensão</option>
+                                                <option value="Outros">Outros</option>
                                             </select>
                                         </div>
                                         <div>
@@ -2571,9 +2653,21 @@ const EmployeeDetailModal: React.FC<{
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {absences.map(abs => (
+                                            {absences.map(abs => {
+                                                const absBadgeCls =
+                                                    abs.type === 'Falta Injustificada' ? 'bg-red-50 text-red-700 border-red-200' :
+                                                    abs.type === 'Atestado Médico' ? 'bg-blue-50 text-blue-700 border-blue-200' :
+                                                    abs.type === 'Declaração' ? 'bg-cyan-50 text-cyan-700 border-cyan-200' :
+                                                    abs.type === 'Licença' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                                                    abs.type === 'Suspensão' ? 'bg-amber-50 text-amber-800 border-amber-200' :
+                                                    'bg-purple-50 text-purple-700 border-purple-200';
+                                                return (
                                                 <tr key={abs.id} className="border-b hover:bg-slate-50">
-                                                    <td className="p-3 font-semibold text-slate-700">{abs.type}</td>
+                                                    <td className="p-3">
+                                                        <span className={`px-2.5 py-1 rounded-md text-xs font-bold border ${absBadgeCls}`}>
+                                                            {abs.type}
+                                                        </span>
+                                                    </td>
                                                     <td className="p-3 text-slate-600">
                                                         {new Date(abs.startDate).toLocaleDateString()}
                                                         {abs.endDate ? ` até ${new Date(abs.endDate).toLocaleDateString()}` : ''}
@@ -2590,7 +2684,8 @@ const EmployeeDetailModal: React.FC<{
                                                         {!readOnly && <button onClick={() => handleDeleteAbsence(abs.id)} className="text-red-400 hover:text-red-600"><TrashIcon className="h-4 w-4" /></button>}
                                                     </td>
                                                 </tr>
-                                            ))}
+                                                );
+                                            })}
                                             {absences.length === 0 && <tr><td colSpan={4} className="p-4 text-center text-slate-400">Nenhum registro encontrado.</td></tr>}
                                         </tbody>
                                     </table>
@@ -2598,40 +2693,184 @@ const EmployeeDetailModal: React.FC<{
                             </div>
 
                             {/* Férias */}
+                            {(() => {
+                                const periodStatsMap: Record<string, { gozados: number; agendados: number; vendidos: number }> = {};
+                                const nowDate = new Date();
+
+                                if (employee.admissionDate) {
+                                    const admParts = employee.admissionDate.split('-');
+                                    if (admParts.length === 3) {
+                                        const admDate = new Date(parseInt(admParts[0]), parseInt(admParts[1]) - 1, parseInt(admParts[2]));
+                                        const completedYears = Math.floor((nowDate.getTime() - admDate.getTime()) / (1000 * 60 * 60 * 24 * 365.25));
+                                        for (let i = 0; i < completedYears; i++) {
+                                            const yStr = String(admDate.getFullYear() + i);
+                                            if (!periodStatsMap[yStr]) {
+                                                periodStatsMap[yStr] = { gozados: 0, agendados: 0, vendidos: 0 };
+                                            }
+                                        }
+                                    }
+                                }
+
+                                vacations.forEach(vac => {
+                                    const p = (vac.period || 'Sem Período').trim();
+                                    if (!periodStatsMap[p]) periodStatsMap[p] = { gozados: 0, agendados: 0, vendidos: 0 };
+                                    const days = getDurationDays(vac.startDate, vac.endDate);
+                                    if (!isNaN(days) && vac.status !== 'Cancelada') {
+                                        if (vac.status === 'Gozada') {
+                                            periodStatsMap[p].gozados += days;
+                                        } else if (vac.status === 'Vendida') {
+                                            periodStatsMap[p].vendidos += days;
+                                        } else {
+                                            periodStatsMap[p].agendados += days;
+                                        }
+                                    }
+                                });
+
+                                const periodEntries = Object.entries(periodStatsMap)
+                                    .sort((a, b) => b[0].localeCompare(a[0]))
+                                    .map(([period, stats]) => {
+                                        const totalUsed = stats.gozados + stats.agendados + stats.vendidos;
+                                        const balance = Math.max(0, 30 - totalUsed);
+                                        const deadline = getPeriodDeadline(employee.admissionDate, period);
+                                        let daysToDeadline: number | null = null;
+                                        let alertStatus: 'overdue' | 'warning' | 'ok' | 'settled' = 'settled';
+                                        if (balance > 0) {
+                                            if (deadline) {
+                                                daysToDeadline = Math.ceil((deadline.getTime() - nowDate.getTime()) / (1000 * 60 * 60 * 24));
+                                                if (daysToDeadline < 0) alertStatus = 'overdue';
+                                                else if (daysToDeadline <= 120) alertStatus = 'warning';
+                                                else alertStatus = 'ok';
+                                            } else {
+                                                alertStatus = 'ok';
+                                            }
+                                        }
+                                        return { period, stats, totalUsed, balance, deadline, daysToDeadline, alertStatus };
+                                    });
+
+                                const pendingReminders = periodEntries.filter(e => e.balance > 0);
+                                const overdueCount = pendingReminders.filter(e => e.alertStatus === 'overdue').length;
+                                const warningCount = pendingReminders.filter(e => e.alertStatus === 'warning').length;
+
+                                return (
                             <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-100">
-                                <h3 className="text-lg font-bold text-slate-800 mb-4 border-b pb-2 flex items-center gap-2">
-                                    <ClockIcon className="h-5 w-5 text-blue-500" />
-                                    Controle de Férias
-                                </h3>
+                                <div className="flex flex-wrap items-center justify-between gap-2 mb-4 border-b pb-2">
+                                    <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                                        <ClockIcon className="h-5 w-5 text-blue-500" />
+                                        Controle de Férias (Base CLT: 30 dias)
+                                    </h3>
+                                    {employee.admissionDate && (
+                                        <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+                                            Admissão: <strong className="text-slate-700">{formatDbDate(employee.admissionDate)}</strong>
+                                        </span>
+                                    )}
+                                </div>
+
+                                {/* Lembretes de Férias Vencidas / A Vencer / Saldo em Haver */}
+                                {pendingReminders.length > 0 && (
+                                    <div className={`mb-4 p-3.5 rounded-xl border ${
+                                        overdueCount > 0
+                                            ? 'bg-red-50 border-red-200 text-red-900'
+                                            : warningCount > 0
+                                                ? 'bg-amber-50 border-amber-200 text-amber-900'
+                                                : 'bg-blue-50/70 border-blue-200 text-blue-900'
+                                    }`}>
+                                        <div className="font-extrabold text-xs uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                                            <span>{overdueCount > 0 ? '🚨' : warningCount > 0 ? '⏰' : '📌'}</span>
+                                            <span>
+                                                {overdueCount > 0
+                                                    ? 'Lembrete: Férias Vencidas / Saldo Pendente'
+                                                    : warningCount > 0
+                                                        ? 'Lembrete: Férias Próximas do Vencimento'
+                                                        : 'Lembrete: Saldo de Férias em Haver'}
+                                            </span>
+                                        </div>
+                                        <div className="space-y-1 text-xs">
+                                            {pendingReminders.map(rem => (
+                                                <div key={rem.period} className="flex flex-wrap items-center justify-between gap-2 bg-white/75 px-3 py-1.5 rounded-lg border border-black/5">
+                                                    <div>
+                                                        <strong>Período {rem.period}</strong>: restam{' '}
+                                                        <strong className="text-blue-800">{rem.balance} {rem.balance === 1 ? 'dia' : 'dias'} em haver</strong>
+                                                        {rem.stats.gozados > 0 && <span className="text-slate-500"> (já tirou {rem.stats.gozados}d)</span>}
+                                                        {rem.stats.vendidos > 0 && <span className="text-amber-700"> (vendeu {rem.stats.vendidos}d)</span>}
+                                                    </div>
+                                                    <div className="font-bold text-[11px]">
+                                                        {rem.deadline ? (
+                                                            rem.alertStatus === 'overdue' ? (
+                                                                <span className="text-red-700">⚠️ VENCEU em {rem.deadline.toLocaleDateString('pt-BR')} (há {Math.abs(rem.daysToDeadline || 0)} dias)</span>
+                                                            ) : (
+                                                                <span className={rem.alertStatus === 'warning' ? 'text-amber-700' : 'text-slate-600'}>
+                                                                    Prazo limite: {rem.deadline.toLocaleDateString('pt-BR')} ({rem.daysToDeadline} dias)
+                                                                </span>
+                                                            )
+                                                        ) : (
+                                                            <span className="text-slate-500">Cadastre a Data de Admissão para calcular vencimento</span>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
                                 {!readOnly && (
-                                    <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4 bg-blue-50/50 border border-blue-100 p-4 rounded-xl">
-                                        <div>
-                                            <label className="text-xs font-bold text-slate-500 uppercase">Período Aquisitivo</label>
-                                            <select className="w-full mt-1 p-2 border rounded-lg bg-white" value={newVacation.period} onChange={e => setNewVacation({ ...newVacation, period: e.target.value })}>
-                                                <option value="">Selecione</option>
-                                                {periodsOptions.map(p => (
-                                                    <option key={p} value={p}>{p}</option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <MobileFriendlyDateInput label="Início do Gozo" value={newVacation.startDate} onChange={v => setNewVacation({ ...newVacation, startDate: v })} disabled={readOnly} />
-                                        </div>
-                                        <div>
-                                            <MobileFriendlyDateInput label="Fim do Gozo" value={newVacation.endDate} onChange={v => setNewVacation({ ...newVacation, endDate: v })} disabled={readOnly} />
-                                        </div>
-                                        <div>
-                                            <label className="text-xs font-bold text-slate-500 uppercase">Status</label>
-                                            <select className="w-full mt-1 p-2 border rounded-lg bg-white" value={newVacation.status || 'Agendada'} onChange={e => setNewVacation({ ...newVacation, status: e.target.value })}>
-                                                <option value="Agendada">Agendada</option>
-                                                <option value="Programada">Programada</option>
-                                                <option value="Gozada">Gozada (Tirada)</option>
-                                                <option value="Vendida">Vendida (Abono)</option>
-                                                <option value="Cancelada">Cancelada</option>
-                                            </select>
-                                        </div>
-                                        <div className="flex flex-col justify-end">
-                                            <button onClick={handleAddVacation} className="bg-blue-600 text-white font-bold py-2.5 px-4 rounded-lg hover:bg-blue-700 transition">Registrar Férias</button>
+                                    <div ref={vacationFormRef} className="mb-4 bg-blue-50/50 border border-blue-100 p-4 rounded-xl space-y-3">
+                                        {vacationTargetDays !== null && (
+                                            <div className="flex items-center justify-between bg-blue-100/80 border border-blue-200 text-blue-900 px-3 py-2 rounded-lg text-xs font-bold">
+                                                <span>
+                                                    📅 Agendando saldo restante de <strong>{vacationTargetDays} dias</strong> do Período <strong>{newVacation.period}</strong> — informe a Data Início que a Data Fim será calculada automaticamente!
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setVacationTargetDays(null)}
+                                                    className="text-blue-700 hover:underline ml-2"
+                                                >
+                                                    Limpar
+                                                </button>
+                                            </div>
+                                        )}
+                                        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+                                            <div>
+                                                <label className="text-xs font-bold text-slate-500 uppercase">Período Aquisitivo</label>
+                                                <select className="w-full mt-1 p-2 border rounded-lg bg-white" value={newVacation.period} onChange={e => setNewVacation({ ...newVacation, period: e.target.value })}>
+                                                    <option value="">Selecione</option>
+                                                    {periodsOptions.map(p => (
+                                                        <option key={p} value={p}>{p}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <MobileFriendlyDateInput
+                                                    label="Início do Gozo"
+                                                    value={newVacation.startDate}
+                                                    onChange={v => {
+                                                        if (vacationTargetDays && v && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+                                                            const [y, m, d] = v.split('-').map(Number);
+                                                            const endDt = new Date(y, m - 1, d + vacationTargetDays - 1);
+                                                            const endStr = `${endDt.getFullYear()}-${String(endDt.getMonth() + 1).padStart(2, '0')}-${String(endDt.getDate()).padStart(2, '0')}`;
+                                                            setNewVacation({ ...newVacation, startDate: v, endDate: endStr });
+                                                        } else {
+                                                            setNewVacation({ ...newVacation, startDate: v });
+                                                        }
+                                                    }}
+                                                    disabled={readOnly}
+                                                />
+                                            </div>
+                                            <div>
+                                                <MobileFriendlyDateInput label="Fim do Gozo" value={newVacation.endDate} onChange={v => setNewVacation({ ...newVacation, endDate: v })} disabled={readOnly} />
+                                            </div>
+                                            <div>
+                                                <label className="text-xs font-bold text-slate-500 uppercase">Status</label>
+                                                <select className="w-full mt-1 p-2 border rounded-lg bg-white" value={newVacation.status || 'Agendada'} onChange={e => setNewVacation({ ...newVacation, status: e.target.value })}>
+                                                    <option value="Agendada">Agendada</option>
+                                                    <option value="Programada">Programada</option>
+                                                    <option value="Gozada">Gozada (Tirada)</option>
+                                                    <option value="Vendida">Vendida (Abono / Receber)</option>
+                                                    <option value="Cancelada">Cancelada</option>
+                                                </select>
+                                            </div>
+                                            <div className="flex flex-col justify-end">
+                                                <button onClick={handleAddVacation} className="bg-blue-600 text-white font-bold py-2.5 px-4 rounded-lg hover:bg-blue-700 transition">Registrar Férias</button>
+                                            </div>
                                         </div>
                                     </div>
                                 )}
@@ -2653,23 +2892,47 @@ const EmployeeDetailModal: React.FC<{
                                                     <tr key={vac.id} className="border-b hover:bg-slate-50">
                                                         <td className="p-3 font-semibold text-slate-700">{vac.period}</td>
                                                         <td className="p-3 text-slate-600">
-                                                            {formatDbDate(vac.startDate)} a {formatDbDate(vac.endDate)}
+                                                            {vac.status === 'Vendida'
+                                                                ? <span className="text-amber-700 font-semibold">💰 Abono / Recebido ({formatDbDate(vac.startDate)})</span>
+                                                                : `${formatDbDate(vac.startDate)} a ${formatDbDate(vac.endDate)}`}
                                                         </td>
                                                         <td className="p-3 text-slate-600 font-medium">
                                                             {isNaN(durationDays) ? '-' : `${durationDays} ${durationDays === 1 ? 'dia' : 'dias'}`}
                                                         </td>
                                                         <td className="p-3">
-                                                            <span className={`px-2 py-1 rounded text-xs font-bold border ${
-                                                                vac.status === 'Gozada' 
-                                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
-                                                                    : vac.status === 'Vendida' 
-                                                                        ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                                                        : vac.status === 'Cancelada'
-                                                                            ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                                                            : 'bg-blue-50 text-blue-700 border-blue-200'
-                                                            }`}>
-                                                                {vac.status === 'Gozada' ? 'Gozada (Tirada)' : vac.status === 'Vendida' ? 'Vendida (Abono)' : vac.status}
-                                                            </span>
+                                                            {readOnly ? (
+                                                                <span className={`px-2 py-1 rounded text-xs font-bold border ${
+                                                                    vac.status === 'Gozada'
+                                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                                        : vac.status === 'Vendida'
+                                                                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                                                            : vac.status === 'Cancelada'
+                                                                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                                                : 'bg-blue-50 text-blue-700 border-blue-200'
+                                                                }`}>
+                                                                    {vac.status === 'Gozada' ? 'Gozada (Tirada)' : vac.status === 'Vendida' ? 'Vendida (Abono / Receber)' : vac.status}
+                                                                </span>
+                                                            ) : (
+                                                                <select
+                                                                    value={vac.status || 'Agendada'}
+                                                                    onChange={e => handleUpdateVacationStatus(vac.id, e.target.value)}
+                                                                    className={`px-2 py-1 rounded text-xs font-bold border cursor-pointer outline-none ${
+                                                                        vac.status === 'Gozada'
+                                                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                                            : vac.status === 'Vendida'
+                                                                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                                                                : vac.status === 'Cancelada'
+                                                                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                                                    : 'bg-blue-50 text-blue-700 border-blue-200'
+                                                                    }`}
+                                                                >
+                                                                    <option value="Agendada">Agendada</option>
+                                                                    <option value="Programada">Programada</option>
+                                                                    <option value="Gozada">Gozada (Tirada)</option>
+                                                                    <option value="Vendida">Vendida (Abono / Receber)</option>
+                                                                    <option value="Cancelada">Cancelada</option>
+                                                                </select>
+                                                            )}
                                                         </td>
                                                         <td className="p-3 text-center">
                                                             {!readOnly && <button onClick={() => handleDeleteVacation(vac.id)} className="text-red-400 hover:text-red-600"><TrashIcon className="h-4 w-4" /></button>}
@@ -2682,121 +2945,93 @@ const EmployeeDetailModal: React.FC<{
                                     </table>
                                 </div>
 
-                                {/* Resumo de Saldos por Período */}
-                                {vacations.length > 0 && (
+                                {/* Resumo de Saldos por Período (exibe todos os períodos aquisitivos adquiridos + lançados) */}
+                                {periodEntries.length > 0 && (
                                     <div className="mt-6 bg-slate-50 p-4 rounded-xl border border-slate-200">
                                         <h4 className="font-bold text-slate-700 text-sm mb-3 uppercase tracking-wider">Saldo por Período Aquisitivo (Base: 30 dias)</h4>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                            {Object.entries(
-                                                vacations.reduce((acc, vac) => {
-                                                    const p = vac.period || 'Sem Período';
-                                                    if (!acc[p]) acc[p] = { gozados: 0, agendados: 0, vendidos: 0 };
-                                                    const days = getDurationDays(vac.startDate, vac.endDate);
-                                                    if (!isNaN(days) && vac.status !== 'Cancelada') {
-                                                        if (vac.status === 'Gozada') {
-                                                            acc[p].gozados += days;
-                                                        } else if (vac.status === 'Vendida') {
-                                                            acc[p].vendidos += days;
-                                                        } else {
-                                                            acc[p].agendados += days;
-                                                        }
-                                                    }
-                                                    return acc;
-                                                }, {} as Record<string, { gozados: number; agendados: number; vendidos: number }>)
-                                            ).map(([period, statsVal]) => {
-                                                const stats = statsVal as { gozados: number; agendados: number; vendidos: number };
-                                                const totalUsed = stats.gozados + stats.agendados + stats.vendidos;
-                                                const balance = 30 - totalUsed;
-                                                
-                                                // Cálculos de alerta de vencimento
-                                                const deadline = getPeriodDeadline(employee.admissionDate, period);
-                                                const now = new Date();
-                                                let deadlineAlert = null;
-                                                
-                                                if (deadline && balance > 0) {
-                                                    const diffTime = deadline.getTime() - now.getTime();
-                                                    const daysToDeadline = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-                                                    if (diffTime < 0) {
-                                                        deadlineAlert = { type: 'overdue', label: 'VENCIDAS ⚠️' };
-                                                    } else if (daysToDeadline <= 90) {
-                                                        deadlineAlert = { type: 'warning', label: `Vence em ${daysToDeadline} dias` };
-                                                    }
-                                                }
-
-                                                return (
-                                                    <div key={period} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
-                                                        <div>
-                                                            <div className="flex justify-between items-center mb-2">
-                                                                <span className="font-extrabold text-slate-700">Período {period}</span>
-                                                                <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                                                                    balance <= 0 ? 'bg-green-100 text-green-700' : balance === 30 ? 'bg-slate-100 text-slate-600' : 'bg-blue-100 text-blue-700'
-                                                                }`}>
-                                                                    {balance <= 0 ? 'Quitado' : `${balance} dias em haver`}
-                                                                </span>
-                                                            </div>
-                                                            {deadlineAlert && (
-                                                                <div className="mb-2">
-                                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
-                                                                        deadlineAlert.type === 'overdue' ? 'bg-red-100 text-red-700 animate-pulse' : 'bg-amber-100 text-amber-700'
-                                                                    }`}>
-                                                                        {deadlineAlert.label}
-                                                                    </span>
-                                                                </div>
-                                                            )}
-                                                            <div className="text-xs text-slate-500 space-y-1">
-                                                                <div className="flex justify-between"><span>Gozados (Tirados):</span> <span className="font-semibold text-slate-700">{stats.gozados} dias</span></div>
-                                                                <div className="flex justify-between"><span>Agendados:</span> <span className="font-semibold text-slate-700">{stats.agendados} dias</span></div>
-                                                                <div className="flex justify-between"><span>Vendidos (Abono):</span> <span className="font-semibold text-slate-700">{stats.vendidos} dias</span></div>
-                                                                <div className="w-full bg-slate-100 h-1.5 rounded-full mt-2 overflow-hidden flex">
-                                                                    <div className="bg-emerald-500 h-full" style={{ width: `${(stats.gozados / 30) * 100}%` }} title={`Gozados: ${stats.gozados} dias`}></div>
-                                                                    <div className="bg-blue-500 h-full" style={{ width: `${(stats.agendados / 30) * 100}%` }} title={`Agendados: ${stats.agendados} dias`}></div>
-                                                                    <div className="bg-amber-500 h-full" style={{ width: `${(stats.vendidos / 30) * 100}%` }} title={`Vendidos: ${stats.vendidos} dias`}></div>
-                                                                </div>
-                                                            </div>
+                                            {periodEntries.map(({ period, stats, balance, deadline, daysToDeadline, alertStatus }) => (
+                                                <div key={period} className={`bg-white p-4 rounded-xl border shadow-sm flex flex-col justify-between ${
+                                                    alertStatus === 'overdue' ? 'border-red-300 ring-1 ring-red-200' :
+                                                    alertStatus === 'warning' ? 'border-amber-300 ring-1 ring-amber-200' :
+                                                    'border-slate-200'
+                                                }`}>
+                                                    <div>
+                                                        <div className="flex justify-between items-center mb-1.5">
+                                                            <span className="font-extrabold text-slate-800">Período {period}</span>
+                                                            <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                                                                balance <= 0 ? 'bg-emerald-100 text-emerald-700' : balance === 30 ? 'bg-slate-100 text-slate-700' : 'bg-blue-100 text-blue-700'
+                                                            }`}>
+                                                                {balance <= 0 ? '✓ Quitado (30d)' : `${balance} ${balance === 1 ? 'dia' : 'dias'} em haver`}
+                                                            </span>
                                                         </div>
 
-                                                        {/* Atalhos Rápidos de Ação */}
-                                                        {balance > 0 && !readOnly && (
-                                                            <div className="mt-4 pt-3 border-t border-dashed border-slate-100 flex gap-2">
-                                                                <button
-                                                                    onClick={() => {
-                                                                        setNewVacation(prev => ({
-                                                                            ...prev,
-                                                                            period: period,
-                                                                            status: 'Agendada'
-                                                                        }));
-                                                                    }}
-                                                                    className="flex-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold py-1.5 px-2 rounded-lg border border-blue-100 transition text-center"
-                                                                >
-                                                                    Agendar Restante
-                                                                </button>
-                                                                <button
-                                                                    onClick={() => {
-                                                                        setNewVacation(prev => ({
-                                                                            ...prev,
-                                                                            period: period,
-                                                                            status: 'Vendida'
-                                                                        }));
-                                                                    }}
-                                                                    className="flex-1 bg-amber-50 hover:bg-amber-100 text-amber-700 text-[10px] font-bold py-1.5 px-2 rounded-lg border border-amber-100 transition text-center"
-                                                                >
-                                                                    Vender Restante
-                                                                </button>
-                                                                <button
-                                                                    onClick={() => handleQuickSettleVacation(period, balance)}
-                                                                    className="flex-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-bold py-1.5 px-2 rounded-lg border border-emerald-200 transition text-center"
-                                                                >
-                                                                    Quitar Restante
-                                                                </button>
+                                                        {deadline && balance > 0 && (
+                                                            <div className="mb-2.5">
+                                                                <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                                                    alertStatus === 'overdue'
+                                                                        ? 'bg-red-100 text-red-700 animate-pulse'
+                                                                        : alertStatus === 'warning'
+                                                                            ? 'bg-amber-100 text-amber-800'
+                                                                            : 'bg-slate-100 text-slate-600'
+                                                                }`}>
+                                                                    {alertStatus === 'overdue'
+                                                                        ? `⚠️ VENCIDAS desde ${deadline.toLocaleDateString('pt-BR')} (${Math.abs(daysToDeadline || 0)}d atraso)`
+                                                                        : `Prazo limite: ${deadline.toLocaleDateString('pt-BR')} (faltam ${daysToDeadline} dias)`}
+                                                                </span>
                                                             </div>
                                                         )}
+
+                                                        <div className="text-xs text-slate-500 space-y-1">
+                                                            <div className="flex justify-between"><span>Gozados (Tirados):</span> <span className="font-semibold text-emerald-700">{stats.gozados} dias</span></div>
+                                                            <div className="flex justify-between"><span>Agendados / Programados:</span> <span className="font-semibold text-blue-700">{stats.agendados} dias</span></div>
+                                                            <div className="flex justify-between"><span>Vendidos / Recebidos (Abono):</span> <span className="font-semibold text-amber-700">{stats.vendidos} dias</span></div>
+                                                            <div className="flex justify-between pt-1 border-t border-slate-100">
+                                                                <span className="font-bold text-slate-700">Saldo Restante (Em Haver):</span>
+                                                                <span className={`font-black ${balance > 0 ? 'text-blue-700' : 'text-emerald-600'}`}>{balance} dias</span>
+                                                            </div>
+                                                            <div className="w-full bg-slate-100 h-2 rounded-full mt-2 overflow-hidden flex">
+                                                                <div className="bg-emerald-500 h-full" style={{ width: `${Math.min(100, (stats.gozados / 30) * 100)}%` }} title={`Gozados: ${stats.gozados} dias`}></div>
+                                                                <div className="bg-blue-500 h-full" style={{ width: `${Math.min(100, (stats.agendados / 30) * 100)}%` }} title={`Agendados: ${stats.agendados} dias`}></div>
+                                                                <div className="bg-amber-500 h-full" style={{ width: `${Math.min(100, (stats.vendidos / 30) * 100)}%` }} title={`Vendidos/Recebidos: ${stats.vendidos} dias`}></div>
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                );
-                                            })}
+
+                                                    {/* Atalhos Rápidos de Ação */}
+                                                    {balance > 0 && !readOnly && (
+                                                        <div className="mt-4 pt-3 border-t border-dashed border-slate-200 grid grid-cols-3 gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handlePrefillScheduleRemaining(period, balance)}
+                                                                className="bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold py-1.5 px-2 rounded-lg border border-blue-200 transition text-center cursor-pointer"
+                                                            >
+                                                                📅 Agendar ({balance}d)
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleQuickSellVacation(period, balance)}
+                                                                className="bg-amber-50 hover:bg-amber-100 text-amber-800 text-[10px] font-bold py-1.5 px-2 rounded-lg border border-amber-200 transition text-center cursor-pointer"
+                                                            >
+                                                                💰 Vender / Receber
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleQuickSettleVacation(period, balance)}
+                                                                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-bold py-1.5 px-2 rounded-lg border border-emerald-200 transition text-center cursor-pointer"
+                                                            >
+                                                                ✓ Quitar ({balance}d)
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ))}
                                         </div>
                                     </div>
                                 )}
                             </div>
+                                );
+                            })()}
                         </div>
                     )}
 
