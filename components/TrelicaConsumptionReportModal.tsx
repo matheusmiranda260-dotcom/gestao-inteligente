@@ -1328,16 +1328,29 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
         if (!editingSlot) return;
         const { positionKey, slotType } = editingSlot;
         const code = cleanLotCode(lotInputText);
-        const weight = parseNum(lotWeightText, 0);
 
         if (!code) {
-            setSlotError('Informe o número do Lote CA-60.');
+            setSlotError('Busque e selecione um Lote CA-60 disponível na lista.');
             return;
         }
-        if (weight <= 0) {
-            setSlotError('Informe o peso inicial do rolo (kg).');
+
+        // Validação obrigatória: o lote precisa existir no cadastro de estoque do sistema (sem abater do estoque)
+        const matchedStockItem = (stock || []).find(
+            s => s && s.internalLot && cleanLotCode(s.internalLot).toLowerCase() === code.toLowerCase()
+        );
+        if (!matchedStockItem) {
+            setSlotError(`Lote #${code} não encontrado no cadastro do sistema! Digite o número para buscar e toque em um lote disponível na lista abaixo.`);
             return;
         }
+
+        const stockWeight = Number(
+            matchedStockItem.initialQuantity || matchedStockItem.remainingQuantity || matchedStockItem.labelWeight || 0
+        );
+        if (stockWeight <= 0) {
+            setSlotError(`O Lote #${code} não possui peso cadastrado no sistema.`);
+            return;
+        }
+        const weight = stockWeight;
 
         const currentPosState = computed.activeStateByPos[positionKey];
         const currentEditingLot =
@@ -1563,6 +1576,7 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
         const targetBitola = shares[editingSlot.positionKey].bitola;
         const normalizeB = (b: any) => parseNum(b, 0).toFixed(2);
         const targetBStr = normalizeB(targetBitola);
+        const searchTerm = cleanLotCode(lotInputText).toLowerCase();
 
         return (stock || [])
             .filter(item => {
@@ -1572,13 +1586,16 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                 if (!isWire) return false;
                 const rem = Number(item.remainingQuantity ?? item.initialQuantity ?? 0);
                 if (rem <= 0) return false;
+                if (searchTerm) {
+                    return cleanLotCode(item.internalLot).toLowerCase().includes(searchTerm);
+                }
                 if (!showAllGaugesInPicker && targetBitola > 0) {
                     return normalizeB(item.bitola) === targetBStr;
                 }
                 return true;
             })
             .sort((a, b) => String(a.internalLot).localeCompare(String(b.internalLot), undefined, { numeric: true }));
-    }, [editingSlot, stock, shares, showAllGaugesInPicker]);
+    }, [editingSlot, stock, shares, showAllGaugesInPicker, lotInputText]);
 
     const nextPkgNumber = reportData.packages.length + 1;
     const configuredActiveCount = TRELICA_WIRE_POSITIONS.filter(
@@ -2070,7 +2087,7 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                         <div className="grid grid-cols-2 gap-2.5">
                             <div>
                                 <label className="text-[10px] font-black uppercase text-amber-300 block mb-1">
-                                    Número do Lote *
+                                    🔍 Buscar Lote Cadastrado *
                                 </label>
                                 <input
                                     type="text"
@@ -2081,33 +2098,32 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                                         setSlotError(null);
                                         const clean = cleanLotCode(val).toLowerCase();
                                         const match = (stock || []).find(
-                                            s => cleanLotCode(s.internalLot).toLowerCase() === clean
+                                            s => s && s.internalLot && cleanLotCode(s.internalLot).toLowerCase() === clean
                                         );
                                         if (match) {
                                             const w = Number(
                                                 match.initialQuantity || match.remainingQuantity || match.labelWeight || 0
                                             );
-                                            if (w > 0) setLotWeightText(String(w));
+                                            setLotWeightText(w > 0 ? String(w) : '');
+                                        } else {
+                                            setLotWeightText('');
                                         }
                                     }}
-                                    placeholder="Ex: 8903"
+                                    placeholder="Digite nº p/ buscar..."
                                     className="w-full px-3 py-2 rounded-xl bg-black/60 border-2 border-amber-400/70 text-base font-mono font-black text-white text-center outline-none"
                                 />
                             </div>
                             <div>
                                 <label className="text-[10px] font-black uppercase text-emerald-300 block mb-1">
-                                    Peso do Rolo (kg) *
+                                    Peso do Rolo (kg) • Automático 🔒
                                 </label>
                                 <input
                                     type="number"
-                                    inputMode="decimal"
+                                    readOnly
+                                    tabIndex={-1}
                                     value={lotWeightText}
-                                    onChange={e => {
-                                        setLotWeightText(e.target.value);
-                                        setSlotError(null);
-                                    }}
-                                    placeholder="Ex: 2060"
-                                    className="w-full px-3 py-2 rounded-xl bg-black/60 border-2 border-emerald-400/70 text-base font-mono font-black text-emerald-300 text-center outline-none"
+                                    placeholder="Selecione o lote"
+                                    className="w-full px-3 py-2 rounded-xl bg-slate-900/90 border-2 border-emerald-500/40 text-base font-mono font-black text-emerald-300 text-center outline-none cursor-not-allowed select-none"
                                 />
                             </div>
                         </div>
