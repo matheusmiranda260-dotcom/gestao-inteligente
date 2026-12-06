@@ -103,19 +103,41 @@ const LabelCard: React.FC<{
                 </div>
             </div>
 
-            {/* CORPO CENTRAL: LOTE e BITOLA em destaque gigante */}
-            <div className="flex-1 flex flex-col items-center justify-center bg-[#f8fafc] px-3 text-center" style={{ gap: '10cqh' }}>
-                <div
-                    className="font-black text-[#111111] leading-none tracking-tight whitespace-nowrap"
-                    style={{ fontSize: lotLabel.length > 6 ? '11.5cqw' : '14cqw' }}
-                >
-                    LOTE: {lotLabel}
+            {/* CORPO CENTRAL: Rótulos menores (LOTE / BITOLA) + Valores GIGANTES em negrito */}
+            <div className="flex-1 flex flex-col items-center justify-center bg-[#f8fafc] px-3 text-center" style={{ gap: '7cqh' }}>
+                <div className="flex flex-col items-center justify-center">
+                    <span
+                        className="font-bold text-slate-700 uppercase tracking-widest leading-none"
+                        style={{ fontSize: '6cqw', marginBottom: '1.5cqh' }}
+                    >
+                        LOTE
+                    </span>
+                    <span
+                        className="font-black text-black leading-none tracking-tight whitespace-nowrap"
+                        style={{
+                            fontSize: lotLabel.length > 6 ? '18cqw' : lotLabel.length > 4 ? '23cqw' : '27cqw',
+                            fontWeight: 900
+                        }}
+                    >
+                        {lotLabel}
+                    </span>
                 </div>
-                <div
-                    className="font-black text-[#111111] leading-none tracking-tight whitespace-nowrap"
-                    style={{ fontSize: bitolaLabel.length > 6 ? '11cqw' : '13.5cqw' }}
-                >
-                    BITOLA: {bitolaLabel}
+                <div className="flex flex-col items-center justify-center">
+                    <span
+                        className="font-bold text-slate-700 uppercase tracking-widest leading-none"
+                        style={{ fontSize: '6cqw', marginBottom: '1.5cqh' }}
+                    >
+                        BITOLA
+                    </span>
+                    <span
+                        className="font-black text-black leading-none tracking-tight whitespace-nowrap"
+                        style={{
+                            fontSize: bitolaLabel.length > 6 ? '16cqw' : '22cqw',
+                            fontWeight: 900
+                        }}
+                    >
+                        {bitolaLabel}
+                    </span>
                 </div>
             </div>
 
@@ -285,8 +307,8 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                 const bitolaLabel = formatBitolaDisplay(item.bitola);
                 const lotLabel = formatLotDisplay(item.lot);
                 const bitolaHeaderSize = bitolaLabel.length > 5 ? '13cqw' : '16cqw';
-                const lotBodySize = lotLabel.length > 6 ? '11.5cqw' : '14cqw';
-                const bitolaBodySize = bitolaLabel.length > 6 ? '11cqw' : '13.5cqw';
+                const lotBodySize = lotLabel.length > 6 ? '18cqw' : lotLabel.length > 4 ? '23cqw' : '27cqw';
+                const bitolaBodySize = bitolaLabel.length > 6 ? '16cqw' : '22cqw';
                 const breakRule = idx < selectedLabels.length - 1 ? 'page-break-after: always; break-after: page;' : '';
 
                 return `
@@ -301,8 +323,14 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                                 </div>
                             </div>
                             <div class="label-body">
-                                <div class="label-line" style="font-size: ${lotBodySize};">LOTE: ${lotLabel}</div>
-                                <div class="label-line" style="font-size: ${bitolaBodySize};">BITOLA: ${bitolaLabel}</div>
+                                <div class="label-field">
+                                    <div class="label-caption">LOTE</div>
+                                    <div class="label-value" style="font-size: ${lotBodySize};">${lotLabel}</div>
+                                </div>
+                                <div class="label-field">
+                                    <div class="label-caption">BITOLA</div>
+                                    <div class="label-value" style="font-size: ${bitolaBodySize};">${bitolaLabel}</div>
+                                </div>
                             </div>
                             <div class="label-footer">
                                 ITA AÇOS - GESTÃO INTELIGENTE
@@ -400,13 +428,28 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                         flex-direction: column;
                         align-items: center;
                         justify-content: center;
-                        gap: 10cqh;
+                        gap: 7cqh;
                         padding: 0 3cqw;
                         text-align: center;
                     }
-                    .label-line {
+                    .label-field {
+                        display: flex;
+                        flex-direction: column;
+                        align-items: center;
+                        justify-content: center;
+                    }
+                    .label-caption {
+                        font-weight: 700;
+                        font-size: 6cqw;
+                        color: #334155;
+                        text-transform: uppercase;
+                        letter-spacing: 0.12em;
+                        line-height: 1;
+                        margin-bottom: 1.5cqh;
+                    }
+                    .label-value {
                         font-weight: 900;
-                        color: #111111;
+                        color: #000000;
                         line-height: 1;
                         letter-spacing: -0.02em;
                         white-space: nowrap;
