@@ -1,376 +1,704 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import type { StockItem } from '../types';
 
-const LabelGenerator: React.FC = () => {
-    // Estados do Formulário
+interface LabelGeneratorProps {
+    stock?: StockItem[];
+}
+
+interface LabelEntry {
+    id: string;
+    lot: string;
+    bitola: string;
+    materialType?: string;
+    weight?: number;
+    isManual?: boolean;
+}
+
+const formatBitolaDisplay = (raw?: string | null): string => {
+    const str = String(raw || '').trim();
+    if (!str) return '-';
+    // Extrair número para formatar bonito (ex: "5.00" -> "5mm", "4.20" -> "4,2mm", "3,20mm" -> "3,2mm")
+    const numMatch = str.replace(',', '.').match(/\d+(\.\d+)?/);
+    if (numMatch) {
+        const num = parseFloat(numMatch[0]);
+        if (!isNaN(num)) {
+            const formatted = Number.isInteger(num)
+                ? String(num)
+                : String(num).replace('.', ',');
+            return `${formatted}mm`;
+        }
+    }
+    return str.toLowerCase().endsWith('mm') ? str : `${str}mm`;
+};
+
+const formatLotDisplay = (raw?: string | null): string => {
+    const str = String(raw || '').trim();
+    return str.replace(/^lote\s*#?/i, '').trim() || '-';
+};
+
+const LabelCard: React.FC<{
+    lot: string;
+    bitola: string;
+    widthCm: number;
+    heightCm: number;
+    scale?: number;
+}> = ({ lot, bitola, widthCm, heightCm, scale = 1 }) => {
+    const bitolaLabel = formatBitolaDisplay(bitola);
+    const lotLabel = formatLotDisplay(lot);
+
+    return (
+        <div
+            className="bg-white border-[4px] border-black flex flex-col select-none shadow-md overflow-hidden"
+            style={{
+                width: `${widthCm * scale}cm`,
+                height: `${heightCm * scale}cm`,
+                boxSizing: 'border-box',
+                containerType: 'size',
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact',
+            }}
+        >
+            {/* CABEÇALHO: Logo ITA AÇOS + Bitola em destaque preto */}
+            <div
+                className="flex flex-row border-b-[4px] border-black items-center shrink-0"
+                style={{ height: '20cqh' }}
+            >
+                <div
+                    className="flex items-center justify-center border-r-[4px] border-black h-full bg-white"
+                    style={{ width: '38cqw', padding: '2cqmin' }}
+                >
+                    <img
+                        src="/ita-acos-logo.png"
+                        alt="Logo Grupo Ita Aços"
+                        className="object-contain w-full h-full"
+                    />
+                </div>
+                <div className="flex-1 flex items-center justify-center h-full bg-[#111111] px-2">
+                    <span
+                        className="block font-black text-white leading-none tracking-tight text-center"
+                        style={{ fontSize: bitolaLabel.length > 5 ? '13cqw' : '16cqw' }}
+                    >
+                        {bitolaLabel}
+                    </span>
+                </div>
+            </div>
+
+            {/* CORPO CENTRAL: LOTE e BITOLA em destaque gigante */}
+            <div className="flex-1 flex flex-col items-center justify-center bg-[#f8fafc] px-3 text-center" style={{ gap: '10cqh' }}>
+                <div
+                    className="font-black text-[#111111] leading-none tracking-tight whitespace-nowrap"
+                    style={{ fontSize: lotLabel.length > 6 ? '11.5cqw' : '14cqw' }}
+                >
+                    LOTE: {lotLabel}
+                </div>
+                <div
+                    className="font-black text-[#111111] leading-none tracking-tight whitespace-nowrap"
+                    style={{ fontSize: bitolaLabel.length > 6 ? '11cqw' : '13.5cqw' }}
+                >
+                    BITOLA: {bitolaLabel}
+                </div>
+            </div>
+
+            {/* RODAPÉ PRETO */}
+            <div
+                className="flex items-center justify-center border-t-[4px] border-black bg-[#0a0a0a] shrink-0"
+                style={{ height: '7cqh' }}
+            >
+                <span
+                    className="font-bold text-white tracking-widest uppercase leading-none"
+                    style={{ fontSize: '3.2cqw' }}
+                >
+                    ITA AÇOS - GESTÃO INTELIGENTE
+                </span>
+            </div>
+        </div>
+    );
+};
+
+const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
     const [labelWidth, setLabelWidth] = useState<number>(10);
     const [labelHeight, setLabelHeight] = useState<number>(15);
-    const [quantidadePecas, setQuantidadePecas] = useState<string>('');
-    const [loteLongitudinal, setLoteLongitudinal] = useState<string>('');
-    const [loteVertical, setLoteVertical] = useState<string>('');
-    const [tipoLote, setTipoLote] = useState<'longitudinal_vertical' | 'superior_senozoide_inferior'>('longitudinal_vertical');
-    const [loteSuperior, setLoteSuperior] = useState<string>('');
-    const [loteSenozoide, setLoteSenozoide] = useState<string>('');
-    const [loteInferior, setLoteInferior] = useState<string>('');
-    const [nomeProduto, setNomeProduto] = useState<string>('');
-    const [numeroOrdem, setNumeroOrdem] = useState<string>('');
-    const [nomeOperador, setNomeOperador] = useState<string>('');
-    const [peso, setPeso] = useState<string>('');
-    const [dataGeracao, setDataGeracao] = useState<string>(() => {
-        const today = new Date();
-        return today.toLocaleDateString('pt-BR');
-    });
-    
-    // Função para acionar a impressão do navegador
-    const handlePrint = () => {
-        window.print();
+
+    // Filtros de busca no estoque
+    const [searchQuery, setSearchQuery] = useState<string>('');
+    const [materialFilter, setMaterialFilter] = useState<string>('ALL');
+    const [bitolaFilter, setBitolaFilter] = useState<string>('ALL');
+    const [onlyAvailable, setOnlyAvailable] = useState<boolean>(true);
+
+    // IDs dos lotes selecionados do estoque + etiquetas manuais avulsas
+    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    const [manualLabels, setManualLabels] = useState<LabelEntry[]>([]);
+    const [manualLotInput, setManualLotInput] = useState<string>('');
+    const [manualBitolaInput, setManualBitolaInput] = useState<string>('');
+
+    // Normalizar lista de lotes do estoque
+    const stockLots = useMemo<LabelEntry[]>(() => {
+        return (stock || [])
+            .filter(item => Boolean(item && item.internalLot))
+            .map(item => ({
+                id: item.id,
+                lot: formatLotDisplay(item.internalLot),
+                bitola: String(item.bitola || '').trim(),
+                materialType: String(item.materialType || ''),
+                weight: Number(item.remainingQuantity ?? item.initialQuantity ?? 0),
+                isManual: false,
+            }));
+    }, [stock]);
+
+    const availableMaterials = useMemo(() => {
+        const set = new Set<string>();
+        stockLots.forEach(item => {
+            if (item.materialType) set.add(item.materialType);
+        });
+        return Array.from(set).sort();
+    }, [stockLots]);
+
+    const availableBitolas = useMemo(() => {
+        const set = new Set<string>();
+        stockLots.forEach(item => {
+            if (item.bitola) set.add(item.bitola);
+        });
+        return Array.from(set).sort((a, b) => {
+            const na = parseFloat(a.replace(',', '.')) || 0;
+            const nb = parseFloat(b.replace(',', '.')) || 0;
+            return na - nb;
+        });
+    }, [stockLots]);
+
+    const filteredStockLots = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return (stock || [])
+            .filter(item => {
+                if (!item || !item.internalLot) return false;
+                if (onlyAvailable) {
+                    const st = String(item.status || '').toLowerCase();
+                    if (st.includes('consumido') || st.includes('finalizado') || st.includes('sucata')) {
+                        return false;
+                    }
+                    const rem = Number(item.remainingQuantity ?? item.initialQuantity ?? 0);
+                    if (rem <= 0) return false;
+                }
+                if (materialFilter !== 'ALL' && String(item.materialType || '') !== materialFilter) {
+                    return false;
+                }
+                if (bitolaFilter !== 'ALL' && String(item.bitola || '').trim() !== bitolaFilter) {
+                    return false;
+                }
+                if (q) {
+                    const lotStr = formatLotDisplay(item.internalLot).toLowerCase();
+                    const bitStr = String(item.bitola || '').toLowerCase();
+                    const matStr = String(item.materialType || '').toLowerCase();
+                    return lotStr.includes(q) || bitStr.includes(q) || matStr.includes(q);
+                }
+                return true;
+            })
+            .map(item => ({
+                id: item.id,
+                lot: formatLotDisplay(item.internalLot),
+                bitola: String(item.bitola || '').trim(),
+                materialType: String(item.materialType || ''),
+                weight: Number(item.remainingQuantity ?? item.initialQuantity ?? 0),
+                isManual: false,
+            }))
+            .sort((a, b) => b.lot.localeCompare(a.lot, undefined, { numeric: true }));
+    }, [stock, searchQuery, materialFilter, bitolaFilter, onlyAvailable]);
+
+    const toggleSelectId = (id: string) => {
+        setSelectedIds(prev => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    };
+
+    const handleSelectAllFiltered = () => {
+        setSelectedIds(prev => {
+            const next = new Set(prev);
+            filteredStockLots.forEach(item => next.add(item.id));
+            return next;
+        });
+    };
+
+    const handleClearSelection = () => {
+        setSelectedIds(new Set());
+        setManualLabels([]);
+    };
+
+    const handleAddManualLabel = (e: React.FormEvent) => {
+        e.preventDefault();
+        const lot = formatLotDisplay(manualLotInput);
+        const bitola = manualBitolaInput.trim();
+        if (!lot || lot === '-' || !bitola) return;
+        setManualLabels(prev => [
+            ...prev,
+            {
+                id: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                lot,
+                bitola,
+                materialType: 'Avulsa',
+                isManual: true,
+            },
+        ]);
+        setManualLotInput('');
+        setManualBitolaInput('');
+    };
+
+    const handleRemoveManualLabel = (id: string) => {
+        setManualLabels(prev => prev.filter(m => m.id !== id));
+    };
+
+    // Lista final de etiquetas selecionadas para imprimir (estoque + manuais)
+    const selectedLabels = useMemo<LabelEntry[]>(() => {
+        const fromStock = stockLots
+            .filter(item => selectedIds.has(item.id))
+            .sort((a, b) => a.lot.localeCompare(b.lot, undefined, { numeric: true }));
+        return [...fromStock, ...manualLabels];
+    }, [stockLots, selectedIds, manualLabels]);
+
+    // Impressão em lote: 1 página por etiqueta selecionada, preservando cores e dimensões exatas
+    const handlePrintSelected = () => {
+        if (selectedLabels.length === 0) {
+            alert('Selecione pelo menos 1 lote na lista (ou adicione uma etiqueta avulsa) para imprimir.');
+            return;
+        }
+
+        const logoUrl = `${window.location.origin}/ita-acos-logo.png`;
+        const labelsHtml = selectedLabels
+            .map((item, idx) => {
+                const bitolaLabel = formatBitolaDisplay(item.bitola);
+                const lotLabel = formatLotDisplay(item.lot);
+                const bitolaHeaderSize = bitolaLabel.length > 5 ? '13cqw' : '16cqw';
+                const lotBodySize = lotLabel.length > 6 ? '11.5cqw' : '14cqw';
+                const bitolaBodySize = bitolaLabel.length > 6 ? '11cqw' : '13.5cqw';
+                const breakRule = idx < selectedLabels.length - 1 ? 'page-break-after: always; break-after: page;' : '';
+
+                return `
+                    <div class="label-page" style="${breakRule}">
+                        <div class="label-box">
+                            <div class="label-header">
+                                <div class="label-logo">
+                                    <img src="${logoUrl}" alt="ITA AÇOS" />
+                                </div>
+                                <div class="label-top-bitola" style="font-size: ${bitolaHeaderSize};">
+                                    ${bitolaLabel}
+                                </div>
+                            </div>
+                            <div class="label-body">
+                                <div class="label-line" style="font-size: ${lotBodySize};">LOTE: ${lotLabel}</div>
+                                <div class="label-line" style="font-size: ${bitolaBodySize};">BITOLA: ${bitolaLabel}</div>
+                            </div>
+                            <div class="label-footer">
+                                ITA AÇOS - GESTÃO INTELIGENTE
+                            </div>
+                        </div>
+                    </div>
+                `;
+            })
+            .join('\n');
+
+        const printWindow = window.open('', '_blank', 'width=900,height=700');
+        if (!printWindow) {
+            alert('Permita pop-ups no navegador para abrir a tela de impressão.');
+            return;
+        }
+
+        printWindow.document.write(`
+            <!DOCTYPE html>
+            <html lang="pt-BR">
+            <head>
+                <meta charset="UTF-8" />
+                <title>Etiquetas de Lotes - ITA AÇOS (${selectedLabels.length})</title>
+                <style>
+                    @page {
+                        size: ${labelWidth}cm ${labelHeight}cm;
+                        margin: 0mm;
+                    }
+                    * {
+                        box-sizing: border-box;
+                        -webkit-print-color-adjust: exact !important;
+                        print-color-adjust: exact !important;
+                    }
+                    html, body {
+                        margin: 0;
+                        padding: 0;
+                        background: #ffffff;
+                        font-family: Arial, Helvetica, sans-serif;
+                    }
+                    .label-page {
+                        width: ${labelWidth}cm;
+                        height: ${labelHeight}cm;
+                        padding: 0.25cm;
+                        display: flex;
+                        align-items: stretch;
+                        justify-content: stretch;
+                    }
+                    .label-box {
+                        width: 100%;
+                        height: 100%;
+                        border: 4px solid #000000;
+                        display: flex;
+                        flex-direction: column;
+                        background: #ffffff;
+                        container-type: size;
+                        overflow: hidden;
+                    }
+                    .label-header {
+                        height: 20cqh;
+                        display: flex;
+                        flex-direction: row;
+                        border-bottom: 4px solid #000000;
+                        flex-shrink: 0;
+                    }
+                    .label-logo {
+                        width: 38cqw;
+                        height: 100%;
+                        border-right: 4px solid #000000;
+                        background: #ffffff;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        padding: 2cqmin;
+                    }
+                    .label-logo img {
+                        width: 100%;
+                        height: 100%;
+                        object-fit: contain;
+                    }
+                    .label-top-bitola {
+                        flex: 1;
+                        height: 100%;
+                        background: #111111;
+                        color: #ffffff;
+                        font-weight: 900;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        line-height: 1;
+                        letter-spacing: -0.02em;
+                    }
+                    .label-body {
+                        flex: 1;
+                        background: #f8fafc;
+                        display: flex;
+                        flex-direction: column;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 10cqh;
+                        padding: 0 3cqw;
+                        text-align: center;
+                    }
+                    .label-line {
+                        font-weight: 900;
+                        color: #111111;
+                        line-height: 1;
+                        letter-spacing: -0.02em;
+                        white-space: nowrap;
+                    }
+                    .label-footer {
+                        height: 7cqh;
+                        background: #0a0a0a;
+                        color: #ffffff;
+                        border-top: 4px solid #000000;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-weight: 700;
+                        font-size: 3.2cqw;
+                        letter-spacing: 0.1em;
+                        text-transform: uppercase;
+                        flex-shrink: 0;
+                    }
+                </style>
+            </head>
+            <body>
+                ${labelsHtml}
+                <script>
+                    window.onload = function() {
+                        setTimeout(function() {
+                            window.focus();
+                            window.print();
+                        }, 300);
+                    };
+                </script>
+            </body>
+            </html>
+        `);
+        printWindow.document.close();
+    };
+
+    const previewLabel = selectedLabels[0] || {
+        id: 'preview-sample',
+        lot: '8089',
+        bitola: '5mm',
     };
 
     return (
         <div className="flex flex-col h-full bg-slate-100 overflow-hidden">
-            <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 custom-scrollbar">
-                <div className="max-w-4xl mx-auto space-y-6">
-                    
-                    {/* Controles de Geração de Etiqueta (Não imprimíveis) */}
-                    <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden no-print">
-                        <div className="bg-[#002060] px-6 py-4 border-b border-[#001030]">
-                            <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                                <svg className="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg>
-                                Gerador de Etiquetas
+            <div className="flex-1 overflow-y-auto p-4 md:p-6 custom-scrollbar">
+                <div className="max-w-7xl mx-auto space-y-5">
+                    {/* Cabeçalho Principal */}
+                    <div className="bg-[#002060] rounded-2xl shadow-md px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-white">
+                        <div>
+                            <h2 className="text-xl font-black flex items-center gap-2">
+                                <span>🏷️</span>
+                                <span>Gerador de Etiquetas de Lotes</span>
                             </h2>
-                            <p className="text-slate-200 text-sm mt-1">Configure e imprima etiquetas customizadas para os lotes.</p>
+                            <p className="text-blue-200 text-xs mt-0.5">
+                                Selecione os lotes do estoque (individualmente ou todos filtrados) e imprima uma etiqueta para cada lote.
+                            </p>
                         </div>
-                        
-                        <div className="p-6">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                {/* Dimensões */}
-                                <div className="space-y-4">
-                                    <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider border-b border-slate-100 pb-2">Dimensões da Etiqueta (cm)</h3>
-                                    <div className="flex gap-4">
-                                        <div className="flex-1">
-                                            <label className="block text-xs font-bold text-slate-500 mb-1">Largura (cm)</label>
-                                            <input 
-                                                type="number" 
-                                                value={labelWidth} 
-                                                onChange={(e) => setLabelWidth(Number(e.target.value))}
-                                                className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                            />
-                                        </div>
-                                        <div className="flex-1">
-                                            <label className="block text-xs font-bold text-slate-500 mb-1">Altura (cm)</label>
-                                            <input 
-                                                type="number" 
-                                                value={labelHeight} 
-                                                onChange={(e) => setLabelHeight(Number(e.target.value))}
-                                                className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
 
-                                {/* Dados da Etiqueta */}
-                                <div className="space-y-4">
-                                    <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider border-b border-slate-100 pb-2">Dados da Etiqueta</h3>
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-500 mb-1">Nome do Produto</label>
-                                        <input 
-                                            type="text" 
-                                            value={nomeProduto} 
-                                            onChange={(e) => setNomeProduto(e.target.value)}
-                                            placeholder="Ex: Q61 MALHA 15X15"
-                                            className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-500 mb-1">Quantidade de Peças</label>
-                                        <input 
-                                            type="text" 
-                                            value={quantidadePecas} 
-                                            onChange={(e) => setQuantidadePecas(e.target.value)}
-                                            placeholder="Ex: 120"
-                                            className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-500 mb-2">Tipo de Lote</label>
-                                        <div className="flex gap-4">
-                                            <label className="flex items-center gap-2 cursor-pointer">
-                                                <input 
-                                                    type="radio" 
-                                                    name="tipoLote" 
-                                                    value="longitudinal_vertical" 
-                                                    checked={tipoLote === 'longitudinal_vertical'}
-                                                    onChange={() => setTipoLote('longitudinal_vertical')}
-                                                    className="w-4 h-4 text-[#002060] focus:ring-[#002060]"
-                                                />
-                                                <span className="text-sm font-bold text-slate-700">Longitudinal / Vertical</span>
-                                            </label>
-                                            <label className="flex items-center gap-2 cursor-pointer">
-                                                <input 
-                                                    type="radio" 
-                                                    name="tipoLote" 
-                                                    value="superior_senozoide_inferior" 
-                                                    checked={tipoLote === 'superior_senozoide_inferior'}
-                                                    onChange={() => setTipoLote('superior_senozoide_inferior')}
-                                                    className="w-4 h-4 text-[#002060] focus:ring-[#002060]"
-                                                />
-                                                <span className="text-sm font-bold text-slate-700">Superior / Senozoide / Inferior</span>
-                                            </label>
-                                        </div>
-                                    </div>
-
-                                    {tipoLote === 'longitudinal_vertical' ? (
-                                        <>
-                                            <div>
-                                                <label className="block text-xs font-bold text-slate-500 mb-1">Lote Longitudinal</label>
-                                                <input 
-                                                    type="text"
-                                                    value={loteLongitudinal} 
-                                                    onChange={(e) => setLoteLongitudinal(e.target.value)}
-                                                    placeholder="Ex: Lote 1234"
-                                                    className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-xs font-bold text-slate-500 mb-1">Lote Vertical</label>
-                                                <input 
-                                                    type="text"
-                                                    value={loteVertical} 
-                                                    onChange={(e) => setLoteVertical(e.target.value)}
-                                                    placeholder="Ex: Lote 5678"
-                                                    className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                                />
-                                            </div>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <div>
-                                                <label className="block text-xs font-bold text-slate-500 mb-1">Lote Superior</label>
-                                                <input 
-                                                    type="text"
-                                                    value={loteSuperior} 
-                                                    onChange={(e) => setLoteSuperior(e.target.value)}
-                                                    placeholder="Ex: Lote A"
-                                                    className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-xs font-bold text-slate-500 mb-1">Lote Senozoide</label>
-                                                <input 
-                                                    type="text"
-                                                    value={loteSenozoide} 
-                                                    onChange={(e) => setLoteSenozoide(e.target.value)}
-                                                    placeholder="Ex: Lote B"
-                                                    className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-xs font-bold text-slate-500 mb-1">Lote Inferior</label>
-                                                <input 
-                                                    type="text"
-                                                    value={loteInferior} 
-                                                    onChange={(e) => setLoteInferior(e.target.value)}
-                                                    placeholder="Ex: Lote C"
-                                                    className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                                />
-                                            </div>
-                                        </>
-                                    )}
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-500 mb-1">Número da Ordem</label>
-                                        <input 
-                                            type="text" 
-                                            value={numeroOrdem} 
-                                            onChange={(e) => setNumeroOrdem(e.target.value)}
-                                            placeholder="Ex: OP-12345"
-                                            className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-500 mb-1">Nome do Operador</label>
-                                        <input 
-                                            type="text" 
-                                            value={nomeOperador} 
-                                            onChange={(e) => setNomeOperador(e.target.value)}
-                                            placeholder="Ex: João Silva"
-                                            className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-500 mb-1">Peso (kg)</label>
-                                        <input 
-                                            type="text" 
-                                            value={peso} 
-                                            onChange={(e) => setPeso(e.target.value)}
-                                            placeholder="Ex: 50.5"
-                                            className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-500 mb-1">Data</label>
-                                        <input 
-                                            type="text" 
-                                            value={dataGeracao} 
-                                            onChange={(e) => setDataGeracao(e.target.value)}
-                                            className="modern-editable-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#002060] transition-colors"
-                                        />
-                                    </div>
-                                </div>
+                        <div className="flex items-center flex-wrap gap-3">
+                            {/* Dimensões da etiqueta */}
+                            <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-xl px-3 py-1.5 text-xs">
+                                <span className="font-bold text-blue-200">Tam (cm):</span>
+                                <input
+                                    type="number"
+                                    min={5}
+                                    max={30}
+                                    value={labelWidth}
+                                    onChange={e => setLabelWidth(Math.max(5, Number(e.target.value) || 10))}
+                                    className="w-12 bg-white text-slate-900 font-black text-center rounded px-1 py-0.5 outline-none"
+                                    title="Largura em cm"
+                                />
+                                <span className="font-bold">×</span>
+                                <input
+                                    type="number"
+                                    min={5}
+                                    max={30}
+                                    value={labelHeight}
+                                    onChange={e => setLabelHeight(Math.max(5, Number(e.target.value) || 15))}
+                                    className="w-12 bg-white text-slate-900 font-black text-center rounded px-1 py-0.5 outline-none"
+                                    title="Altura em cm"
+                                />
                             </div>
 
-                            <div className="mt-8 flex justify-end">
-                                <button 
-                                    onClick={handlePrint}
-                                    className="px-6 py-2.5 bg-[#002060] hover:bg-slate-800 text-white text-sm font-bold rounded-lg shadow-sm transition-colors flex items-center gap-2 uppercase tracking-wide"
-                                >
-                                    <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
-                                    Imprimir Etiqueta
-                                </button>
-                            </div>
+                            <button
+                                type="button"
+                                onClick={handlePrintSelected}
+                                disabled={selectedLabels.length === 0}
+                                className="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black text-sm rounded-xl shadow-lg transition flex items-center gap-2 cursor-pointer"
+                            >
+                                <span>🖨️</span>
+                                <span>
+                                    Imprimir {selectedLabels.length > 0 ? `${selectedLabels.length} Etiqueta${selectedLabels.length > 1 ? 's' : ''}` : 'Etiquetas'}
+                                </span>
+                            </button>
                         </div>
                     </div>
 
-                    {/* Preview da Etiqueta (E área de impressão) */}
-                    <div className="mt-8 flex flex-col items-center pb-12">
-                        <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-4 no-print">Pré-visualização da Etiqueta</h3>
-                        
-                        {/* Wrapper for the actual label */}
-                        <div 
-                            className="bg-white border-4 border-black print-area flex flex-col"
-                            style={{ 
-                                width: `${labelWidth}cm`, 
-                                height: `${labelHeight}cm`,
-                                boxSizing: 'border-box',
-                                containerType: 'size'
-                            }}
-                        >
-                            {/* HEADER: Logo and Product */}
-                            <div className="flex flex-row border-b-4 border-black items-center" style={{ height: '18cqh' }}>
-                                <div className="flex items-center justify-center border-r-4 border-black h-full" style={{ width: '35cqw', padding: '1cqmin' }}>
-                                    <img src="/ita-acos-logo.png" alt="Logo Grupo Ita Aços" className="object-contain w-full h-full" />
+                    {/* Corpo em 2 colunas: Esquerda = Seleção de Lotes do Estoque | Direita = Pré-visualização */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                        {/* COLUNA ESQUERDA: Lista de Lotes do Estoque (7 cols) */}
+                        <div className="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+                            {/* Filtros */}
+                            <div className="p-4 bg-slate-50 border-b border-slate-200 space-y-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                    <input
+                                        type="text"
+                                        value={searchQuery}
+                                        onChange={e => setSearchQuery(e.target.value)}
+                                        placeholder="🔍 Buscar nº do lote..."
+                                        className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-800 outline-none focus:border-[#002060]"
+                                    />
+                                    <select
+                                        value={materialFilter}
+                                        onChange={e => setMaterialFilter(e.target.value)}
+                                        className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-700 outline-none"
+                                    >
+                                        <option value="ALL">Todos Materiais</option>
+                                        {availableMaterials.map(mat => (
+                                            <option key={mat} value={mat}>{mat}</option>
+                                        ))}
+                                    </select>
+                                    <select
+                                        value={bitolaFilter}
+                                        onChange={e => setBitolaFilter(e.target.value)}
+                                        className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-700 outline-none"
+                                    >
+                                        <option value="ALL">Todas Bitolas</option>
+                                        {availableBitolas.map(bit => (
+                                            <option key={bit} value={bit}>{formatBitolaDisplay(bit)}</option>
+                                        ))}
+                                    </select>
                                 </div>
-                                <div className="flex-1 flex items-center justify-center h-full p-2 text-center bg-black">
-                                    <span className="block font-black text-white uppercase tracking-wider leading-none" style={{ fontSize: '6cqw' }}>{nomeProduto || 'PRODUTO NÃO INFORMADO'}</span>
-                                </div>
-                            </div>
-                            
-                            {/* BODY: Main Content */}
-                            <div className="flex-1 flex flex-col w-full">
-                                
-                                {/* Row 1: Quantidade */}
-                                <div className="flex flex-row border-b-4 border-black" style={{ height: '22cqh' }}>
-                                    <div className="flex flex-col justify-center items-center w-full h-full bg-white">
-                                        <span className="block font-black text-black uppercase tracking-widest" style={{ fontSize: '4cqw' }}>QTD. PEÇAS</span>
-                                        <span className="block font-black text-black leading-none" style={{ fontSize: '15cqw', marginTop: '-1cqh' }}>{quantidadePecas || '-'}</span>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={onlyAvailable}
+                                            onChange={e => setOnlyAvailable(e.target.checked)}
+                                            className="w-4 h-4 accent-[#002060]"
+                                        />
+                                        <span>Apenas lotes disponíveis em estoque ({filteredStockLots.length})</span>
+                                    </label>
+
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={handleSelectAllFiltered}
+                                            className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#002060] border border-blue-200 text-xs font-black transition cursor-pointer"
+                                        >
+                                            ✓ Selecionar Todos ({filteredStockLots.length})
+                                        </button>
+                                        {selectedLabels.length > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={handleClearSelection}
+                                                className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black transition cursor-pointer"
+                                            >
+                                                ✕ Limpar ({selectedLabels.length})
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
-                                
-                                {/* Row 2: Lotes */}
-                                {tipoLote === 'longitudinal_vertical' ? (
-                                    <div className="flex flex-row border-b-4 border-black" style={{ height: '15cqh' }}>
-                                        <div className="flex flex-col justify-center items-center w-1/2 h-full border-r-4 border-black p-1">
-                                            <span className="block font-black text-black uppercase tracking-widest" style={{ fontSize: '3cqw' }}>LOTE LONGITUDINAL</span>
-                                            <span className="block font-black text-black leading-none whitespace-pre-wrap text-center" style={{ fontSize: '6cqw' }}>{loteLongitudinal || '-'}</span>
-                                        </div>
-                                        <div className="flex flex-col justify-center items-center w-1/2 h-full p-1">
-                                            <span className="block font-black text-black uppercase tracking-widest" style={{ fontSize: '3cqw' }}>LOTE VERTICAL</span>
-                                            <span className="block font-black text-black leading-none whitespace-pre-wrap text-center" style={{ fontSize: '6cqw' }}>{loteVertical || '-'}</span>
-                                        </div>
+                            </div>
+
+                            {/* Tabela de Seleção de Lotes */}
+                            <div className="max-h-[430px] overflow-y-auto divide-y divide-slate-100">
+                                {filteredStockLots.length === 0 ? (
+                                    <div className="p-8 text-center text-sm text-slate-400 font-semibold">
+                                        Nenhum lote encontrado com os filtros atuais.
                                     </div>
                                 ) : (
-                                    <div className="flex flex-row border-b-4 border-black" style={{ height: '15cqh' }}>
-                                        <div className="flex flex-col justify-center items-center w-1/3 h-full border-r-4 border-black p-1">
-                                            <span className="block font-black text-black uppercase tracking-widest text-center" style={{ fontSize: '2.5cqw' }}>LOTE SUPERIOR</span>
-                                            <span className="block font-black text-black leading-none whitespace-pre-wrap text-center" style={{ fontSize: '5cqw' }}>{loteSuperior || '-'}</span>
-                                        </div>
-                                        <div className="flex flex-col justify-center items-center w-1/3 h-full border-r-4 border-black p-1">
-                                            <span className="block font-black text-black uppercase tracking-widest text-center" style={{ fontSize: '2.5cqw' }}>LOTE SENOZOIDE</span>
-                                            <span className="block font-black text-black leading-none whitespace-pre-wrap text-center" style={{ fontSize: '5cqw' }}>{loteSenozoide || '-'}</span>
-                                        </div>
-                                        <div className="flex flex-col justify-center items-center w-1/3 h-full p-1">
-                                            <span className="block font-black text-black uppercase tracking-widest text-center" style={{ fontSize: '2.5cqw' }}>LOTE INFERIOR</span>
-                                            <span className="block font-black text-black leading-none whitespace-pre-wrap text-center" style={{ fontSize: '5cqw' }}>{loteInferior || '-'}</span>
-                                        </div>
-                                    </div>
+                                    filteredStockLots.map(item => {
+                                        const isChecked = selectedIds.has(item.id);
+                                        return (
+                                            <label
+                                                key={item.id}
+                                                className={`flex items-center justify-between gap-3 px-4 py-2.5 cursor-pointer transition ${
+                                                    isChecked ? 'bg-blue-50/80' : 'hover:bg-slate-50'
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-3 min-w-0">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={isChecked}
+                                                        onChange={() => toggleSelectId(item.id)}
+                                                        className="w-4 h-4 accent-[#002060] shrink-0"
+                                                    />
+                                                    <div className="min-w-0">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-black text-slate-900 text-sm font-mono">
+                                                                LOTE: {item.lot}
+                                                            </span>
+                                                            <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-black">
+                                                                {formatBitolaDisplay(item.bitola)}
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-[11px] text-slate-500 font-medium truncate">
+                                                            {item.materialType || 'Material'} {item.weight && item.weight > 0 ? `• ${Math.round(item.weight).toLocaleString('pt-BR')} kg` : ''}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                                    isChecked ? 'bg-[#002060] text-white' : 'bg-slate-100 text-slate-400'
+                                                }`}>
+                                                    {isChecked ? 'Selecionado' : 'Marcar'}
+                                                </span>
+                                            </label>
+                                        );
+                                    })
                                 )}
+                            </div>
 
-                                {/* Row 3: Ordem and Peso */}
-                                <div className="flex flex-row border-b-4 border-black" style={{ height: '15cqh' }}>
-                                    <div className="flex flex-col justify-center items-center w-1/2 h-full border-r-4 border-black p-1 bg-slate-100">
-                                        <span className="block font-black text-black uppercase tracking-widest" style={{ fontSize: '3cqw' }}>ORDEM</span>
-                                        <span className="block font-black text-black leading-none text-center" style={{ fontSize: '5cqw' }}>{numeroOrdem || '-'}</span>
+                            {/* Etiqueta Avulsa / Manual (Opcional) */}
+                            <form
+                                onSubmit={handleAddManualLabel}
+                                className="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center gap-2"
+                            >
+                                <span className="text-[11px] font-black uppercase text-slate-500 mr-1">
+                                    + Avulsa:
+                                </span>
+                                <input
+                                    type="text"
+                                    value={manualLotInput}
+                                    onChange={e => setManualLotInput(e.target.value)}
+                                    placeholder="Lote (ex: 8089)"
+                                    className="w-32 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none"
+                                />
+                                <input
+                                    type="text"
+                                    value={manualBitolaInput}
+                                    onChange={e => setManualBitolaInput(e.target.value)}
+                                    placeholder="Bitola (ex: 5mm)"
+                                    className="w-32 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none"
+                                />
+                                <button
+                                    type="submit"
+                                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-black transition cursor-pointer"
+                                >
+                                    Adicionar
+                                </button>
+                            </form>
+
+                            {manualLabels.length > 0 && (
+                                <div className="px-4 py-2.5 bg-amber-50 border-t border-amber-200 flex flex-wrap gap-2">
+                                    {manualLabels.map(m => (
+                                        <span
+                                            key={m.id}
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-amber-300 text-xs font-black text-slate-800"
+                                        >
+                                            <span>Lote {m.lot} ({formatBitolaDisplay(m.bitola)})</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleRemoveManualLabel(m.id)}
+                                                className="text-rose-500 hover:text-rose-700 font-black cursor-pointer"
+                                            >
+                                                ✕
+                                            </button>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* COLUNA DIREITA: Pré-visualização do Novo Layout (5 cols) */}
+                        <div className="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col items-center">
+                            <div className="w-full flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                                <span className="text-xs font-black uppercase tracking-wider text-slate-600">
+                                    Pré-visualização da Etiqueta
+                                </span>
+                                <span className="text-[11px] font-bold text-slate-400">
+                                    {selectedLabels.length > 0
+                                        ? `1 de ${selectedLabels.length} selecionada(s)`
+                                        : 'Exemplo ilustrativo'}
+                                </span>
+                            </div>
+
+                            <div className="py-2 flex justify-center w-full overflow-x-auto">
+                                <LabelCard
+                                    lot={previewLabel.lot}
+                                    bitola={previewLabel.bitola}
+                                    widthCm={labelWidth}
+                                    heightCm={labelHeight}
+                                    scale={0.85}
+                                />
+                            </div>
+
+                            {selectedLabels.length > 1 && (
+                                <div className="w-full mt-4 pt-3 border-t border-slate-100">
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-slate-500 mb-2">
+                                        Fila de Impressão ({selectedLabels.length} etiquetas — 1 por página):
                                     </div>
-                                    <div className="flex flex-col justify-center items-center w-1/2 h-full p-1 bg-slate-100">
-                                        <span className="block font-black text-black uppercase tracking-widest" style={{ fontSize: '3cqw' }}>PESO TOTAL</span>
-                                        <span className="block font-black text-black leading-none text-center" style={{ fontSize: '5cqw' }}>{peso ? `${peso} kg` : '-'}</span>
+                                    <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                                        {selectedLabels.map(lbl => (
+                                            <span
+                                                key={lbl.id}
+                                                className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-mono font-bold text-slate-700"
+                                            >
+                                                #{lbl.lot} ({formatBitolaDisplay(lbl.bitola)})
+                                            </span>
+                                        ))}
                                     </div>
                                 </div>
-
-                                {/* Row 4: Operador and Data (Smaller at bottom) */}
-                                <div className="flex flex-row flex-1" style={{ minHeight: '10cqh' }}>
-                                    <div className="flex flex-col justify-center items-start w-3/4 h-full border-r-4 border-black" style={{ paddingLeft: '3cqw' }}>
-                                        <span className="block font-black text-black uppercase tracking-widest" style={{ fontSize: '2.5cqw' }}>OPERADOR</span>
-                                        <span className="block font-black text-black leading-none" style={{ fontSize: '4.5cqw' }}>{nomeOperador || '-'}</span>
-                                    </div>
-                                    <div className="flex flex-col justify-center items-center w-1/4 h-full">
-                                        <span className="block font-black text-black uppercase tracking-widest" style={{ fontSize: '2cqw' }}>DATA</span>
-                                        <span className="block font-black text-black leading-none" style={{ fontSize: '3.5cqw' }}>{dataGeracao || '-'}</span>
-                                    </div>
-                                </div>
-
-                            </div>
-                            
-                            {/* FOOTER */}
-                            <div className="flex items-center justify-center border-t-4 border-black bg-black" style={{ height: '6cqh' }}>
-                                <span className="font-bold text-white tracking-widest uppercase" style={{ fontSize: '2.5cqw' }}>ITA AÇOS - GESTÃO INTELIGENTE</span>
-                            </div>
+                            )}
                         </div>
                     </div>
                 </div>
             </div>
-
-            <style>{`
-                @page {
-                    size: ${labelWidth}cm ${labelHeight}cm;
-                    margin: 0mm;
-                }
-                @media print {
-                    /* Oculta tudo por padrão, mas preserva o layout (visibility em vez de display) */
-                    body * {
-                        visibility: hidden;
-                    }
-                    /* Torna a área de impressão e seus filhos visíveis */
-                    .print-area, .print-area * {
-                        visibility: visible;
-                    }
-                    /* Posiciona a área de impressão no topo esquerdo absoluto e usa 100vw/vh para ocupar toda a pagina da impressora */
-                    .print-area {
-                        position: fixed !important;
-                        left: 0 !important;
-                        top: 0 !important;
-                        width: 100vw !important;
-                        height: 100vh !important;
-                        margin: 0 !important;
-                        padding: 3cqmin !important;
-                        border: none !important;
-                        box-shadow: none !important;
-                        background: white !important;
-                        z-index: 999999 !important;
-                        display: flex !important;
-                    }
-                    /* Evita overflow e remove margens que poderiam gerar pagina em branco */
-                    html, body {
-                        width: 100vw !important;
-                        height: 100vh !important;
-                        overflow: hidden !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        background: white !important;
-                    }
-                    ::-webkit-scrollbar {
-                        display: none;
-                    }
-                }
-            `}</style>
         </div>
     );
 };
