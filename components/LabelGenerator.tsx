@@ -14,6 +14,26 @@ interface LabelEntry {
     isManual?: boolean;
 }
 
+const normalizeBitolaKey = (raw?: string | null): string => {
+    const str = String(raw || '').trim().replace(',', '.');
+    const numMatch = str.match(/\d+(\.\d+)?/);
+    if (numMatch) {
+        const num = parseFloat(numMatch[0]);
+        if (!isNaN(num)) return num.toFixed(2);
+    }
+    return str.toLowerCase();
+};
+
+const isAllowedMaterial = (raw?: string | null): boolean => {
+    const m = String(raw || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return m.includes('CA-60') || m.includes('CA60') || m.includes('FIO MAQUINA');
+};
+
+const normalizeMaterialLabel = (raw?: string | null): 'CA-60' | 'Fio Máquina' => {
+    const m = String(raw || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return m.includes('FIO MAQUINA') ? 'Fio Máquina' : 'CA-60';
+};
+
 const formatBitolaDisplay = (raw?: string | null): string => {
     const str = String(raw || '').trim();
     if (!str) return '-';
@@ -131,45 +151,41 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
     const [manualLotInput, setManualLotInput] = useState<string>('');
     const [manualBitolaInput, setManualBitolaInput] = useState<string>('');
 
-    // Normalizar lista de lotes do estoque
+    // Normalizar lista de lotes do estoque (APENAS CA-60 e Fio Máquina)
     const stockLots = useMemo<LabelEntry[]>(() => {
         return (stock || [])
-            .filter(item => Boolean(item && item.internalLot))
+            .filter(item => Boolean(item && item.internalLot && isAllowedMaterial(item.materialType)))
             .map(item => ({
                 id: item.id,
                 lot: formatLotDisplay(item.internalLot),
                 bitola: String(item.bitola || '').trim(),
-                materialType: String(item.materialType || ''),
+                materialType: normalizeMaterialLabel(item.materialType),
                 weight: Number(item.remainingQuantity ?? item.initialQuantity ?? 0),
                 isManual: false,
             }));
     }, [stock]);
 
-    const availableMaterials = useMemo(() => {
-        const set = new Set<string>();
-        stockLots.forEach(item => {
-            if (item.materialType) set.add(item.materialType);
-        });
-        return Array.from(set).sort();
-    }, [stockLots]);
-
     const availableBitolas = useMemo(() => {
-        const set = new Set<string>();
+        const map = new Map<string, string>(); // key (ex: "3.40") -> label (ex: "3,4mm")
         stockLots.forEach(item => {
-            if (item.bitola) set.add(item.bitola);
+            if (materialFilter !== 'ALL' && item.materialType !== materialFilter) return;
+            const key = normalizeBitolaKey(item.bitola);
+            if (key && !map.has(key)) {
+                map.set(key, formatBitolaDisplay(item.bitola));
+            }
         });
-        return Array.from(set).sort((a, b) => {
-            const na = parseFloat(a.replace(',', '.')) || 0;
-            const nb = parseFloat(b.replace(',', '.')) || 0;
-            return na - nb;
-        });
-    }, [stockLots]);
+        return Array.from(map.entries())
+            .sort((a, b) => (parseFloat(a[0]) || 0) - (parseFloat(b[0]) || 0))
+            .map(([key, label]) => ({ key, label }));
+    }, [stockLots, materialFilter]);
 
     const filteredStockLots = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         return (stock || [])
             .filter(item => {
                 if (!item || !item.internalLot) return false;
+                if (!isAllowedMaterial(item.materialType)) return false;
+                const matLabel = normalizeMaterialLabel(item.materialType);
                 if (onlyAvailable) {
                     const st = String(item.status || '').toLowerCase();
                     if (st.includes('consumido') || st.includes('finalizado') || st.includes('sucata')) {
@@ -178,16 +194,16 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                     const rem = Number(item.remainingQuantity ?? item.initialQuantity ?? 0);
                     if (rem <= 0) return false;
                 }
-                if (materialFilter !== 'ALL' && String(item.materialType || '') !== materialFilter) {
+                if (materialFilter !== 'ALL' && matLabel !== materialFilter) {
                     return false;
                 }
-                if (bitolaFilter !== 'ALL' && String(item.bitola || '').trim() !== bitolaFilter) {
+                if (bitolaFilter !== 'ALL' && normalizeBitolaKey(item.bitola) !== bitolaFilter) {
                     return false;
                 }
                 if (q) {
                     const lotStr = formatLotDisplay(item.internalLot).toLowerCase();
-                    const bitStr = String(item.bitola || '').toLowerCase();
-                    const matStr = String(item.materialType || '').toLowerCase();
+                    const bitStr = formatBitolaDisplay(item.bitola).toLowerCase();
+                    const matStr = matLabel.toLowerCase();
                     return lotStr.includes(q) || bitStr.includes(q) || matStr.includes(q);
                 }
                 return true;
@@ -196,7 +212,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                 id: item.id,
                 lot: formatLotDisplay(item.internalLot),
                 bitola: String(item.bitola || '').trim(),
-                materialType: String(item.materialType || ''),
+                materialType: normalizeMaterialLabel(item.materialType),
                 weight: Number(item.remainingQuantity ?? item.initialQuantity ?? 0),
                 isManual: false,
             }))
@@ -440,12 +456,12 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                     {/* Cabeçalho Principal */}
                     <div className="bg-[#002060] rounded-2xl shadow-md px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-white">
                         <div>
-                            <h2 className="text-xl font-black flex items-center gap-2">
+                            <h2 className="text-xl font-black !text-white flex items-center gap-2">
                                 <span>🏷️</span>
-                                <span>Gerador de Etiquetas de Lotes</span>
+                                <span className="!text-white">Gerador de Etiquetas de Lotes</span>
                             </h2>
-                            <p className="text-blue-200 text-xs mt-0.5">
-                                Selecione os lotes do estoque (individualmente ou todos filtrados) e imprima uma etiqueta para cada lote.
+                            <p className="!text-blue-200 text-xs mt-0.5">
+                                Selecione os lotes de CA-60 ou Fio Máquina e imprima uma etiqueta para cada lote.
                             </p>
                         </div>
 
@@ -504,13 +520,15 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                                     />
                                     <select
                                         value={materialFilter}
-                                        onChange={e => setMaterialFilter(e.target.value)}
+                                        onChange={e => {
+                                            setMaterialFilter(e.target.value);
+                                            setBitolaFilter('ALL');
+                                        }}
                                         className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-700 outline-none"
                                     >
-                                        <option value="ALL">Todos Materiais</option>
-                                        {availableMaterials.map(mat => (
-                                            <option key={mat} value={mat}>{mat}</option>
-                                        ))}
+                                        <option value="ALL">CA-60 e Fio Máquina</option>
+                                        <option value="CA-60">CA-60</option>
+                                        <option value="Fio Máquina">Fio Máquina</option>
                                     </select>
                                     <select
                                         value={bitolaFilter}
@@ -519,7 +537,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                                     >
                                         <option value="ALL">Todas Bitolas</option>
                                         {availableBitolas.map(bit => (
-                                            <option key={bit} value={bit}>{formatBitolaDisplay(bit)}</option>
+                                            <option key={bit.key} value={bit.key}>{bit.label}</option>
                                         ))}
                                     </select>
                                 </div>
