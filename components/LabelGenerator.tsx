@@ -107,7 +107,10 @@ const resolveGaugeInfo = (
 
 const buildProductLine = (code: string, desc: string): string => {
     const cleanCode = String(code || '').trim();
-    const cleanDesc = String(desc || '').trim();
+    // Na etiqueta, exibir "FIO" no lugar de "CA 60" / "CA-60" / "CA60" sem alterar o cadastro no Gestão
+    const cleanDesc = String(desc || '')
+        .trim()
+        .replace(/\bCA[\s-]*60\b/gi, 'FIO');
     if (cleanCode && cleanDesc) {
         if (cleanDesc.toUpperCase().startsWith(cleanCode.toUpperCase())) return cleanDesc;
         return `${cleanCode} - ${cleanDesc}`;
