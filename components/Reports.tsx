@@ -162,7 +162,7 @@ const Reports: React.FC<ReportsProps> = ({ stock, trefilaProduction, trelicaProd
                         setPage={setPage}
                     />
                 ) : (
-                    <LabelGenerator stock={stock} />
+                    <LabelGenerator stock={stock} gauges={gauges} />
                 )}
             </div>
         </div>

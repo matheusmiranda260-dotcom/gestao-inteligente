@@ -1,16 +1,22 @@
 import React, { useState, useMemo } from 'react';
-import type { StockItem } from '../types';
+import type { StockItem, StockGauge } from '../types';
 
 interface LabelGeneratorProps {
     stock?: StockItem[];
+    gauges?: StockGauge[];
 }
 
 interface LabelEntry {
     id: string;
     lot: string;
     bitola: string;
-    materialType?: string;
-    weight?: number;
+    materialType: 'CA-60' | 'Fio Máquina';
+    weight: number;
+    productCode: string;
+    productDescription: string;
+    runNumber: string;
+    supplier: string;
+    steelType: string;
     isManual?: boolean;
 }
 
@@ -34,21 +40,36 @@ const normalizeMaterialLabel = (raw?: string | null): 'CA-60' | 'Fio Máquina' =
     return m.includes('FIO MAQUINA') ? 'Fio Máquina' : 'CA-60';
 };
 
-const formatBitolaDisplay = (raw?: string | null): string => {
+const formatBitolaFilterLabel = (raw?: string | null): string => {
     const str = String(raw || '').trim();
     if (!str) return '-';
-    // Extrair número para formatar bonito (ex: "5.00" -> "5mm", "4.20" -> "4,2mm", "3,20mm" -> "3,2mm")
     const numMatch = str.replace(',', '.').match(/\d+(\.\d+)?/);
     if (numMatch) {
         const num = parseFloat(numMatch[0]);
         if (!isNaN(num)) {
-            const formatted = Number.isInteger(num)
-                ? String(num)
-                : String(num).replace('.', ',');
-            return `${formatted}mm`;
+            return `${num.toFixed(2).replace('.', ',')}mm`;
         }
     }
     return str.toLowerCase().endsWith('mm') ? str : `${str}mm`;
+};
+
+const formatDiameterValue = (raw?: string | null): string => {
+    const str = String(raw || '').trim();
+    if (!str) return '-';
+    const numMatch = str.replace(',', '.').match(/\d+(\.\d+)?/);
+    if (numMatch) {
+        const num = parseFloat(numMatch[0]);
+        if (!isNaN(num)) {
+            return num.toFixed(2).replace('.', ',');
+        }
+    }
+    return str.replace(/mm/i, '').trim();
+};
+
+const formatWeightBr = (val?: number | null): string => {
+    const n = Number(val || 0);
+    if (!n || isNaN(n)) return '0,00';
+    return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
 const formatLotDisplay = (raw?: string | null): string => {
@@ -56,108 +77,201 @@ const formatLotDisplay = (raw?: string | null): string => {
     return str.replace(/^lote\s*#?/i, '').trim() || '-';
 };
 
+const resolveGaugeInfo = (
+    item: Pick<StockItem, 'materialType' | 'bitola' | 'productCode' | 'description'>,
+    gauges: StockGauge[]
+): { productCode: string; description: string } => {
+    const matLabel = normalizeMaterialLabel(item.materialType);
+    const bitKey = normalizeBitolaKey(item.bitola);
+    const itemCode = String(item.productCode || '').trim();
+    const itemDesc = String(item.description || '').trim();
+
+    // 1. Buscar cadastro oficial em stock_gauges pelo código ou por material + bitola
+    const matchedGauge = (gauges || []).find(g => {
+        if (!g) return false;
+        const gCode = String(g.productCode || '').trim();
+        if (itemCode && gCode && gCode === itemCode) return true;
+        if (!isAllowedMaterial(g.materialType)) return false;
+        return normalizeMaterialLabel(g.materialType) === matLabel && normalizeBitolaKey(g.gauge) === bitKey;
+    });
+
+    const finalCode = itemCode || String(matchedGauge?.productCode || '').trim();
+    const fallbackDesc = `${matLabel.toUpperCase()} ROLO ${formatDiameterValue(item.bitola)} MM`;
+    const finalDesc = (matchedGauge?.description || itemDesc || fallbackDesc).toUpperCase().trim();
+
+    return {
+        productCode: finalCode,
+        description: finalDesc,
+    };
+};
+
+const buildProductLine = (code: string, desc: string): string => {
+    const cleanCode = String(code || '').trim();
+    const cleanDesc = String(desc || '').trim();
+    if (cleanCode && cleanDesc) {
+        if (cleanDesc.toUpperCase().startsWith(cleanCode.toUpperCase())) return cleanDesc;
+        return `${cleanCode} - ${cleanDesc}`;
+    }
+    return cleanDesc || cleanCode || '-';
+};
+
+const buildMaterialLine = (item: Pick<LabelEntry, 'materialType' | 'supplier' | 'steelType'>): string => {
+    const parts: string[] = [item.materialType.toUpperCase()];
+    if (item.supplier) parts.push(item.supplier.toUpperCase());
+    if (item.steelType) parts.push(`AÇO ${item.steelType.toUpperCase()}`);
+    return parts.join(' - ');
+};
+
 const LabelCard: React.FC<{
-    lot: string;
-    bitola: string;
+    item: LabelEntry;
     widthCm: number;
     heightCm: number;
     scale?: number;
-}> = ({ lot, bitola, widthCm, heightCm, scale = 1 }) => {
-    const bitolaLabel = formatBitolaDisplay(bitola);
-    const lotLabel = formatLotDisplay(lot);
+}> = ({ item, widthCm, heightCm, scale = 1 }) => {
+    const lotLabel = formatLotDisplay(item.lot);
+    const weightLabel = formatWeightBr(item.weight);
+    const diameterLabel = formatDiameterValue(item.bitola);
+    const productLine = buildProductLine(item.productCode, item.productDescription);
+    const corridaLabel = String(item.runNumber || '').trim() || '-';
+    const materialLine = buildMaterialLine(item);
 
     return (
         <div
-            className="bg-white border-[4px] border-black flex flex-col select-none shadow-md overflow-hidden"
+            className="bg-white border-2 border-slate-300 flex flex-col select-none shadow-md overflow-hidden text-black"
             style={{
                 width: `${widthCm * scale}cm`,
                 height: `${heightCm * scale}cm`,
                 boxSizing: 'border-box',
                 containerType: 'size',
+                fontFamily: 'Arial, Helvetica, sans-serif',
                 WebkitPrintColorAdjust: 'exact',
                 printColorAdjust: 'exact',
             }}
         >
-            {/* CABEÇALHO: Logo ITA AÇOS + Bitola em destaque preto */}
+            {/* 1. CABEÇALHO INSTITUCIONAL GRUPO ITA AÇOS */}
             <div
-                className="flex flex-row border-b-[4px] border-black items-center shrink-0"
-                style={{ height: '20cqh' }}
+                className="flex flex-row items-center border-b-[2px] border-black shrink-0"
+                style={{ height: '20cqh', padding: '1.5cqh 2.5cqw', gap: '2.5cqw' }}
             >
-                <div
-                    className="flex items-center justify-center border-r-[4px] border-black h-full bg-white"
-                    style={{ width: '38cqw', padding: '2cqmin' }}
-                >
+                <div className="flex items-center justify-center h-full shrink-0" style={{ width: '28cqw' }}>
                     <img
                         src="/ita-acos-logo.png"
                         alt="Logo Grupo Ita Aços"
                         className="object-contain w-full h-full"
                     />
                 </div>
-                <div className="flex-1 flex items-center justify-center h-full bg-[#111111] px-2">
-                    <span
-                        className="block font-black text-white leading-none tracking-tight text-center"
-                        style={{ fontSize: bitolaLabel.length > 5 ? '13cqw' : '16cqw' }}
-                    >
-                        {bitolaLabel}
-                    </span>
+                <div className="flex-1 flex flex-col justify-center text-center leading-tight min-w-0">
+                    <div className="font-black uppercase tracking-wide text-black" style={{ fontSize: '4.4cqw' }}>
+                        GRUPO ITA AÇOS
+                    </div>
+                    <div className="font-bold text-black truncate" style={{ fontSize: '2.6cqw', marginTop: '0.4cqh' }}>
+                        ITA AÇOS INDÚSTRIA E COMÉRCIO DE FERRO E AÇO LTDA
+                    </div>
+                    <div className="font-semibold text-black" style={{ fontSize: '2.7cqw', marginTop: '0.3cqh' }}>
+                        C.N.P.J.: 37.121.200/0001-02
+                    </div>
+                    <div className="font-semibold text-black truncate" style={{ fontSize: '2.5cqw', marginTop: '0.2cqh' }}>
+                        ROD. RAPOSO TAVARES KM 169 • ITAPETININGA - SP
+                    </div>
+                    <div className="font-semibold text-black" style={{ fontSize: '2.6cqw', marginTop: '0.2cqh' }}>
+                        www.grupoitaacos.com.br &nbsp; (15) 3376-9222
+                    </div>
                 </div>
             </div>
 
-            {/* CORPO CENTRAL: Rótulos menores (LOTE / BITOLA) + Valores GIGANTES em negrito */}
-            <div className="flex-1 flex flex-col items-center justify-center bg-[#f8fafc] px-3 text-center" style={{ gap: '7cqh' }}>
-                <div className="flex flex-col items-center justify-center">
-                    <span
-                        className="font-bold text-slate-700 uppercase tracking-widest leading-none"
-                        style={{ fontSize: '6cqw', marginBottom: '1.5cqh' }}
-                    >
-                        LOTE
+            {/* 2. BLOCO PRINCIPAL: Lote (invertido) + Peso (invertido) + Diametro Ø */}
+            <div
+                className="flex-1 flex flex-col justify-center"
+                style={{ padding: '2cqh 3.5cqw', gap: '2.2cqh' }}
+            >
+                {/* Lote */}
+                <div className="flex items-center" style={{ gap: '2.5cqw' }}>
+                    <span className="font-bold text-black leading-none shrink-0" style={{ fontSize: '7.5cqw', width: '24cqw' }}>
+                        Lote:
                     </span>
                     <span
-                        className="font-black text-black leading-none tracking-tight whitespace-nowrap"
+                        className="bg-black text-white font-black leading-none tracking-tight inline-flex items-center justify-center"
                         style={{
-                            fontSize: lotLabel.length > 6 ? '18cqw' : lotLabel.length > 4 ? '23cqw' : '27cqw',
-                            fontWeight: 900
+                            fontSize: lotLabel.length > 7 ? '8.5cqw' : '10.5cqw',
+                            padding: '1cqh 2.5cqw',
+                            minWidth: '38cqw',
                         }}
                     >
                         {lotLabel}
                     </span>
                 </div>
-                <div className="flex flex-col items-center justify-center">
-                    <span
-                        className="font-bold text-slate-700 uppercase tracking-widest leading-none"
-                        style={{ fontSize: '6cqw', marginBottom: '1.5cqh' }}
-                    >
-                        BITOLA
+
+                {/* Peso */}
+                <div className="flex items-center" style={{ gap: '2.5cqw' }}>
+                    <span className="font-bold text-black leading-none shrink-0" style={{ fontSize: '7.5cqw', width: '24cqw' }}>
+                        Peso:
                     </span>
                     <span
-                        className="font-black text-black leading-none tracking-tight whitespace-nowrap"
+                        className="bg-black text-white font-black leading-none tracking-tight inline-flex items-center justify-center"
                         style={{
-                            fontSize: bitolaLabel.length > 6 ? '16cqw' : '22cqw',
-                            fontWeight: 900
+                            fontSize: '10cqw',
+                            padding: '1cqh 2.5cqw',
+                            minWidth: '46cqw',
                         }}
                     >
-                        {bitolaLabel}
+                        {weightLabel}
+                    </span>
+                </div>
+
+                {/* Diâmetro */}
+                <div className="flex items-baseline" style={{ gap: '2cqw', marginTop: '0.5cqh' }}>
+                    <span className="font-bold text-black leading-none shrink-0" style={{ fontSize: '7.2cqw' }}>
+                        Diametro:
+                    </span>
+                    <span
+                        className="font-black text-black leading-none tracking-tight"
+                        style={{ fontSize: '15.5cqw', fontWeight: 900 }}
+                    >
+                        Ø {diameterLabel}
                     </span>
                 </div>
             </div>
 
-            {/* RODAPÉ PRETO */}
+            {/* 3. CÓDIGO + DESCRIÇÃO DO PRODUTO (SEM "SERIE MEDIA") */}
             <div
-                className="flex items-center justify-center border-t-[4px] border-black bg-[#0a0a0a] shrink-0"
-                style={{ height: '7cqh' }}
+                className="border-t-[2px] border-b-[2px] border-black shrink-0 flex items-center"
+                style={{ padding: '1.6cqh 3.5cqw', minHeight: '9cqh' }}
             >
-                <span
-                    className="font-bold text-white tracking-widest uppercase leading-none"
-                    style={{ fontSize: '3.2cqw' }}
+                <div
+                    className="font-black text-black uppercase leading-tight tracking-tight"
+                    style={{ fontSize: productLine.length > 34 ? '4.2cqw' : '5.2cqw' }}
                 >
-                    ITA AÇOS - GESTÃO INTELIGENTE
-                </span>
+                    {productLine}
+                </div>
+            </div>
+
+            {/* 4. RODAPÉ TÉCNICO: NORMA / CORRIDA / MATERIAL / LOTE INT. */}
+            <div
+                className="shrink-0 flex flex-col justify-center"
+                style={{ height: '24cqh', padding: '1.5cqh 3.5cqw', gap: '1.2cqh' }}
+            >
+                <div className="flex items-baseline" style={{ fontSize: '4.1cqw' }}>
+                    <span className="font-bold text-black shrink-0" style={{ width: '27cqw' }}>NORMA</span>
+                    <span className="font-bold text-black">ABNT NBR 7480:2024</span>
+                </div>
+                <div className="flex items-baseline" style={{ fontSize: '4.1cqw' }}>
+                    <span className="font-bold text-black shrink-0" style={{ width: '27cqw' }}>CORRIDA</span>
+                    <span className="font-black text-black truncate">{corridaLabel}</span>
+                </div>
+                <div className="flex items-baseline" style={{ fontSize: '3.9cqw' }}>
+                    <span className="font-bold text-black shrink-0" style={{ width: '27cqw' }}>MATERIAL</span>
+                    <span className="font-bold text-black truncate">{materialLine}</span>
+                </div>
+                <div className="flex items-baseline" style={{ fontSize: '4.1cqw' }}>
+                    <span className="font-bold text-black shrink-0" style={{ width: '27cqw' }}>LOTE INT.</span>
+                    <span className="font-black text-black">{lotLabel}</span>
+                </div>
             </div>
         </div>
     );
 };
 
-const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
+const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = [] }) => {
     const [labelWidth, setLabelWidth] = useState<number>(10);
     const [labelHeight, setLabelHeight] = useState<number>(15);
 
@@ -172,28 +286,39 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
     const [manualLabels, setManualLabels] = useState<LabelEntry[]>([]);
     const [manualLotInput, setManualLotInput] = useState<string>('');
     const [manualBitolaInput, setManualBitolaInput] = useState<string>('');
+    const [manualWeightInput, setManualWeightInput] = useState<string>('');
+    const [manualCorridaInput, setManualCorridaInput] = useState<string>('');
 
     // Normalizar lista de lotes do estoque (APENAS CA-60 e Fio Máquina)
     const stockLots = useMemo<LabelEntry[]>(() => {
         return (stock || [])
             .filter(item => Boolean(item && item.internalLot && isAllowedMaterial(item.materialType)))
-            .map(item => ({
-                id: item.id,
-                lot: formatLotDisplay(item.internalLot),
-                bitola: String(item.bitola || '').trim(),
-                materialType: normalizeMaterialLabel(item.materialType),
-                weight: Number(item.remainingQuantity ?? item.initialQuantity ?? 0),
-                isManual: false,
-            }));
-    }, [stock]);
+            .map(item => {
+                const matLabel = normalizeMaterialLabel(item.materialType);
+                const resolved = resolveGaugeInfo(item, gauges);
+                return {
+                    id: item.id,
+                    lot: formatLotDisplay(item.internalLot),
+                    bitola: String(item.bitola || '').trim(),
+                    materialType: matLabel,
+                    weight: Number(item.initialQuantity ?? item.remainingQuantity ?? item.labelWeight ?? item.weight ?? 0),
+                    productCode: resolved.productCode,
+                    productDescription: resolved.description,
+                    runNumber: String(item.runNumber || item.supplierLot || '').trim(),
+                    supplier: String(item.supplier || '').trim(),
+                    steelType: String(item.steelType || '').trim(),
+                    isManual: false,
+                };
+            });
+    }, [stock, gauges]);
 
     const availableBitolas = useMemo(() => {
-        const map = new Map<string, string>(); // key (ex: "3.40") -> label (ex: "3,4mm")
+        const map = new Map<string, string>();
         stockLots.forEach(item => {
             if (materialFilter !== 'ALL' && item.materialType !== materialFilter) return;
             const key = normalizeBitolaKey(item.bitola);
             if (key && !map.has(key)) {
-                map.set(key, formatBitolaDisplay(item.bitola));
+                map.set(key, formatBitolaFilterLabel(item.bitola));
             }
         });
         return Array.from(map.entries())
@@ -224,22 +349,32 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                 }
                 if (q) {
                     const lotStr = formatLotDisplay(item.internalLot).toLowerCase();
-                    const bitStr = formatBitolaDisplay(item.bitola).toLowerCase();
+                    const bitStr = formatBitolaFilterLabel(item.bitola).toLowerCase();
+                    const runStr = String(item.runNumber || item.supplierLot || '').toLowerCase();
                     const matStr = matLabel.toLowerCase();
-                    return lotStr.includes(q) || bitStr.includes(q) || matStr.includes(q);
+                    return lotStr.includes(q) || bitStr.includes(q) || runStr.includes(q) || matStr.includes(q);
                 }
                 return true;
             })
-            .map(item => ({
-                id: item.id,
-                lot: formatLotDisplay(item.internalLot),
-                bitola: String(item.bitola || '').trim(),
-                materialType: normalizeMaterialLabel(item.materialType),
-                weight: Number(item.remainingQuantity ?? item.initialQuantity ?? 0),
-                isManual: false,
-            }))
+            .map(item => {
+                const matLabel = normalizeMaterialLabel(item.materialType);
+                const resolved = resolveGaugeInfo(item, gauges);
+                return {
+                    id: item.id,
+                    lot: formatLotDisplay(item.internalLot),
+                    bitola: String(item.bitola || '').trim(),
+                    materialType: matLabel,
+                    weight: Number(item.initialQuantity ?? item.remainingQuantity ?? item.labelWeight ?? item.weight ?? 0),
+                    productCode: resolved.productCode,
+                    productDescription: resolved.description,
+                    runNumber: String(item.runNumber || item.supplierLot || '').trim(),
+                    supplier: String(item.supplier || '').trim(),
+                    steelType: String(item.steelType || '').trim(),
+                    isManual: false,
+                };
+            })
             .sort((a, b) => b.lot.localeCompare(a.lot, undefined, { numeric: true }));
-    }, [stock, searchQuery, materialFilter, bitolaFilter, onlyAvailable]);
+    }, [stock, gauges, searchQuery, materialFilter, bitolaFilter, onlyAvailable]);
 
     const toggleSelectId = (id: string) => {
         setSelectedIds(prev => {
@@ -268,18 +403,28 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
         const lot = formatLotDisplay(manualLotInput);
         const bitola = manualBitolaInput.trim();
         if (!lot || lot === '-' || !bitola) return;
+        const matType: 'CA-60' | 'Fio Máquina' = materialFilter === 'Fio Máquina' ? 'Fio Máquina' : 'CA-60';
+        const resolved = resolveGaugeInfo({ materialType: matType, bitola }, gauges);
         setManualLabels(prev => [
             ...prev,
             {
                 id: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                 lot,
                 bitola,
-                materialType: 'Avulsa',
+                materialType: matType,
+                weight: parseFloat(manualWeightInput.replace(',', '.')) || 0,
+                productCode: resolved.productCode,
+                productDescription: resolved.description,
+                runNumber: manualCorridaInput.trim(),
+                supplier: '',
+                steelType: '',
                 isManual: true,
             },
         ]);
         setManualLotInput('');
         setManualBitolaInput('');
+        setManualWeightInput('');
+        setManualCorridaInput('');
     };
 
     const handleRemoveManualLabel = (id: string) => {
@@ -294,7 +439,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
         return [...fromStock, ...manualLabels];
     }, [stockLots, selectedIds, manualLabels]);
 
-    // Impressão em lote: 1 página por etiqueta selecionada, preservando cores e dimensões exatas
+    // Impressão em lote: 1 página por etiqueta selecionada no layout oficial ITA AÇOS
     const handlePrintSelected = () => {
         if (selectedLabels.length === 0) {
             alert('Selecione pelo menos 1 lote na lista (ou adicione uma etiqueta avulsa) para imprimir.');
@@ -302,13 +447,22 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
         }
 
         const logoUrl = `${window.location.origin}/ita-acos-logo.png`;
+        const escapeHtml = (str: string) =>
+            String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+
         const labelsHtml = selectedLabels
             .map((item, idx) => {
-                const bitolaLabel = formatBitolaDisplay(item.bitola);
-                const lotLabel = formatLotDisplay(item.lot);
-                const bitolaHeaderSize = bitolaLabel.length > 5 ? '13cqw' : '16cqw';
-                const lotBodySize = lotLabel.length > 6 ? '18cqw' : lotLabel.length > 4 ? '23cqw' : '27cqw';
-                const bitolaBodySize = bitolaLabel.length > 6 ? '16cqw' : '22cqw';
+                const lotLabel = escapeHtml(formatLotDisplay(item.lot));
+                const weightLabel = escapeHtml(formatWeightBr(item.weight));
+                const diameterLabel = escapeHtml(formatDiameterValue(item.bitola));
+                const productLine = escapeHtml(buildProductLine(item.productCode, item.productDescription));
+                const corridaLabel = escapeHtml(String(item.runNumber || '').trim() || '-');
+                const materialLine = escapeHtml(buildMaterialLine(item));
+                const lotSize = lotLabel.length > 7 ? '8.5cqw' : '10.5cqw';
+                const prodSize = productLine.length > 34 ? '4.2cqw' : '5.2cqw';
                 const breakRule = idx < selectedLabels.length - 1 ? 'page-break-after: always; break-after: page;' : '';
 
                 return `
@@ -318,22 +472,39 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                                 <div class="label-logo">
                                     <img src="${logoUrl}" alt="ITA AÇOS" />
                                 </div>
-                                <div class="label-top-bitola" style="font-size: ${bitolaHeaderSize};">
-                                    ${bitolaLabel}
+                                <div class="label-company">
+                                    <div class="co-title">GRUPO ITA AÇOS</div>
+                                    <div class="co-sub">ITA AÇOS INDÚSTRIA E COMÉRCIO DE FERRO E AÇO LTDA</div>
+                                    <div class="co-line">C.N.P.J.: 37.121.200/0001-02</div>
+                                    <div class="co-line">ROD. RAPOSO TAVARES KM 169 • ITAPETININGA - SP</div>
+                                    <div class="co-line">www.grupoitaacos.com.br &nbsp; (15) 3376-9222</div>
                                 </div>
                             </div>
-                            <div class="label-body">
-                                <div class="label-field">
-                                    <div class="label-caption">LOTE</div>
-                                    <div class="label-value" style="font-size: ${lotBodySize};">${lotLabel}</div>
+
+                            <div class="label-main">
+                                <div class="main-row">
+                                    <span class="main-key">Lote:</span>
+                                    <span class="main-black-box" style="font-size: ${lotSize}; min-width: 38cqw;">${lotLabel}</span>
                                 </div>
-                                <div class="label-field">
-                                    <div class="label-caption">BITOLA</div>
-                                    <div class="label-value" style="font-size: ${bitolaBodySize};">${bitolaLabel}</div>
+                                <div class="main-row">
+                                    <span class="main-key">Peso:</span>
+                                    <span class="main-black-box" style="font-size: 10cqw; min-width: 46cqw;">${weightLabel}</span>
+                                </div>
+                                <div class="main-row-diam">
+                                    <span class="diam-key">Diametro:</span>
+                                    <span class="diam-val">Ø ${diameterLabel}</span>
                                 </div>
                             </div>
-                            <div class="label-footer">
-                                ITA AÇOS - GESTÃO INTELIGENTE
+
+                            <div class="label-product">
+                                <div class="product-text" style="font-size: ${prodSize};">${productLine}</div>
+                            </div>
+
+                            <div class="label-tech">
+                                <div class="tech-row"><span class="tech-key">NORMA</span><span class="tech-val">ABNT NBR 7480:2024</span></div>
+                                <div class="tech-row"><span class="tech-key">CORRIDA</span><span class="tech-val tech-strong">${corridaLabel}</span></div>
+                                <div class="tech-row"><span class="tech-key">MATERIAL</span><span class="tech-val">${materialLine}</span></div>
+                                <div class="tech-row"><span class="tech-key">LOTE INT.</span><span class="tech-val tech-strong">${lotLabel}</span></div>
                             </div>
                         </div>
                     </div>
@@ -352,7 +523,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
             <html lang="pt-BR">
             <head>
                 <meta charset="UTF-8" />
-                <title>Etiquetas de Lotes - ITA AÇOS (${selectedLabels.length})</title>
+                <title>Etiquetas de Lotes - GRUPO ITA AÇOS (${selectedLabels.length})</title>
                 <style>
                     @page {
                         size: ${labelWidth}cm ${labelHeight}cm;
@@ -367,12 +538,13 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                         margin: 0;
                         padding: 0;
                         background: #ffffff;
+                        color: #000000;
                         font-family: Arial, Helvetica, sans-serif;
                     }
                     .label-page {
                         width: ${labelWidth}cm;
                         height: ${labelHeight}cm;
-                        padding: 0.25cm;
+                        padding: 0.2cm;
                         display: flex;
                         align-items: stretch;
                         justify-content: stretch;
@@ -380,7 +552,6 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                     .label-box {
                         width: 100%;
                         height: 100%;
-                        border: 4px solid #000000;
                         display: flex;
                         flex-direction: column;
                         background: #ffffff;
@@ -391,82 +562,137 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                         height: 20cqh;
                         display: flex;
                         flex-direction: row;
-                        border-bottom: 4px solid #000000;
+                        align-items: center;
+                        border-bottom: 2px solid #000000;
+                        padding: 1.5cqh 2.5cqw;
+                        gap: 2.5cqw;
                         flex-shrink: 0;
                     }
                     .label-logo {
-                        width: 38cqw;
+                        width: 28cqw;
                         height: 100%;
-                        border-right: 4px solid #000000;
-                        background: #ffffff;
                         display: flex;
                         align-items: center;
                         justify-content: center;
-                        padding: 2cqmin;
+                        flex-shrink: 0;
                     }
                     .label-logo img {
                         width: 100%;
                         height: 100%;
                         object-fit: contain;
                     }
-                    .label-top-bitola {
+                    .label-company {
                         flex: 1;
-                        height: 100%;
-                        background: #111111;
+                        text-align: center;
+                        line-height: 1.15;
+                        min-width: 0;
+                    }
+                    .co-title {
+                        font-size: 4.4cqw;
+                        font-weight: 900;
+                        letter-spacing: 0.04em;
+                    }
+                    .co-sub {
+                        font-size: 2.5cqw;
+                        font-weight: 700;
+                        margin-top: 0.3cqh;
+                    }
+                    .co-line {
+                        font-size: 2.6cqw;
+                        font-weight: 600;
+                        margin-top: 0.2cqh;
+                    }
+                    .label-main {
+                        flex: 1;
+                        display: flex;
+                        flex-direction: column;
+                        justify-content: center;
+                        padding: 2cqh 3.5cqw;
+                        gap: 2.2cqh;
+                    }
+                    .main-row {
+                        display: flex;
+                        align-items: center;
+                        gap: 2.5cqw;
+                    }
+                    .main-key {
+                        font-size: 7.5cqw;
+                        font-weight: 700;
+                        width: 24cqw;
+                        line-height: 1;
+                        flex-shrink: 0;
+                    }
+                    .main-black-box {
+                        background: #000000;
                         color: #ffffff;
                         font-weight: 900;
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
                         line-height: 1;
-                        letter-spacing: -0.02em;
-                    }
-                    .label-body {
-                        flex: 1;
-                        background: #f8fafc;
-                        display: flex;
-                        flex-direction: column;
+                        padding: 1cqh 2.5cqw;
+                        display: inline-flex;
                         align-items: center;
                         justify-content: center;
-                        gap: 7cqh;
-                        padding: 0 3cqw;
-                        text-align: center;
+                        letter-spacing: -0.01em;
                     }
-                    .label-field {
+                    .main-row-diam {
                         display: flex;
-                        flex-direction: column;
-                        align-items: center;
-                        justify-content: center;
+                        align-items: baseline;
+                        gap: 2cqw;
+                        margin-top: 0.5cqh;
                     }
-                    .label-caption {
+                    .diam-key {
+                        font-size: 7.2cqw;
                         font-weight: 700;
-                        font-size: 6cqw;
-                        color: #334155;
-                        text-transform: uppercase;
-                        letter-spacing: 0.12em;
                         line-height: 1;
-                        margin-bottom: 1.5cqh;
+                        flex-shrink: 0;
                     }
-                    .label-value {
+                    .diam-val {
+                        font-size: 15.5cqw;
                         font-weight: 900;
-                        color: #000000;
                         line-height: 1;
                         letter-spacing: -0.02em;
+                    }
+                    .label-product {
+                        border-top: 2px solid #000000;
+                        border-bottom: 2px solid #000000;
+                        padding: 1.6cqh 3.5cqw;
+                        min-height: 9cqh;
+                        display: flex;
+                        align-items: center;
+                        flex-shrink: 0;
+                    }
+                    .product-text {
+                        font-weight: 900;
+                        text-transform: uppercase;
+                        line-height: 1.15;
+                    }
+                    .label-tech {
+                        height: 24cqh;
+                        padding: 1.5cqh 3.5cqw;
+                        display: flex;
+                        flex-direction: column;
+                        justify-content: center;
+                        gap: 1.2cqh;
+                        flex-shrink: 0;
+                    }
+                    .tech-row {
+                        display: flex;
+                        align-items: baseline;
+                        font-size: 4cqw;
+                        line-height: 1.1;
+                    }
+                    .tech-key {
+                        width: 27cqw;
+                        font-weight: 700;
+                        flex-shrink: 0;
+                    }
+                    .tech-val {
+                        font-weight: 700;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
                         white-space: nowrap;
                     }
-                    .label-footer {
-                        height: 7cqh;
-                        background: #0a0a0a;
-                        color: #ffffff;
-                        border-top: 4px solid #000000;
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                        font-weight: 700;
-                        font-size: 3.2cqw;
-                        letter-spacing: 0.1em;
-                        text-transform: uppercase;
-                        flex-shrink: 0;
+                    .tech-strong {
+                        font-weight: 900;
                     }
                 </style>
             </head>
@@ -486,10 +712,17 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
         printWindow.document.close();
     };
 
-    const previewLabel = selectedLabels[0] || {
+    const previewLabel: LabelEntry = selectedLabels[0] || {
         id: 'preview-sample',
-        lot: '8089',
-        bitola: '5mm',
+        lot: '8912',
+        bitola: '5.60',
+        materialType: 'CA-60',
+        weight: 2005,
+        productCode: '8657',
+        productDescription: 'CA 60 ROLO 5,60 MM*',
+        runNumber: 'A548531003',
+        supplier: 'CSN',
+        steelType: '1008',
     };
 
     return (
@@ -504,7 +737,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                                 <span className="!text-white">Gerador de Etiquetas de Lotes</span>
                             </h2>
                             <p className="!text-blue-200 text-xs mt-0.5">
-                                Selecione os lotes de CA-60 ou Fio Máquina e imprima uma etiqueta para cada lote.
+                                Selecione os lotes de CA-60 ou Fio Máquina e imprima uma etiqueta oficial para cada lote.
                             </p>
                         </div>
 
@@ -558,7 +791,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                                         type="text"
                                         value={searchQuery}
                                         onChange={e => setSearchQuery(e.target.value)}
-                                        placeholder="🔍 Buscar nº do lote..."
+                                        placeholder="🔍 Buscar lote ou corrida..."
                                         className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-800 outline-none focus:border-[#002060]"
                                     />
                                     <select
@@ -641,20 +874,25 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                                                         className="w-4 h-4 accent-[#002060] shrink-0"
                                                     />
                                                     <div className="min-w-0">
-                                                        <div className="flex items-center gap-2">
+                                                        <div className="flex items-center flex-wrap gap-1.5">
                                                             <span className="font-black text-slate-900 text-sm font-mono">
-                                                                LOTE: {item.lot}
+                                                                LOTE {item.lot}
                                                             </span>
                                                             <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-black">
-                                                                {formatBitolaDisplay(item.bitola)}
+                                                                Ø {formatDiameterValue(item.bitola)}
                                                             </span>
+                                                            {item.productCode && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-black font-mono">
+                                                                    Cód {item.productCode}
+                                                                </span>
+                                                            )}
                                                         </div>
                                                         <div className="text-[11px] text-slate-500 font-medium truncate">
-                                                            {item.materialType || 'Material'} {item.weight && item.weight > 0 ? `• ${Math.round(item.weight).toLocaleString('pt-BR')} kg` : ''}
+                                                            {item.materialType} • {formatWeightBr(item.weight)} kg {item.runNumber ? `• Corrida: ${item.runNumber}` : ''}
                                                         </div>
                                                     </div>
                                                 </div>
-                                                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full shrink-0 ${
                                                     isChecked ? 'bg-[#002060] text-white' : 'bg-slate-100 text-slate-400'
                                                 }`}>
                                                     {isChecked ? 'Selecionado' : 'Marcar'}
@@ -670,22 +908,36 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                                 onSubmit={handleAddManualLabel}
                                 className="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center gap-2"
                             >
-                                <span className="text-[11px] font-black uppercase text-slate-500 mr-1">
+                                <span className="text-[11px] font-black uppercase text-slate-500">
                                     + Avulsa:
                                 </span>
                                 <input
                                     type="text"
                                     value={manualLotInput}
                                     onChange={e => setManualLotInput(e.target.value)}
-                                    placeholder="Lote (ex: 8089)"
-                                    className="w-32 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none"
+                                    placeholder="Lote (8912)"
+                                    className="w-24 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none"
                                 />
                                 <input
                                     type="text"
                                     value={manualBitolaInput}
                                     onChange={e => setManualBitolaInput(e.target.value)}
-                                    placeholder="Bitola (ex: 5mm)"
-                                    className="w-32 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none"
+                                    placeholder="Bitola (5.60)"
+                                    className="w-24 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none"
+                                />
+                                <input
+                                    type="text"
+                                    value={manualWeightInput}
+                                    onChange={e => setManualWeightInput(e.target.value)}
+                                    placeholder="Peso (2005)"
+                                    className="w-24 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none"
+                                />
+                                <input
+                                    type="text"
+                                    value={manualCorridaInput}
+                                    onChange={e => setManualCorridaInput(e.target.value)}
+                                    placeholder="Corrida"
+                                    className="w-28 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none"
                                 />
                                 <button
                                     type="submit"
@@ -702,7 +954,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                                             key={m.id}
                                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-amber-300 text-xs font-black text-slate-800"
                                         >
-                                            <span>Lote {m.lot} ({formatBitolaDisplay(m.bitola)})</span>
+                                            <span>Lote {m.lot} (Ø {formatDiameterValue(m.bitola)})</span>
                                             <button
                                                 type="button"
                                                 onClick={() => handleRemoveManualLabel(m.id)}
@@ -716,7 +968,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                             )}
                         </div>
 
-                        {/* COLUNA DIREITA: Pré-visualização do Novo Layout (5 cols) */}
+                        {/* COLUNA DIREITA: Pré-visualização do Layout Oficial ITA AÇOS (5 cols) */}
                         <div className="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col items-center">
                             <div className="w-full flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
                                 <span className="text-xs font-black uppercase tracking-wider text-slate-600">
@@ -731,8 +983,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
 
                             <div className="py-2 flex justify-center w-full overflow-x-auto">
                                 <LabelCard
-                                    lot={previewLabel.lot}
-                                    bitola={previewLabel.bitola}
+                                    item={previewLabel}
                                     widthCm={labelWidth}
                                     heightCm={labelHeight}
                                     scale={0.85}
@@ -750,7 +1001,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [] }) => {
                                                 key={lbl.id}
                                                 className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-mono font-bold text-slate-700"
                                             >
-                                                #{lbl.lot} ({formatBitolaDisplay(lbl.bitola)})
+                                                #{lbl.lot} (Ø {formatDiameterValue(lbl.bitola)})
                                             </span>
                                         ))}
                                     </div>
