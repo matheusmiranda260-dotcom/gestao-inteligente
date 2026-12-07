@@ -119,7 +119,8 @@ const buildProductLine = (code: string, desc: string): string => {
 };
 
 const buildMaterialLine = (item: Pick<LabelEntry, 'materialType' | 'supplier' | 'steelType'>): string => {
-    const parts: string[] = [item.materialType.toUpperCase()];
+    const matLabel = item.materialType.toUpperCase().replace(/\bCA[\s-]*60\b/gi, 'FIO');
+    const parts: string[] = [matLabel];
     if (item.supplier) parts.push(item.supplier.toUpperCase());
     if (item.steelType) parts.push(`AÇO ${item.steelType.toUpperCase()}`);
     return parts.join(' - ');
