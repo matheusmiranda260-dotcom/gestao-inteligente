@@ -35,6 +35,7 @@ import StickyNotes from './components/StickyNotes';
 import MeetingsTasks from './components/MeetingsTasks';
 import Laboratory from './components/Laboratory';
 import DocumentManager from './components/DocumentManager';
+import MaintenanceManager from './components/MaintenanceManager';
 import DowntimeConfigManager from './components/DowntimeConfigManager';
 import { supabase } from './supabaseClient';
 import type { StockGauge, StickyNote } from './types';
@@ -4363,6 +4364,7 @@ const App: React.FC = () => {
                     onDeleteCategory={handleDeleteMeetingCategory}
                 />;
             case 'laboratory': return <Laboratory setPage={setPage} currentUser={currentUser} gauges={gauges} />;
+            case 'maintenance': return <MaintenanceManager currentUser={currentUser} />;
             case 'pcpBoard': return <PCPBoard 
                 setPage={setPage} 
                 productionOrders={productionOrders} 
@@ -4417,7 +4419,8 @@ const App: React.FC = () => {
                                         page === 'trefilaControl' ? 'Controle Trefila' :
                                             page === 'trelicaControl' ? 'Controle Treliça' :
                                                 page === 'pcpBoard' ? 'Quadro PCP' :
-                                                    page === 'productionDashboard' ? 'Painel de Controle' :
+                                                    page === 'maintenance' ? 'Manutenção Preventiva' :
+                                                        page === 'productionDashboard' ? 'Painel de Controle' :
                                                         page.charAt(0).toUpperCase() + page.slice(1).replace(/([A-Z])/g, ' $1')}
                             </span>
                         </div>

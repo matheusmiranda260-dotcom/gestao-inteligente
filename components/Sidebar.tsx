@@ -119,7 +119,7 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
     const hasProducao = hasPermission('trefilaInProgress') || hasPermission('trefilaWeighing') || hasPermission('trefilaPending') || hasPermission('trefilaCompleted') || hasPermission('trefilaReports') || hasPermission('trefilaRings') || hasPermission('trefilaBitolaCheck') || hasPermission('trelicaInProgress') || hasPermission('trelicaPending') || hasPermission('trelicaCompleted') || hasPermission('trelicaReports') || hasPermission('malhaInProgress') || hasPermission('malhaPending') || hasPermission('malhaCompleted') || hasPermission('malhaReports') || hasPermission('productsManagement');
     const hasEstoque = hasPermission('stock') || hasPermission('stockAdd') || hasPermission('stockTransfer') || hasPermission('finishedGoods') || hasPermission('trelicaStock');
     const hasPessoas = hasPermission('peopleManagement') || hasPermission('continuousImprovement');
-    const hasGestao = hasPermission('reports') || hasPermission('laboratory') || hasPermission('documents') || hasPermission('workInstructions') || hasPermission('partsManager') || hasPermission('electrodesStock');
+    const hasGestao = hasPermission('maintenance') || hasPermission('reports') || hasPermission('laboratory') || hasPermission('documents') || hasPermission('workInstructions') || hasPermission('partsManager') || hasPermission('electrodesStock');
     const hasSistema = hasPermission('userManagement') || hasPermission('gaugesManager') || hasPermission('downtimeConfigs');
 
     return (
@@ -436,6 +436,7 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                 {hasGestao && (
                     <div className="sidebar-category">
                         <div className="sidebar-category-title">{isCollapsed ? '🧰' : '🧰 Gestão'}</div>
+                        <MenuItem target="maintenance" label="Manutenção" icon={WrenchScrewdriverIcon} />
                         <MenuItem target="reports" label="Relatórios" icon={ChartBarIcon} />
                         <MenuItem target="laboratory" label="Laboratório" icon={DocumentReportIcon} />
                         <MenuItem target="documents" label="Documentos" icon={DocumentTextIcon} />

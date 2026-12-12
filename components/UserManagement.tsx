@@ -79,6 +79,7 @@ const permissionCategories = [
     {
         title: '🧪 Qualidade e Suporte',
         permissions: [
+            { page: 'maintenance', label: '🛠️ Manutenção Preventiva (Cronograma)' },
             { page: 'laboratory', label: '🔬 Laboratório (Ensaios e Testes)' },
             { page: 'reports', label: '📈 Relatórios e KPIs Estratégicos' },
             { page: 'continuousImprovement', label: '💡 Melhoria Contínua (Kaizen)' },

@@ -20,6 +20,7 @@ import TrelicaWeldingHead, {
 } from './TrelicaWeldingHead';
 import { MalhaPackagesOperatorPanel, getMalhaActiveLotsValidation } from './MalhaConsumptionReportModal';
 import { TrelicaPackagesOperatorPanel, getTrelicaActiveLotsValidation } from './TrelicaConsumptionReportModal';
+import TrefilaMaintenancePrompt from './TrefilaMaintenancePrompt';
 
 
 const IdleActivityLogger: React.FC<{
@@ -3661,6 +3662,7 @@ const MachineControl: React.FC<MachineControlProps> = ({
 
     return (
         <div className={activeMachine.startsWith('Treliça') ? 'p-2 sm:p-3 md:p-4' : 'p-4 sm:p-6 md:p-8'}>
+            {machineType === 'Trefila' && <TrefilaMaintenancePrompt currentUser={currentUser} />}
             {/* Overlay Fixed para Parada Operacional (Sempre Visível no Topo) */}
             {isMachineStopped && activeOrder && (
                 (() => {
