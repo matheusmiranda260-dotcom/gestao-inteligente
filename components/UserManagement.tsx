@@ -79,6 +79,7 @@ const permissionCategories = [
     {
         title: '🧪 Qualidade e Suporte',
         permissions: [
+            { page: 'qualitySgq', label: '📋 ISO 9001 / SGQ (Lista Mestra)' },
             { page: 'maintenance', label: '🛠️ Manutenção Preventiva (Cronograma)' },
             { page: 'laboratory', label: '🔬 Laboratório (Ensaios e Testes)' },
             { page: 'reports', label: '📈 Relatórios e KPIs Estratégicos' },

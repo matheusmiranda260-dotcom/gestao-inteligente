@@ -144,11 +144,12 @@ const MaintenanceManager: React.FC<MaintenanceManagerProps> = ({ currentUser }) 
             }
         });
 
-        const nokEntries = Object.values(logs)
+        const allLogEntries = Object.values(logs) as MaintenanceLogEntry[];
+        const nokEntries = allLogEntries
             .filter(e => e.status === 'nok' && e.date.startsWith(selectedMonth))
             .sort((a, b) => b.date.localeCompare(a.date));
 
-        const totalDoneMonth = Object.values(logs).filter(
+        const totalDoneMonth = allLogEntries.filter(
             e => e.date.startsWith(selectedMonth) && e.status === 'ok'
         ).length;
 

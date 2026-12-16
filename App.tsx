@@ -36,6 +36,7 @@ import MeetingsTasks from './components/MeetingsTasks';
 import Laboratory from './components/Laboratory';
 import DocumentManager from './components/DocumentManager';
 import MaintenanceManager from './components/MaintenanceManager';
+import QualitySGQManager from './components/QualitySGQManager';
 import DowntimeConfigManager from './components/DowntimeConfigManager';
 import { supabase } from './supabaseClient';
 import type { StockGauge, StickyNote } from './types';
@@ -106,7 +107,7 @@ const App: React.FC = () => {
         try {
             const raw = localStorage.getItem('pcp_daily_shift_config');
             if (raw) return JSON.parse(raw);
-        } catch (_) {}
+        } catch (_) { }
         return {
             ...DEFAULT_GLOBAL_SHIFT_CONFIG,
             machineConfigs: { ...DEFAULT_MACHINE_SHIFTS }
@@ -117,7 +118,7 @@ const App: React.FC = () => {
         try {
             const raw = localStorage.getItem('pcp_holidays');
             if (raw) return JSON.parse(raw);
-        } catch (_) {}
+        } catch (_) { }
         return [];
     });
 
@@ -707,7 +708,7 @@ const App: React.FC = () => {
                             }),
                             keepalive: true
                         });
-                    } catch (e) {}
+                    } catch (e) { }
                 }
 
                 // 2. Atualizar app_users como offline
@@ -727,7 +728,7 @@ const App: React.FC = () => {
                         }),
                         keepalive: true
                     });
-                } catch (e) {}
+                } catch (e) { }
             };
 
             window.addEventListener('beforeunload', handleBeforeUnload);
@@ -905,10 +906,10 @@ const App: React.FC = () => {
             try {
                 await supabase
                     .from('app_users')
-                    .update({ 
-                        is_online: false, 
+                    .update({
+                        is_online: false,
                         last_seen_at: new Date().toISOString(),
-                        focus_status: 'background' 
+                        focus_status: 'background'
                     })
                     .eq('id', currentUser.id);
             } catch (err) {
@@ -1044,7 +1045,7 @@ const App: React.FC = () => {
                 };
 
                 savedOrUpdated = await insertItem<StockGauge>('stock_gauges', itemToInsert as StockGauge);
-                
+
                 // Track this synthetic ID as overridden so it doesn't duplicate
                 try {
                     const replacedStr = localStorage.getItem('overridden_default_gauges') || '[]';
@@ -1083,7 +1084,7 @@ const App: React.FC = () => {
                 };
                 try {
                     await supabase.from('trelica_models').upsert([trData], { onConflict: 'cod' });
-                } catch (e) {}
+                } catch (e) { }
                 try {
                     const cachedStr = localStorage.getItem('cached_trelica_models');
                     let list = cachedStr ? JSON.parse(cachedStr) : [];
@@ -1094,7 +1095,7 @@ const App: React.FC = () => {
                         list.push({ id: String(Date.now()), ...trData, pesoFinal: trData.peso_final });
                     }
                     localStorage.setItem('cached_trelica_models', JSON.stringify(list));
-                } catch (e) {}
+                } catch (e) { }
             }
 
             // Sincroniza automaticamente a descrição e código atualizados com todos os lotes deste produto no estoque
@@ -1116,8 +1117,8 @@ const App: React.FC = () => {
                 setStock(prev => prev.map(item => {
                     const matchesCode = Boolean(oldCode && item.productCode === oldCode);
                     const matchesGauge = Boolean(
-                        item.materialType === targetMaterial && 
-                        targetGauge && 
+                        item.materialType === targetMaterial &&
+                        targetGauge &&
                         gaugeVariations.includes(item.bitola) &&
                         (!oldCode || item.productCode === oldCode || !item.productCode)
                     );
@@ -1228,8 +1229,8 @@ const App: React.FC = () => {
                 const alreadyExists = gauges.some(g =>
                     g.materialType === item.materialType &&
                     ((item.productCode && g.productCode === item.productCode) ||
-                     (item.materialType === 'Treliça' && g.description === item.description && (g.tamanho === item.tamanho || g.gauge === item.gauge)) ||
-                     (item.materialType !== 'Treliça' && g.gauge === item.gauge && (g.description === item.description || !item.productCode)))
+                        (item.materialType === 'Treliça' && g.description === item.description && (g.tamanho === item.tamanho || g.gauge === item.gauge)) ||
+                        (item.materialType !== 'Treliça' && g.gauge === item.gauge && (g.description === item.description || !item.productCode)))
                 );
 
                 if (alreadyExists) continue;
@@ -1301,7 +1302,7 @@ const App: React.FC = () => {
             for (const item of newStockItems) {
                 await insertItem<StockItem>('stock_items', item);
             }
-            
+
             // Atualizar estado local imediatamente para não depender do delay do Realtime
             setConferences(prev => [...prev, data as ConferenceData]);
             setStock(prev => [...prev, ...newStockItems]);
@@ -1541,7 +1542,7 @@ const App: React.FC = () => {
         for (const item of finishedGoods) {
             if (data.items.has(item.id)) {
                 const transferQty = data.items.get(item.id)!;
-                
+
                 // Valida limite de estoque físico disponível (físico total - pendente de retirada)
                 const availablePhys = (item.physicalQuantity || 0) - (item.pendingTransferQuantity || 0);
                 if (transferQty > availablePhys) {
@@ -1570,7 +1571,7 @@ const App: React.FC = () => {
                     to: data.withdrawPhysicalNow ? 'out' : 'physical',
                     quantity: transferQty,
                     operator: currentUser.username,
-                    observations: data.withdrawPhysicalNow 
+                    observations: data.withdrawPhysicalNow
                         ? `[Setor: ${data.destinationSector}] Transferência e retirada imediata`
                         : `[Setor: ${data.destinationSector}] Transferência reservada (Aguardando Retirada)`
                 };
@@ -1637,7 +1638,7 @@ const App: React.FC = () => {
                     to: data.withdrawPhysicalNow ? 'out' : 'physical',
                     quantity: transferQty,
                     operator: currentUser.username,
-                    observations: data.withdrawPhysicalNow 
+                    observations: data.withdrawPhysicalNow
                         ? `[Setor: ${data.destinationSector}] Transferência e retirada imediata`
                         : `[Setor: ${data.destinationSector}] Transferência reservada (Aguardando Retirada)`
                 };
@@ -1705,7 +1706,7 @@ const App: React.FC = () => {
 
     const addProductionOrder = async (orderData: Omit<ProductionOrderData, 'id' | 'status' | 'creationDate'>) => {
         const { isGhostOrder, inputBitola, trelicaSuperior, trelicaInferior, trelicaSinusoide, os_items, operator, ...orderDataToSave } = orderData as any;
-        
+
         // Build initial operator logs if provided
         let initialOperatorLogs = orderDataToSave.operatorLogs || [];
         if (isGhostOrder && initialOperatorLogs.length === 0) {
@@ -1827,7 +1828,7 @@ const App: React.FC = () => {
             // 1. Collect all lot IDs to restore their status in stock
             let lotIds: string[] = [];
             const rawSelected = orderToDelete.selectedLotIds;
-            
+
             if (orderToDelete.machine.startsWith('Treliça') && rawSelected && !Array.isArray(rawSelected)) {
                 const lots = rawSelected as TrelicaSelectedLots;
                 // Standard single-lot fields (old format)
@@ -1840,7 +1841,7 @@ const App: React.FC = () => {
                     ...(lots.allSenozoideLeft || []),
                     ...(lots.allSenozoideRight || [])
                 ].filter(Boolean);
-                
+
                 lotIds = [...new Set([...singleIds, ...multiIds])];
             } else if (Array.isArray(rawSelected)) {
                 lotIds = rawSelected.filter(Boolean);
@@ -1877,25 +1878,25 @@ const App: React.FC = () => {
             try {
                 await deleteItemByColumn('shift_reports', 'production_order_id', orderId);
             } catch (e) { console.warn('No reports to delete or table missing'); }
-            
+
             try {
                 await deleteItemByColumn('finished_goods', 'production_order_id', orderId);
             } catch (e) { console.warn('No finished goods to delete or table missing'); }
-            
+
             try {
                 await deleteItemByColumn('pontas_stock', 'production_order_id', orderId);
             } catch (e) { console.warn('No pontas to delete or table missing'); }
-            
+
             try {
                 await deleteItemByColumn('parts_requests', 'production_order_id', orderId);
             } catch (e) { console.warn('No parts requests to delete or table missing'); }
 
             // 4. Delete the order itself
             await deleteItem('production_orders', orderId);
-            
+
             // 5. Update local state
             setProductionOrders(prev => prev.filter(o => o.id !== orderId));
-            
+
             showNotification('Ordem de produção e registros relacionados removidos com sucesso.', 'success');
         } catch (error: any) {
             console.error('Erro ao remover ordem:', error);
@@ -1982,8 +1983,8 @@ const App: React.FC = () => {
 
         // 3. Posicionar automaticamente a OP Pausada no final do calendário (após qualquer ordem agendada/ativa na mesma máquina)
         const machName = orderToPause.scheduledMachine || (orderToPause.machine as string);
-        const otherMachOps = productionOrders.filter(o => 
-            o.id !== orderId && 
+        const otherMachOps = productionOrders.filter(o =>
+            o.id !== orderId &&
             (o.scheduledMachine === machName || o.machine === machName) &&
             o.status !== 'completed' && o.status !== 'Finalizado' && o.status !== 'Cancelada' && o.status !== 'cancelled' &&
             o.plannedEndDate
@@ -2254,7 +2255,7 @@ const App: React.FC = () => {
 
             // 4. Posicionar no final do calendário qualquer OP pausada nesta máquina para não sobrepor dias
             const activeEnd = updates.plannedEndDate || orderToStartData.plannedEndDate || new Date().toISOString().split('T')[0];
-            const otherPausedOps = productionOrders.filter(o => 
+            const otherPausedOps = productionOrders.filter(o =>
                 o.id !== orderId &&
                 (o.machine === newOrderMachine || o.scheduledMachine === newOrderMachine) &&
                 (o.status === 'paused' || o.status === 'Pausada' || Boolean((o as any).isPaused) || Boolean(o.summary?.isPaused))
@@ -2279,10 +2280,10 @@ const App: React.FC = () => {
     };
 
     const startOperatorShift = async (
-        orderId: string, 
-        options?: { 
-            isOvertime?: boolean; 
-            managerAuthorized?: string; 
+        orderId: string,
+        options?: {
+            isOvertime?: boolean;
+            managerAuthorized?: string;
             checkinOnly?: boolean;
             handoverFrom?: string;
             handoverReason?: string;
@@ -2302,8 +2303,8 @@ const App: React.FC = () => {
 
         let updatedLogs: OperatorLog[];
         const isTr = (typeof order.machine === 'string' && order.machine.startsWith('Trefila')) || (typeof order.scheduledMachine === 'string' && order.scheduledMachine.startsWith('Trefila'));
-        const currentQty = isTr 
-            ? (Number(order.actualProducedWeight) || Number(order.totalProducedWeight) || 0) 
+        const currentQty = isTr
+            ? (Number(order.actualProducedWeight) || Number(order.totalProducedWeight) || 0)
             : (Number(order.actualProducedQuantity) || 0);
 
         let handoverClosedLog: OperatorLog | null = null;
@@ -2334,13 +2335,13 @@ const App: React.FC = () => {
                     const prevOp = log.operator;
                     const isDifferentOp = prevOp && prevOp.toLowerCase() !== currentUser.username.toLowerCase();
                     const reason = options?.handoverReason || (isDifferentOp ? 'Cobertura / Assumiu a máquina' : 'Troca de operador');
-                    const note = isDifferentOp 
+                    const note = isDifferentOp
                         ? `Posto assumido por ${currentUser.username} às ${new Date(now).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} (Motivo: ${reason}). Quantidade produzida no trecho: ${Math.max(0, currentQty - (Number(log.startQuantity) || 0))} ${isTr ? 'kg' : 'pçs'}.`
                         : undefined;
 
-                    const closed: OperatorLog = { 
-                        ...log, 
-                        endTime: now, 
+                    const closed: OperatorLog = {
+                        ...log,
+                        endTime: now,
                         endQuantity: currentQty,
                         handoverTo: isDifferentOp ? currentUser.username : undefined,
                         handoverReason: isDifferentOp ? reason : undefined,
@@ -2358,7 +2359,7 @@ const App: React.FC = () => {
             const isOt = Boolean(options?.isOvertime);
             const mgrAuth = options?.managerAuthorized;
             const prevOpName = options?.handoverFrom || (handoverClosedLog ? (handoverClosedLog as any).operator : undefined);
-            const newLogObs = prevOpName 
+            const newLogObs = prevOpName
                 ? `Assumiu a máquina de ${prevOpName} às ${new Date(now).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} (Motivo: ${options?.handoverReason || 'Cobertura de Operação'}). Saldo inicial: ${currentQty} ${isTr ? 'kg' : 'pçs'}.`
                 : undefined;
 
@@ -2388,16 +2389,16 @@ const App: React.FC = () => {
         const shiftCfg = resolveMachineShiftConfig(order.scheduledMachine || order.machine, pcpShiftConfig);
         const workStart = shiftCfg.workStart || '07:45';
         const [wH, wM] = workStart.split(':').map(Number);
-        
+
         let delayedStartDowntime: DowntimeEvent | null = null;
         if (!isNaN(wH) && !isNaN(wM)) {
             const shiftStartDate = new Date(nowDate);
             shiftStartDate.setHours(wH, wM, 0, 0);
-            
+
             const diffMs = nowDate.getTime() - shiftStartDate.getTime();
             const isToday = nowDate.toDateString() === shiftStartDate.toDateString();
             const todayDateStr = nowDate.toDateString();
-            
+
             // 1. Checar se já houve QUALQUER check-in de operador hoje nesta OP (antes de agora)
             const hadPriorCheckinToday = (order.operatorLogs || []).some((l: any) => {
                 const rawStart = l.startTime || l.start_time;
@@ -2445,7 +2446,7 @@ const App: React.FC = () => {
                     const st = rawStop ? new Date(rawStop).getTime() : 0;
                     return Math.abs(st - shiftStartDate.getTime()) < 3 * 60000;
                 });
-                
+
                 if (!hasExistingCoverage) {
                     delayedStartDowntime = {
                         stopTime: shiftStartDate.toISOString(),
@@ -2478,7 +2479,7 @@ const App: React.FC = () => {
 
         try {
             const updatedOrder = await updateItem<ProductionOrderData>('production_orders', orderId, updates);
-            
+
             // Se houve passagem de posto, gerar relatório imediato para o trecho do operador anterior
             if (handoverClosedLog && (handoverClosedLog as any).operator && (handoverClosedLog as any).operator !== 'GHOST_ORDER_FLAG') {
                 try {
@@ -2489,7 +2490,7 @@ const App: React.FC = () => {
             }
 
             setProductionOrders(prev => prev.map(o => o.id === orderId ? { ...o, ...updates } : o));
-            
+
             if (isHandoverAction && handoverClosedLog) {
                 showNotification(`Você assumiu a máquina de ${(handoverClosedLog as any).operator}! O trecho dele foi gravado no relatório.`, 'success');
             } else if (openCheckinLogIndex >= 0) {
@@ -2614,8 +2615,8 @@ const App: React.FC = () => {
 
 
     const endOperatorShift = async (
-        orderId: string, 
-        finalQuantity?: number, 
+        orderId: string,
+        finalQuantity?: number,
         options?: { autoClosed?: boolean; observation?: string; isOvertime?: boolean; managerAuthorized?: string; customEndTime?: string }
     ) => {
         const fetchedOrders = await fetchByColumn<ProductionOrderData>('production_orders', 'id', orderId);
@@ -2687,7 +2688,7 @@ const App: React.FC = () => {
             return log;
         });
 
-        const updates: Partial<ProductionOrderData> = { 
+        const updates: Partial<ProductionOrderData> = {
             operatorLogs: newLogs,
             actualProducedQuantity: Math.max(Number(order.actualProducedQuantity) || 0, safeFinalQty),
             lastQuantityUpdate: now
@@ -2760,8 +2761,8 @@ const App: React.FC = () => {
         if (!order) return;
 
         const isTr = (typeof order.machine === 'string' && order.machine.startsWith('Trefila')) || (typeof order.scheduledMachine === 'string' && order.scheduledMachine.startsWith('Trefila'));
-        const oldQty = isTr 
-            ? (Number(order.actualProducedWeight) || Number(order.totalProducedWeight) || 0) 
+        const oldQty = isTr
+            ? (Number(order.actualProducedWeight) || Number(order.totalProducedWeight) || 0)
             : (Number(order.actualProducedQuantity) || 0);
 
         // Atualiza EXCLUSIVAMENTE o último log de operador que foi auto-fechado (nunca sobrescreve dias anteriores!)
@@ -2809,14 +2810,14 @@ const App: React.FC = () => {
             const updatedOrder = await updateItem<ProductionOrderData>('production_orders', orderId, updates);
 
             // Atualiza o relatório de turno correspondente mais recente
-            const latestAutoRep = (shiftReports || []).slice().reverse().find(r => 
+            const latestAutoRep = (shiftReports || []).slice().reverse().find(r =>
                 (r.productionOrderId === order.id || r.orderNumber === order.orderNumber) &&
                 (r.autoClosed || (r as any).auto_closed)
             );
 
             if (latestAutoRep) {
-                const repUpdates: any = isTr 
-                    ? { totalProducedWeight: adjustedQuantity } 
+                const repUpdates: any = isTr
+                    ? { totalProducedWeight: adjustedQuantity }
                     : { totalProducedQuantity: adjustedQuantity };
                 const repNote = operatorJustification || `Quantidade final retificada pelo operador: de ${oldQty} para ${adjustedQuantity} ${isTr ? 'kg' : 'pçs'}.`;
                 repUpdates.observation = latestAutoRep.observation ? `${latestAutoRep.observation} | ${repNote}` : repNote;
@@ -2844,7 +2845,7 @@ const App: React.FC = () => {
             const now = new Date();
             const todayStr = now.toLocaleDateString('sv-SE');
 
-            const activeOrders = productionOrders.filter(o => 
+            const activeOrders = productionOrders.filter(o =>
                 (o.status === 'in_progress' || o.status === 'Em Produção')
             );
 
@@ -2854,10 +2855,10 @@ const App: React.FC = () => {
 
                 // 1. Verificar se há operadores com log em aberto (suporta camelCase e snake_case)
                 const isLogEnded = (l: any) => Boolean(l.endTime || l.end_time);
-                const openLogs = (order.operatorLogs || []).filter(l => 
-                    !isLogEnded(l) && 
-                    l.operator && 
-                    l.operator !== 'GHOST_ORDER_FLAG' && 
+                const openLogs = (order.operatorLogs || []).filter(l =>
+                    !isLogEnded(l) &&
+                    l.operator &&
+                    l.operator !== 'GHOST_ORDER_FLAG' &&
                     l.action !== 'Criada no PCP' &&
                     l.operator.toLowerCase() !== 'gestor pcp' &&
                     l.operator.toLowerCase() !== 'gestor' &&
@@ -3001,7 +3002,7 @@ const App: React.FC = () => {
                                 ? { ...e, resumeTime: retroEndIso, resume_time: retroEndIso }
                                 : e;
                         });
-                        
+
                         // Só adiciona marcador de final de turno se NÃO houver operador ativo hoje
                         if (openLogs.length === 0) {
                             const hasShiftEnd = updatedEvents.some(e => e.reason === 'Final de Turno');
@@ -3046,9 +3047,9 @@ const App: React.FC = () => {
                     const postShiftGraceCutoffMs = (shiftEval.shiftEndMs || 0) - 15 * 60 * 1000;
                     const hasManagerOvertime = openLogs.some(l => {
                         const hasOvertimeFlags = Boolean(
-                            l.managerAuthorized || 
-                            (l as any).manager_authorized || 
-                            l.isOvertime || 
+                            l.managerAuthorized ||
+                            (l as any).manager_authorized ||
+                            l.isOvertime ||
                             (l as any).is_overtime
                         );
                         if (!hasOvertimeFlags) return false;
@@ -3231,7 +3232,7 @@ const App: React.FC = () => {
         try {
             const updatedOrder = await updateItem<ProductionOrderData>('production_orders', orderId, updates);
             setProductionOrders(prev => prev.map(o => o.id === orderId ? updatedOrder : o));
-            
+
             // Add the lot to the active shift report for this order
             const activeReport = shiftReports?.find(r => r.productionOrderId === orderId && !r.endTime);
             if (activeReport) {
@@ -3566,7 +3567,7 @@ const App: React.FC = () => {
                 if (finalData.pontas) {
                     const pontasItems: PontaItem[] = finalData.pontas.map(p => ({
                         id: generateId('ponta'), productionDate: now, productionOrderId: orderId, orderNumber: orderToComplete.orderNumber,
-                        productType: 'Ponta de Treliça', model: orderToComplete.trelicaModel!, size: `${p.size} `, quantity: p.quantity, 
+                        productType: 'Ponta de Treliça', model: orderToComplete.trelicaModel!, size: `${p.size} `, quantity: p.quantity,
                         physicalQuantity: p.quantity, pendingTransferQuantity: 0, totalWeight: p.totalWeight, status: 'Disponível',
                         isConferred: false, opStartTime: orderToComplete.startTime, opEndTime: now
                     }));
@@ -3579,8 +3580,8 @@ const App: React.FC = () => {
                 if (weight > 0) {
                     const fg: FinishedProductItem = {
                         id: generateId('fg'), productionDate: now, productionOrderId: orderId, orderNumber: orderToComplete.orderNumber,
-                        productType: 'Treliça', model: orderToComplete.trelicaModel!, size: `${orderToComplete.tamanho!} `, 
-                        quantity: finalData.actualProducedQuantity || 0, physicalQuantity: finalData.actualProducedQuantity || 0, 
+                        productType: 'Treliça', model: orderToComplete.trelicaModel!, size: `${orderToComplete.tamanho!} `,
+                        quantity: finalData.actualProducedQuantity || 0, physicalQuantity: finalData.actualProducedQuantity || 0,
                         pendingTransferQuantity: 0, totalWeight: weight, status: 'Disponível',
                         isConferred: false, opStartTime: orderToComplete.startTime, opEndTime: now
                     };
@@ -3639,8 +3640,8 @@ const App: React.FC = () => {
             });
 
             // 3. Find and update the shift report that contains this lotId
-            const matchingReport = shiftReports?.find(r => 
-                r.productionOrderId === orderId && 
+            const matchingReport = shiftReports?.find(r =>
+                r.productionOrderId === orderId &&
                 (r.processedLots || (r as any).processed_lots || []).some((l: any) => (l.lotId || l.lot_id) === lotId)
             );
             if (matchingReport) {
@@ -3661,7 +3662,7 @@ const App: React.FC = () => {
                     }
                     return l;
                 });
-                
+
                 const reportWeight = updatedReportLots.reduce((sum: number, l: any) => sum + (l.finalWeight || 0), 0);
 
                 // Calculate meters for Trefila
@@ -3702,14 +3703,14 @@ const App: React.FC = () => {
         const nowIso = new Date().toISOString();
         const newPackage: WeighedPackage = { ...packageData, timestamp: nowIso };
         const newWeighedPackages = [...(order.weighedPackages || []).filter(p => p.packageNumber !== packageData.packageNumber), newPackage].sort((a, b) => a.packageNumber - b.packageNumber);
-        
+
         // Acumular total de peças de todos os pacotes pesados para garantir que actualProducedQuantity nunca fique zerada
         const totalPackagePieces = newWeighedPackages.reduce((acc, p) => acc + (Number(p.quantity) || 200), 0);
         const prevQty = Number(order.actualProducedQuantity) || 0;
         const updatedQty = Math.max(prevQty, totalPackagePieces);
         const deltaPieces = Math.max(0, updatedQty - prevQty);
 
-        const updates: Partial<ProductionOrderData> = { 
+        const updates: Partial<ProductionOrderData> = {
             weighedPackages: newWeighedPackages,
             actualProducedQuantity: updatedQty,
             lastQuantityUpdate: nowIso
@@ -3729,8 +3730,8 @@ const App: React.FC = () => {
                     console.warn('Erro ao abater nível das bobinas no pacote:', e);
                 });
             }
-        } catch (error) { 
-            showNotification('Erro ao registrar pacote.', 'error'); 
+        } catch (error) {
+            showNotification('Erro ao registrar pacote.', 'error');
         }
     };
 
@@ -3746,10 +3747,10 @@ const App: React.FC = () => {
             return;
         }
 
-        const currentLots = Array.isArray(order.selectedLotIds) 
+        const currentLots = Array.isArray(order.selectedLotIds)
             ? (order.selectedLotIds as any[]).map((l: any) => typeof l === 'string' ? l : (l?.lotId || l?.id)).filter(Boolean)
             : [];
-            
+
         const newUniqueLotIds = lotIds.filter(id => !currentLots.includes(id));
         if (newUniqueLotIds.length === 0) {
             showNotification('O(s) lote(s) selecionado(s) já constam nesta ordem.', 'error');
@@ -3765,8 +3766,8 @@ const App: React.FC = () => {
         const currentTotalWeight = Number(order.totalWeight) || Number(order.quantityToProduce) || 0;
         const newTotalWeight = currentTotalWeight + addedWeight;
 
-        const isTrefila = (typeof order.machine === 'string' && order.machine.startsWith('Trefila')) || 
-                          (typeof order.scheduledMachine === 'string' && order.scheduledMachine.startsWith('Trefila'));
+        const isTrefila = (typeof order.machine === 'string' && order.machine.startsWith('Trefila')) ||
+            (typeof order.scheduledMachine === 'string' && order.scheduledMachine.startsWith('Trefila'));
 
         const updates: Partial<ProductionOrderData> = {
             selectedLotIds: [...currentLots, ...newUniqueLotIds],
@@ -4013,7 +4014,7 @@ const App: React.FC = () => {
             if (updates.conferralJustification !== undefined) dbUpdates.conferral_justification = updates.conferralJustification;
             if (updates.opStartTime !== undefined) dbUpdates.op_start_time = updates.opStartTime;
             if (updates.opEndTime !== undefined) dbUpdates.op_end_time = updates.opEndTime;
-            
+
             // Re-calcula peso se a quantidade virtual mudar
             if (updates.quantity !== undefined) {
                 const weightPerPiece = item.quantity > 0 ? item.totalWeight / item.quantity : 0;
@@ -4023,7 +4024,7 @@ const App: React.FC = () => {
 
             await updateItem('finished_goods', id, dbUpdates);
             setFinishedGoods(prev => prev.map(i => i.id === id ? { ...i, ...updates } : i));
-            
+
             if (movement) {
                 showNotification(`Movimentação de ${movement.quantity} realizada.`, 'success');
             }
@@ -4032,18 +4033,18 @@ const App: React.FC = () => {
 
     const resetTrelicaStock = async (operatorName: string) => {
         try {
-            const trelicaItems = finishedGoods.filter(i => 
-                i.productType === 'Treliça' && 
+            const trelicaItems = finishedGoods.filter(i =>
+                i.productType === 'Treliça' &&
                 (i.quantity > 0 || i.physicalQuantity > 0 || (i.pendingTransferQuantity || 0) > 0)
             );
-            
+
             if (trelicaItems.length === 0) {
                 showNotification('Nenhum item com estoque ativo para zerar.', 'warning');
                 return;
             }
 
             const now = new Date().toISOString();
-            
+
             for (const item of trelicaItems) {
                 const movement: StockMovement = {
                     id: Math.random().toString(36).substring(2, 11),
@@ -4114,7 +4115,7 @@ const App: React.FC = () => {
             if (updates.conferralJustification !== undefined) dbUpdates.conferral_justification = updates.conferralJustification;
             if (updates.opStartTime !== undefined) dbUpdates.op_start_time = updates.opStartTime;
             if (updates.opEndTime !== undefined) dbUpdates.op_end_time = updates.opEndTime;
-            
+
             if (updates.quantity !== undefined) {
                 const weightPerPiece = item.totalWeight / item.quantity;
                 dbUpdates.total_weight = weightPerPiece * updates.quantity;
@@ -4123,7 +4124,7 @@ const App: React.FC = () => {
 
             await updateItem('pontas_stock', id, dbUpdates);
             setPontasStock(prev => prev.map(i => i.id === id ? { ...i, ...updates } : i));
-            
+
             if (movement) {
                 showNotification(`Movimentação de ${movement.quantity} realizada.`, 'success');
             }
@@ -4219,9 +4220,9 @@ const App: React.FC = () => {
             // Update local state for shiftReports
             setShiftReports(prev => prev.filter(r => r.id !== reportId));
             showNotification(
-                shouldDeduct 
-                    ? 'Relatório excluído e quantidades subtraídas da ordem.' 
-                    : 'Relatório excluído. As quantidades da ordem foram PRESERVADAS intactas.', 
+                shouldDeduct
+                    ? 'Relatório excluído e quantidades subtraídas da ordem.'
+                    : 'Relatório excluído. As quantidades da ordem foram PRESERVADAS intactas.',
                 'success'
             );
         } catch (error: any) {
@@ -4365,22 +4366,23 @@ const App: React.FC = () => {
                 />;
             case 'laboratory': return <Laboratory setPage={setPage} currentUser={currentUser} gauges={gauges} />;
             case 'maintenance': return <MaintenanceManager currentUser={currentUser} />;
-            case 'pcpBoard': return <PCPBoard 
-                setPage={setPage} 
-                productionOrders={productionOrders} 
-                updateProductionOrder={updateProductionOrder} 
+            case 'qualitySgq': return <QualitySGQManager setPage={setPage} currentUser={currentUser} />;
+            case 'pcpBoard': return <PCPBoard
+                setPage={setPage}
+                productionOrders={productionOrders}
+                updateProductionOrder={updateProductionOrder}
                 pauseProductionOrder={pauseProductionOrder}
                 resumeProductionOrder={resumeProductionOrder}
-                stock={stock} 
-                currentUser={currentUser} 
-                addProductionOrder={addProductionOrder} 
-                deleteProductionOrder={deleteProductionOrder} 
-                showNotification={showNotification} 
-                gauges={gauges} 
-                shiftReports={shiftReports} 
-                downtimeConfigs={downtimeConfigs} 
-                isPcpFullscreen={isPcpFullscreen} 
-                setIsPcpFullscreen={setIsPcpFullscreen} 
+                stock={stock}
+                currentUser={currentUser}
+                addProductionOrder={addProductionOrder}
+                deleteProductionOrder={deleteProductionOrder}
+                showNotification={showNotification}
+                gauges={gauges}
+                shiftReports={shiftReports}
+                downtimeConfigs={downtimeConfigs}
+                isPcpFullscreen={isPcpFullscreen}
+                setIsPcpFullscreen={setIsPcpFullscreen}
                 employees={employees}
                 users={users}
                 updateProducedQuantity={updateProducedQuantity}
@@ -4420,12 +4422,13 @@ const App: React.FC = () => {
                                             page === 'trelicaControl' ? 'Controle Treliça' :
                                                 page === 'pcpBoard' ? 'Quadro PCP' :
                                                     page === 'maintenance' ? 'Manutenção Preventiva' :
-                                                        page === 'productionDashboard' ? 'Painel de Controle' :
-                                                        page.charAt(0).toUpperCase() + page.slice(1).replace(/([A-Z])/g, ' $1')}
+                                                        page === 'qualitySgq' ? 'ISO 9001 / SGQ' :
+                                                            page === 'productionDashboard' ? 'Painel de Controle' :
+                                                            page.charAt(0).toUpperCase() + page.slice(1).replace(/([A-Z])/g, ' $1')}
                             </span>
                         </div>
-                        
-                        
+
+
                         <div className="flex-1 flex justify-center px-2 sm:mx-4 overflow-hidden h-[32px] sm:h-[36px]">
                             <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-6 py-1 bg-gradient-to-r from-blue-50 to-slate-50 rounded-full border border-blue-100 shadow-sm w-full max-w-[500px]">
                                 <span className="text-sm sm:text-lg leading-none">💡</span>
