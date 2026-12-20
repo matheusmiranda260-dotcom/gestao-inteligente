@@ -131,7 +131,7 @@ export const WhatsAppAlertsModal: React.FC<WhatsAppAlertsModalProps> = ({
                             <div>
                                 <div className="font-bold text-sm text-white">Ativar alertas no celular</div>
                                 <div className="text-[11px] text-slate-400">
-                                    Envia push automático ao parar ou retomar máquinas
+                                    Notificação contínua com cronômetro ao vivo até a máquina retornar (sem duplicar alertas)
                                 </div>
                             </div>
                             <input

@@ -126,6 +126,7 @@ const postToNtfy = async (payload: {
     message: string;
     priority?: number;
     tags?: string[];
+    sequenceId?: string;
 }): Promise<{ ok: boolean; error?: string }> => {
     const body = JSON.stringify({
         topic: payload.topic,
@@ -133,6 +134,7 @@ const postToNtfy = async (payload: {
         message: payload.message,
         priority: payload.priority || 3,
         ...(payload.tags && payload.tags.length > 0 ? { tags: payload.tags } : {}),
+        ...(payload.sequenceId ? { sequence_id: payload.sequenceId } : {}),
     });
 
     // Na Vercel usa /ntfy-proxy (passa pelo Fortinet); no localhost usa https://ntfy.sh/ direto
@@ -167,8 +169,84 @@ const dispatchPushAlert = (payload: {
     message: string;
     priority?: number;
     tags?: string[];
+    sequenceId?: string;
 }): void => {
     postToNtfy(payload).catch(() => {});
+};
+
+interface ActiveStopTracker {
+    timeoutId: ReturnType<typeof setTimeout> | null;
+    startedAt: number;
+    startTimeStr: string;
+    machine: string;
+    reason: string;
+    orderNumber?: string;
+    sequenceId: string;
+    topic: string;
+}
+
+const activeStopTrackers = new Map<string, ActiveStopTracker>();
+
+const makeMachineSequenceId = (machine: string): string => {
+    const slug = String(machine || 'maquina')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+    return `parada-${slug || 'maquina'}`;
+};
+
+const clearMachineStopTracker = (sequenceId: string): ActiveStopTracker | undefined => {
+    const existing = activeStopTrackers.get(sequenceId);
+    if (existing) {
+        if (existing.timeoutId) clearTimeout(existing.timeoutId);
+        activeStopTrackers.delete(sequenceId);
+    }
+    return existing;
+};
+
+/**
+ * Intervalo progressivo para atualizar o timer na mesma notificação sem estourar o limite do ntfy.sh:
+ * - Primeiros 10 min: a cada 1 min
+ * - De 10 a 60 min: a cada 5 min
+ * - De 1h a 4h: a cada 15 min
+ */
+const getNextTimerDelayMs = (elapsedMs: number): number | null => {
+    const elapsedMin = elapsedMs / 60_000;
+    if (elapsedMin >= 240) return null; // encerra ticks após 4h (mantém notificação até retomar)
+    if (elapsedMin < 10) return 60_000;
+    if (elapsedMin < 60) return 5 * 60_000;
+    return 15 * 60_000;
+};
+
+const scheduleStopTimerUpdate = (sequenceId: string): void => {
+    const tracker = activeStopTrackers.get(sequenceId);
+    if (!tracker) return;
+
+    const elapsedMs = Date.now() - tracker.startedAt;
+    const nextDelay = getNextTimerDelayMs(elapsedMs);
+    if (nextDelay === null) return;
+
+    tracker.timeoutId = setTimeout(() => {
+        const current = activeStopTrackers.get(sequenceId);
+        if (!current) return;
+
+        const durText = formatDurationPtBr(Date.now() - current.startedAt);
+        const opPart = current.orderNumber ? ` | OP #${current.orderNumber}` : '';
+
+        // priority: 2 (silencioso) + mesmo sequenceId => apenas atualiza o cronômetro na mesma notificação
+        dispatchPushAlert({
+            topic: current.topic,
+            title: `🔴 ${current.machine} PARADA • ${durText}`,
+            message: `⏱️ Tempo parada: ${durText} (início ${current.startTimeStr})\nMotivo: ${current.reason || 'Não informado'}${opPart}`,
+            priority: 2,
+            tags: ['red_circle'],
+            sequenceId: current.sequenceId,
+        });
+
+        scheduleStopTimerUpdate(sequenceId);
+    }, nextDelay);
 };
 
 export const notifyMachineStopped = (machine: string, reason: string, orderNumber?: string): void => {
@@ -181,15 +259,33 @@ export const notifyMachineStopped = (machine: string, reason: string, orderNumbe
             if (!cfg.enabled || !cfg.notifyStop || !cfg.topic) return;
             if (!cfg.notifyRollChange && reasonLower.includes('troca de rolo')) return;
 
+            const sequenceId = makeMachineSequenceId(machine);
+            clearMachineStopTracker(sequenceId);
+
+            const startedAt = Date.now();
             const timeStr = formatNowTimeBr();
             const opPart = orderNumber ? ` | OP #${orderNumber}` : '';
+
             dispatchPushAlert({
                 topic: cfg.topic,
-                title: `🔴 Máquina ${machine} PARADA`,
-                message: `Motivo: ${cleanReason || 'Não informado'}\n⏰ ${timeStr}${opPart}`,
+                title: `🔴 ${machine} PARADA`,
+                message: `⏱️ Tempo parada: 0 min (início ${timeStr})\nMotivo: ${cleanReason || 'Não informado'}${opPart}`,
                 priority: 4,
                 tags: ['red_circle'],
+                sequenceId,
             });
+
+            activeStopTrackers.set(sequenceId, {
+                timeoutId: null,
+                startedAt,
+                startTimeStr: timeStr,
+                machine,
+                reason: cleanReason,
+                orderNumber,
+                sequenceId,
+                topic: cfg.topic,
+            });
+            scheduleStopTimerUpdate(sequenceId);
         })
         .catch(() => {});
 };
@@ -203,21 +299,33 @@ export const notifyMachineResumed = (
     const reasonLower = String(prevReason || '').toLowerCase();
     if (reasonLower.includes('final de turno') || reasonLower.includes('aguardando operador')) return;
 
+    const sequenceId = makeMachineSequenceId(machine);
+    const prevTracker = clearMachineStopTracker(sequenceId);
+
     fetchWhatsAppAlertConfig()
         .then((cfg) => {
             if (!cfg.enabled || !cfg.notifyResume || !cfg.topic) return;
             if (!cfg.notifyRollChange && reasonLower.includes('troca de rolo')) return;
 
             const timeStr = formatNowTimeBr();
-            const durText = formatDurationPtBr(durationMs);
+            const effectiveDurMs = durationMs > 0
+                ? durationMs
+                : prevTracker
+                    ? Math.max(0, Date.now() - prevTracker.startedAt)
+                    : 0;
+            const durText = formatDurationPtBr(effectiveDurMs);
             const opPart = orderNumber ? ` | OP #${orderNumber}` : '';
+            const startPart = prevTracker?.startTimeStr ? ` (parou às ${prevTracker.startTimeStr})` : '';
             const reasonLine = prevReason ? `\nMotivo anterior: ${prevReason}` : '';
+
+            // Mesmo sequenceId => substitui a notificação vermelha pela verde finalizada (sem gerar 2 alertas)
             dispatchPushAlert({
                 topic: cfg.topic,
-                title: `🟢 Máquina ${machine} ATIVA`,
-                message: `Tempo de parada: ${durText}${reasonLine}\n⏰ ${timeStr}${opPart}`,
+                title: `🟢 ${machine} ATIVA • Parou ${durText}`,
+                message: `✅ Retornou às ${timeStr}${startPart}${reasonLine}${opPart}`,
                 priority: 3,
                 tags: ['green_circle'],
+                sequenceId,
             });
         })
         .catch(() => {});

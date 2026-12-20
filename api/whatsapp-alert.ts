@@ -23,6 +23,7 @@ export default async function handler(req: any, res: any) {
         const message = String(body.message || '').trim();
         const priority = Number(body.priority) || 3;
         const tags = Array.isArray(body.tags) ? body.tags : undefined;
+        const sequenceId = body.sequence_id || body.sequenceId ? String(body.sequence_id || body.sequenceId).trim() : undefined;
         const isTest = Boolean(body.isTest);
 
         if (!message) {
@@ -66,6 +67,9 @@ export default async function handler(req: any, res: any) {
         };
         if (tags && tags.length > 0) {
             ntfyPayload.tags = tags;
+        }
+        if (sequenceId) {
+            ntfyPayload.sequence_id = sequenceId;
         }
 
         const ntfyRes = await fetch('https://ntfy.sh/', {
