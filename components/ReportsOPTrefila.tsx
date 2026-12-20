@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import type { Page, StockItem, ProductionOrderData } from '../types';
 import html2canvas from 'html2canvas';
+import { LabLotTest, loadLabLotTests, findLabTestForOpLot } from '../services/labKanbanService';
+import { formatNumBR } from '../services/statisticalControlService';
 
 interface ReportsOPTrefilaProps {
     stock: StockItem[];
@@ -66,6 +68,7 @@ const ReportsOPTrefila: React.FC<ReportsOPTrefilaProps> = ({ stock = [], setPage
     const [opNumber, setOpNumber] = useState<string>('');
     const [machineName, setMachineName] = useState<string>('Trefila 1');
     const [selectedOPId, setSelectedOPId] = useState<string>('');
+    const [labTests, setLabTests] = useState<LabLotTest[]>([]);
 
     // 2. Estados da Ficha OP Trefila
     const [bitolaEntrada, setBitolaEntrada] = useState<string>('');
@@ -262,13 +265,47 @@ const ReportsOPTrefila: React.FC<ReportsOPTrefilaProps> = ({ stock = [], setPage
             setResponsavelHeader(op.operator);
         }
 
-        // Se houver rascunho salvo anteriormente para essa OP específica, restaura
+        const processedList: any[] = Array.isArray(op.processedLots) ? op.processedLots : [];
+        const findProcessedWeight = (lotId: string): number | '' => {
+            const found = processedList.find((pl: any) => pl?.lotId === lotId);
+            if (!found) return '';
+            const w = Number(found.finalWeight ?? found.final_weight);
+            return Number.isFinite(w) && w > 0 ? w : '';
+        };
+
+        const applyLabOverlay = (row: OPRow, lotId?: string): OPRow => {
+            const test = findLabTestForOpLot(labTests, op.id, op.orderNumber, lotId, row.lote);
+            const procWeight = lotId ? findProcessedWeight(lotId) : '';
+            const updatedWeight = procWeight !== '' ? procWeight : row.pesoBalanca;
+            if (!test) {
+                return { ...row, pesoBalanca: updatedWeight };
+            }
+            return {
+                ...row,
+                pesoBalanca: updatedWeight,
+                massaLinear: formatNumBR(test.massaLinear, 4),
+                bitolaMm: test.bitolaMm > 0 ? formatNumBR(test.bitolaMm, 2) : '',
+                rt: formatNumBR(test.lr, 1),
+                le: formatNumBR(test.le, 1),
+                caractGeo: test.caracteristicaGeometrica,
+                dobramento: test.dobramento,
+                verifMarcacao: test.verificacaoMarcacao,
+                alongamento: formatNumBR(test.alongamento, 2),
+                aprovacao: test.approved ? 'APROVADO' : 'REPROVADO',
+            };
+        };
+
+        // Se houver rascunho salvo anteriormente para essa OP específica, restaura e sobrepõe dados vivos do Operador + Lab
         const savedOPDraft = localStorage.getItem(`trefila_op_report_${op.orderNumber}`);
         if (savedOPDraft) {
             try {
                 const parsed = JSON.parse(savedOPDraft);
                 if (parsed.rows && parsed.rows.length > 0) {
-                    setRows(parsed.rows);
+                    const syncedRows = (parsed.rows as OPRow[]).map(r => {
+                        const matchedStock = stock.find(s => (s.internalLot && s.internalLot === r.lote) || (s.supplierLot && s.supplierLot === r.lote));
+                        return applyLabOverlay(r, matchedStock?.id);
+                    });
+                    setRows(syncedRows);
                     if (parsed.setup) setSetup(parsed.setup);
                     if (parsed.bitolaAferida) setBitolaAferida(parsed.bitolaAferida);
                     if (parsed.liberacao) setLiberacao(parsed.liberacao);
@@ -276,13 +313,13 @@ const ReportsOPTrefila: React.FC<ReportsOPTrefilaProps> = ({ stock = [], setPage
                     if (parsed.responsavelHeader) setResponsavelHeader(parsed.responsavelHeader);
                     if (parsed.responsavelFooter) setResponsavelFooter(parsed.responsavelFooter);
                     if (parsed.responsavelLab) setResponsavelLab(parsed.responsavelLab);
-                    if (notify) showToast(`OP #${op.orderNumber} carregada do histórico!`, 'success');
+                    if (notify) showToast(`OP #${op.orderNumber} carregada e sincronizada com Laboratório!`, 'success');
                     return;
                 }
             } catch (e) {}
         }
 
-        // Caso contrário, preenche os lotes da OP a partir do estoque
+        // Caso contrário, preenche os lotes da OP a partir do estoque + pesagens do operador + ensaios do Laboratório
         let lotIds: string[] = [];
         if (Array.isArray(op.selectedLotIds)) {
             lotIds = op.selectedLotIds;
@@ -299,7 +336,7 @@ const ReportsOPTrefila: React.FC<ReportsOPTrefilaProps> = ({ stock = [], setPage
             setBitolaEntrada(`${selectedLots[0].bitola}mm`);
         }
 
-        const newRows: OPRow[] = selectedLots.map(item => ({
+        const newRows: OPRow[] = selectedLots.map(item => applyLabOverlay({
             id: Math.random().toString(36).substring(2, 9),
             data: defaultDateFormatted,
             lote: item.internalLot || item.supplierLot || '',
@@ -318,7 +355,7 @@ const ReportsOPTrefila: React.FC<ReportsOPTrefilaProps> = ({ stock = [], setPage
             verifMarcacao: '',
             alongamento: '',
             aprovacao: ''
-        }));
+        }, item.id));
 
         while (newRows.length < 8) {
             newRows.push(createEmptyRow());
@@ -332,7 +369,30 @@ const ReportsOPTrefila: React.FC<ReportsOPTrefilaProps> = ({ stock = [], setPage
 
     useEffect(() => {
         loadDraft();
+        loadLabLotTests().then(setLabTests).catch(() => {});
     }, []);
+
+    // Atualiza automaticamente os resultados de Laboratório nas linhas sempre que labTests carregar
+    useEffect(() => {
+        if (!labTests.length || !opNumber) return;
+        setRows(prev => prev.map(row => {
+            if (!row.lote) return row;
+            const test = findLabTestForOpLot(labTests, selectedOPId, opNumber, undefined, row.lote);
+            if (!test) return row;
+            return {
+                ...row,
+                massaLinear: formatNumBR(test.massaLinear, 4),
+                bitolaMm: test.bitolaMm > 0 ? formatNumBR(test.bitolaMm, 2) : '',
+                rt: formatNumBR(test.lr, 1),
+                le: formatNumBR(test.le, 1),
+                caractGeo: test.caracteristicaGeometrica,
+                dobramento: test.dobramento,
+                verifMarcacao: test.verificacaoMarcacao,
+                alongamento: formatNumBR(test.alongamento, 2),
+                aprovacao: test.approved ? 'APROVADO' : 'REPROVADO',
+            };
+        }));
+    }, [labTests, selectedOPId, opNumber]);
 
     // Se houver uma OP selecionada via PCP para ser aberta nesta tela:
     useEffect(() => {
@@ -945,8 +1005,8 @@ const ReportsOPTrefila: React.FC<ReportsOPTrefilaProps> = ({ stock = [], setPage
                             <tbody>
                                 {rows.map((row, idx) => {
                                     const diff = (row.pesoBalanca !== '' && row.pesoEtiqueta !== '') ? (Number(row.pesoBalanca) - Number(row.pesoEtiqueta)) : null;
-                                    const parsedRt = parseFloat(row.rt);
-                                    const parsedLe = parseFloat(row.le);
+                                    const parsedRt = parseFloat(String(row.rt || '').replace(',', '.'));
+                                    const parsedLe = parseFloat(String(row.le || '').replace(',', '.'));
                                     const ratio = (!isNaN(parsedRt) && !isNaN(parsedLe) && parsedLe > 0) ? (parsedRt / parsedLe).toFixed(2) : null;
 
                                     return (
@@ -1033,54 +1093,62 @@ const ReportsOPTrefila: React.FC<ReportsOPTrefilaProps> = ({ stock = [], setPage
                                                 {diff !== null ? `${diff > 0 ? '+' : ''}${diff}` : '-'}
                                             </td>
 
-                                            {/* Dimensional - Massa Linear */}
-                                            <td className="border-r border-slate-300 p-0.5">
-                                                <input type="text" value={row.massaLinear} onChange={e => updateRowField(row.id, 'massaLinear', e.target.value)} className="op-editable-input text-center w-full font-bold text-[9px]" placeholder="..." />
+                                            {/* Dimensional - Massa Linear (Somente Laboratório) */}
+                                            <td className="border-r border-slate-300 p-0.5 bg-sky-50/30" title="Preenchido exclusivamente pela aba Laboratório">
+                                                <span className="block text-center w-full font-bold text-[9px] text-slate-800">{row.massaLinear || '—'}</span>
                                             </td>
 
-                                            {/* Dimensional - Bitola mm */}
-                                            <td className="border-r border-slate-300 p-0.5">
-                                                <input type="text" value={row.bitolaMm} onChange={e => updateRowField(row.id, 'bitolaMm', e.target.value)} className="op-editable-input text-center w-full font-black text-[9px]" placeholder="..." />
+                                            {/* Dimensional - Bitola mm (Somente Laboratório) */}
+                                            <td className="border-r border-slate-300 p-0.5 bg-sky-50/30" title="Preenchido exclusivamente pela aba Laboratório">
+                                                <span className="block text-center w-full font-black text-[9px] text-slate-800">{row.bitolaMm || '—'}</span>
                                             </td>
 
-                                            {/* Tração - R.T */}
-                                            <td className="border-r border-slate-300 p-0.5">
-                                                <input type="text" value={row.rt} onChange={e => updateRowField(row.id, 'rt', e.target.value)} className="op-editable-input text-center w-full font-bold text-[9px]" placeholder="..." />
+                                            {/* Tração - R.T (Somente Laboratório) */}
+                                            <td className="border-r border-slate-300 p-0.5 bg-sky-50/30" title="Preenchido exclusivamente pela aba Laboratório">
+                                                <span className="block text-center w-full font-bold text-[9px] text-slate-800">{row.rt || '—'}</span>
                                             </td>
 
-                                            {/* Tração - L.E */}
-                                            <td className="border-r border-slate-300 p-0.5">
-                                                <input type="text" value={row.le} onChange={e => updateRowField(row.id, 'le', e.target.value)} className="op-editable-input text-center w-full font-bold text-[9px]" placeholder="..." />
+                                            {/* Tração - L.E (Somente Laboratório) */}
+                                            <td className="border-r border-slate-300 p-0.5 bg-sky-50/30" title="Preenchido exclusivamente pela aba Laboratório">
+                                                <span className="block text-center w-full font-bold text-[9px] text-slate-800">{row.le || '—'}</span>
                                             </td>
 
                                             {/* Tração - RT/LE (Calculado) */}
-                                            <td className="border-r border-slate-300 p-0.5 font-black text-center text-[9px] text-[#002060]">
-                                                {ratio !== null ? ratio : '-'}
+                                            <td className="border-r border-slate-300 p-0.5 font-black text-center text-[9px] text-[#002060] bg-sky-50/30">
+                                                {ratio !== null ? ratio : '—'}
                                             </td>
 
-                                            {/* Geometrica */}
-                                            <td className="border-r border-slate-300 p-0.5">
-                                                <input type="text" value={row.caractGeo} onChange={e => updateRowField(row.id, 'caractGeo', e.target.value)} className="op-editable-input text-center w-full font-medium text-[9px]" placeholder="..." />
+                                            {/* Geometrica (Somente Laboratório) */}
+                                            <td className="border-r border-slate-300 p-0.5 bg-sky-50/30" title="Preenchido exclusivamente pela aba Laboratório">
+                                                <span className="block text-center w-full font-bold text-[9px] text-slate-800">{row.caractGeo || '—'}</span>
                                             </td>
 
-                                            {/* Dobramento */}
-                                            <td className="border-r border-slate-300 p-0.5">
-                                                <input type="text" value={row.dobramento} onChange={e => updateRowField(row.id, 'dobramento', e.target.value)} className="op-editable-input text-center w-full font-medium text-[9px]" placeholder="..." />
+                                            {/* Dobramento (Somente Laboratório) */}
+                                            <td className="border-r border-slate-300 p-0.5 bg-sky-50/30" title="Preenchido exclusivamente pela aba Laboratório">
+                                                <span className="block text-center w-full font-bold text-[9px] text-slate-800">{row.dobramento || '—'}</span>
                                             </td>
 
-                                            {/* Verif. Marcação */}
-                                            <td className="border-r border-slate-300 p-0.5">
-                                                <input type="text" value={row.verifMarcacao} onChange={e => updateRowField(row.id, 'verifMarcacao', e.target.value)} className="op-editable-input text-center w-full font-medium text-[9px]" placeholder="..." />
+                                            {/* Verif. Marcação (Somente Laboratório) */}
+                                            <td className="border-r border-slate-300 p-0.5 bg-sky-50/30" title="Preenchido exclusivamente pela aba Laboratório">
+                                                <span className="block text-center w-full font-bold text-[9px] text-slate-800">{row.verifMarcacao || '—'}</span>
                                             </td>
 
-                                            {/* Alongamento */}
-                                            <td className="border-r border-slate-300 p-0.5">
-                                                <input type="text" value={row.alongamento} onChange={e => updateRowField(row.id, 'alongamento', e.target.value)} className="op-editable-input text-center w-full font-bold text-[9px]" placeholder="..." />
+                                            {/* Alongamento (Somente Laboratório) */}
+                                            <td className="border-r border-slate-300 p-0.5 bg-sky-50/30" title="Preenchido exclusivamente pela aba Laboratório">
+                                                <span className="block text-center w-full font-bold text-[9px] text-slate-800">{row.alongamento || '—'}</span>
                                             </td>
 
-                                            {/* Aprovação */}
-                                            <td className="p-0.5 relative group">
-                                                <input type="text" value={row.aprovacao} onChange={e => updateRowField(row.id, 'aprovacao', e.target.value)} className="op-editable-input text-center w-full font-black text-[9px] text-emerald-700 uppercase" placeholder="..." />
+                                            {/* Aprovação (Somente Laboratório) */}
+                                            <td className="p-0.5 relative group bg-sky-50/30" title="Preenchido exclusivamente pela aba Laboratório">
+                                                <span className={`block text-center w-full font-black text-[9px] uppercase ${
+                                                    row.aprovacao === 'APROVADO'
+                                                        ? 'text-emerald-700'
+                                                        : row.aprovacao === 'REPROVADO'
+                                                            ? 'text-rose-700'
+                                                            : 'text-amber-600'
+                                                }`}>
+                                                    {row.aprovacao || (row.lote ? 'AGUARD. LAB' : '—')}
+                                                </span>
                                                 <button onClick={() => removeRow(row.id)} className="absolute right-0.5 top-1/2 -translate-y-1/2 text-rose-500 hover:text-rose-700 font-bold no-print opacity-0 group-hover:opacity-100 transition-opacity p-0.5" title="Remover lote">✕</button>
                                             </td>
                                         </tr>

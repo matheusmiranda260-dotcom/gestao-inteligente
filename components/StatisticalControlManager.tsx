@@ -21,6 +21,7 @@ import {
     formatDateBR,
     formatNumBR,
 } from '../services/statisticalControlService';
+import { syncAllLabTestsToQlp } from '../services/labKanbanService';
 import {
     PlusIcon,
     SearchIcon,
@@ -780,6 +781,18 @@ const StatisticalControlManager: React.FC<StatisticalControlManagerProps> = ({ c
                                 </option>
                             ))}
                         </select>
+
+                        <button
+                            onClick={async () => {
+                                const count = await syncAllLabTestsToQlp();
+                                const reloaded = await loadQlpState();
+                                setState(reloaded);
+                                showToast('success', `${count} ensaio(s) do Laboratório sincronizado(s) no QLP!`);
+                            }}
+                            className="px-3.5 py-2 rounded-xl bg-sky-500/30 hover:bg-sky-500/45 border border-sky-300/40 text-white text-xs sm:text-sm font-bold transition cursor-pointer"
+                        >
+                            🔄 Sincronizar Lab
+                        </button>
 
                         <button
                             onClick={() => {

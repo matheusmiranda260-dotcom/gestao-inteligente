@@ -3,6 +3,7 @@ import type { Page, User, LabAnalysisEntry, StockGauge } from '../types';
 import { ArrowLeftIcon, PlusIcon, TrashIcon, ChartBarIcon, SaveIcon, SearchIcon, FilterIcon, CheckCircleIcon, DocumentReportIcon, PrinterIcon } from './icons';
 import { insertItem, deleteItem, fetchTable } from '../services/supabaseService';
 import LabReportModal from './LabReportModal';
+import LabKanbanBoard from './LabKanbanBoard';
 
 interface LaboratoryProps {
     setPage: (page: Page) => void;
@@ -51,6 +52,9 @@ export const Laboratory: React.FC<LaboratoryProps> = ({ setPage, currentUser, ga
         return Array.from(new Set([...FORNECEDORES_PADRAO, ...historicos])).sort();
     }, [entries]);
 
+
+    // Modo principal: Kanban de Ensaios (OP -> Lab -> QLP) vs Assistente Setup K7
+    const [labMode, setLabMode] = useState<'kanban' | 'setup'>('kanban');
 
     // Wizard State
     const [step, setStep] = useState<0 | 1 | 2 | 3 | 4 | 5>(0);
@@ -1476,8 +1480,40 @@ export const Laboratory: React.FC<LaboratoryProps> = ({ setPage, currentUser, ga
     }
 
     /* =============== RENDER: HOME MENU (STEP 0) =============== */
+    if (labMode === 'kanban') {
+        return (
+            <div className="max-w-[1600px] mx-auto px-3 sm:px-6 py-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
+                    <div className="flex items-center gap-1.5">
+                        <button
+                            onClick={() => setLabMode('kanban')}
+                            className="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#0F3F5C] text-white shadow-xs cursor-pointer"
+                        >
+                            📋 Kanban de Ensaios (OP → Lab → QLP)
+                        </button>
+                        <button
+                            onClick={() => { setLabMode('setup'); setStep(0); }}
+                            className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                        >
+                            ⚙️ Setup K7 & Análises Físicas
+                        </button>
+                    </div>
+                </div>
+                <LabKanbanBoard currentUser={currentUser} />
+            </div>
+        );
+    }
+
     return (
-        <div className="max-w-4xl mx-auto py-12 flex flex-col items-center justify-center min-h-[70vh] animate-fade-in-up">
+        <div className="max-w-4xl mx-auto py-8 flex flex-col items-center justify-center min-h-[70vh] animate-fade-in-up">
+            <div className="w-full flex justify-start mb-6">
+                <button
+                    onClick={() => setLabMode('kanban')}
+                    className="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#0F3F5C] hover:bg-[#1a557a] text-white shadow-xs flex items-center gap-2 cursor-pointer transition"
+                >
+                    ← Voltar ao Kanban de Ensaios (OP → Lab → QLP)
+                </button>
+            </div>
             <div className="w-24 h-24 bg-indigo-50 rounded-3xl flex items-center justify-center mb-6 shadow-inner border-4 border-white">
                 <span className="text-5xl">🔬</span>
             </div>
