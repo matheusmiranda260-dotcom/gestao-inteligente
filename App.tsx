@@ -37,6 +37,7 @@ import Laboratory from './components/Laboratory';
 import DocumentManager from './components/DocumentManager';
 import MaintenanceManager from './components/MaintenanceManager';
 import QualitySGQManager from './components/QualitySGQManager';
+import StatisticalControlManager from './components/StatisticalControlManager';
 import DowntimeConfigManager from './components/DowntimeConfigManager';
 import { supabase } from './supabaseClient';
 import type { StockGauge, StickyNote } from './types';
@@ -4367,6 +4368,7 @@ const App: React.FC = () => {
             case 'laboratory': return <Laboratory setPage={setPage} currentUser={currentUser} gauges={gauges} />;
             case 'maintenance': return <MaintenanceManager currentUser={currentUser} />;
             case 'qualitySgq': return <QualitySGQManager setPage={setPage} currentUser={currentUser} />;
+            case 'statisticalControl': return <StatisticalControlManager setPage={setPage} currentUser={currentUser} />;
             case 'pcpBoard': return <PCPBoard
                 setPage={setPage}
                 productionOrders={productionOrders}
@@ -4423,7 +4425,8 @@ const App: React.FC = () => {
                                                 page === 'pcpBoard' ? 'Quadro PCP' :
                                                     page === 'maintenance' ? 'Manutenção Preventiva' :
                                                         page === 'qualitySgq' ? 'ISO 9001 / SGQ' :
-                                                            page === 'productionDashboard' ? 'Painel de Controle' :
+                                                            page === 'statisticalControl' ? 'Controle Estatístico (QLP)' :
+                                                                page === 'productionDashboard' ? 'Painel de Controle' :
                                                             page.charAt(0).toUpperCase() + page.slice(1).replace(/([A-Z])/g, ' $1')}
                             </span>
                         </div>
