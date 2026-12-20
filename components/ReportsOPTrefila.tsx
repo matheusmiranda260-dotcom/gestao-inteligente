@@ -785,6 +785,9 @@ const ReportsOPTrefila: React.FC<ReportsOPTrefilaProps> = ({ stock = [], setPage
                             <div className="text-[8px] font-black text-slate-300">DATA DA PRODUÇÃO</div>
                             <div className="text-sm font-black text-white leading-tight">{formattedDateNumbers}</div>
                             <div className="text-[9px] font-extrabold text-slate-300 uppercase">{formattedDayOfWeek}</div>
+                            <div className="mt-1.5 pt-1 border-t border-white/25 text-[8px] font-extrabold text-amber-200 uppercase leading-tight">
+                                REF.: MTO 001 — Manual Técnico Operacional Trefiladora DHALMAR
+                            </div>
                             <input 
                                 ref={dateInputRef}
                                 type="date" 
