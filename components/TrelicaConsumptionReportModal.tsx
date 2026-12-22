@@ -1604,8 +1604,8 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
 
     return (
         <div className="space-y-2.5 w-full max-w-full overflow-hidden text-left">
-            {/* FAIXA TOPO INTEGRADA DA OP TRELIÇA (OP + MODELO + CONTAGEM RÁPIDA + PLANILHA A4) */}
-            <div className="bg-slate-900 text-white px-3 py-2 rounded-2xl border border-slate-700 flex items-center justify-between gap-2 flex-wrap shadow-sm">
+            {/* FAIXA TOPO INTEGRADA DA OP TRELIÇA (OCULTA NO CELULAR POIS JÁ HÁ CABEÇALHO E BOTÃO PEÇAS NA BARRA) */}
+            <div className="hidden sm:flex bg-slate-900 text-white px-3 py-2 rounded-2xl border border-slate-700 items-center justify-between gap-2 flex-wrap shadow-sm">
                 <div className="flex items-center gap-2 flex-wrap min-w-0">
                     <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 font-black font-mono text-xs uppercase shrink-0">
                         OP #{op.orderNumber}
