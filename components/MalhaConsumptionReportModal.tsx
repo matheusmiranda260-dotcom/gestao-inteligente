@@ -2521,50 +2521,39 @@ export const MalhaPackagesOperatorPanel: React.FC<{
                     </div>
 
                     {activeItem ? (
-                        <div className="space-y-2">
-                            <div className="grid grid-cols-2 gap-2 items-end">
-                                <div>
-                                    <span className="text-[9px] font-bold uppercase text-slate-500 block">
-                                        Lote em Operação
+                        <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                    <span className="text-[8px] font-bold uppercase text-slate-500 block leading-none">
+                                        Lote Ativo
                                     </span>
-                                    <span className="text-lg sm:text-xl font-black font-mono text-slate-900">
+                                    <span className="text-sm sm:text-xl font-black font-mono text-slate-900 truncate block">
                                         LOTE {activeItem.lot}
                                     </span>
                                 </div>
-                                <div>
-                                    <label className="text-[9px] font-black uppercase text-emerald-800 block mb-0.5">
-                                        ⚖️ Peso do Lote (kg) *
-                                    </label>
+                                <div className="flex items-center gap-1 shrink-0">
                                     <input
                                         type="number"
                                         inputMode="decimal"
                                         value={activeItem.kgEntra || ''}
                                         onChange={e => handleUpdateLotWeightInQueue(dir, activeItem.id, parseFloat(e.target.value) || 0)}
-                                        placeholder="Ex: 2075"
-                                        className="w-full px-2.5 py-1.5 rounded-lg border-2 border-emerald-400 bg-white font-mono font-black text-sm text-slate-900 outline-none focus:border-emerald-600 text-center"
+                                        placeholder="Peso kg"
+                                        className="w-24 sm:w-28 px-2 py-1 rounded-lg border-2 border-emerald-400 bg-white font-mono font-black text-xs sm:text-sm text-slate-900 outline-none focus:border-emerald-600 text-center tabular-nums"
                                     />
+                                    <span className="text-[10px] font-bold text-emerald-800">kg</span>
                                 </div>
                             </div>
 
                             {activeItem.kgEntra > 0 ? (
-                                <div className="space-y-1.5 pt-1">
-                                    <div className="grid grid-cols-3 gap-1.5 text-center bg-white/90 p-2 rounded-xl border border-emerald-200">
-                                        <div>
-                                            <span className="text-[8px] font-black uppercase text-slate-400 block">Peso Inicial</span>
-                                            <span className="text-xs font-mono font-bold text-slate-700">{activeItem.kgEntra.toFixed(0)} kg</span>
-                                        </div>
-                                        <div>
-                                            <span className="text-[8px] font-black uppercase text-rose-500 block">Já Abatido</span>
-                                            <span className="text-xs font-mono font-bold text-rose-600">-{activeItem.cons.toFixed(0)} kg</span>
-                                        </div>
-                                        <div className="bg-emerald-100/80 rounded-lg py-0.5 px-1">
-                                            <span className="text-[8px] font-black uppercase text-emerald-800 block">Sobrou (Saldo)</span>
-                                            <span className={`text-xs sm:text-sm font-mono font-black ${activeItem.sobra < packageNeedKg ? 'text-amber-700' : 'text-emerald-800'}`}>
-                                                {activeItem.sobra.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kg
-                                            </span>
-                                        </div>
+                                <div className="space-y-1">
+                                    <div className="flex items-center justify-between gap-1 text-[10px] font-mono bg-white/90 px-2 py-1 rounded-lg border border-emerald-200 tabular-nums">
+                                        <span className="text-slate-600">Ent: <strong>{activeItem.kgEntra.toFixed(0)}kg</strong></span>
+                                        <span className="text-rose-600">Abat: <strong>-{activeItem.cons.toFixed(0)}kg</strong></span>
+                                        <span className={`font-black px-1.5 py-0.5 rounded bg-emerald-100 ${activeItem.sobra < packageNeedKg ? 'text-amber-700' : 'text-emerald-800'}`}>
+                                            Saldo: {activeItem.sobra.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}kg
+                                        </span>
                                     </div>
-                                    <div className="w-full h-2 bg-emerald-200/70 rounded-full overflow-hidden">
+                                    <div className="w-full h-1.5 bg-emerald-200/70 rounded-full overflow-hidden">
                                         <div
                                             className={`h-full transition-all duration-500 ${
                                                 activeItem.sobra < packageNeedKg ? 'bg-amber-500' : 'bg-emerald-600'
@@ -2574,8 +2563,8 @@ export const MalhaPackagesOperatorPanel: React.FC<{
                                     </div>
                                 </div>
                             ) : (
-                                <p className="text-[10px] font-bold text-amber-700 bg-amber-100/80 px-2.5 py-1 rounded-lg">
-                                    👆 Digite o Peso do Lote {activeItem.lot} acima (ex: 2075 kg) para o sistema abater sozinho!
+                                <p className="text-[10px] font-bold text-amber-700 bg-amber-100/80 px-2 py-1 rounded-lg">
+                                    👆 Digite o Peso (kg) do Lote {activeItem.lot} acima.
                                 </p>
                             )}
                         </div>
@@ -2583,7 +2572,7 @@ export const MalhaPackagesOperatorPanel: React.FC<{
                         <button
                             type="button"
                             onClick={() => openLotPicker(dir, 'ACTIVE')}
-                            className="w-full py-3 rounded-xl border-2 border-dashed border-emerald-400 text-emerald-700 font-black text-xs uppercase hover:bg-emerald-100/50 transition cursor-pointer"
+                            className="w-full py-2.5 rounded-xl border-2 border-dashed border-emerald-400 text-emerald-700 font-black text-xs uppercase hover:bg-emerald-100/50 transition cursor-pointer"
                         >
                             + Definir Lote Ativo ({dir})
                         </button>
@@ -2591,61 +2580,44 @@ export const MalhaPackagesOperatorPanel: React.FC<{
                 </div>
 
                 {/* 2. SLOT LOTE RESERVA (PRÓXIMO A ENTRAR) */}
-                <div className={`p-3 rounded-xl border-2 space-y-2 ${
+                <div className={`p-2.5 sm:p-3 rounded-xl border-2 space-y-1.5 ${
                     willSplitNextPackage
                         ? 'bg-amber-50 border-amber-400 shadow-sm'
                         : 'bg-slate-50 border-slate-200 border-dashed'
                 }`}>
                     <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 flex items-center gap-1">
-                            <span>🟡 2º Lote Reserva (Próximo da Fila)</span>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 flex items-center gap-1 truncate">
+                            <span>🟡 2º Reserva</span>
+                            {reserveItem && <strong className="font-mono text-slate-900">• LOTE {reserveItem.lot}</strong>}
                         </span>
-                        <button
-                            type="button"
-                            onClick={() => openLotPicker(dir, 'RESERVE')}
-                            className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10px] font-black uppercase cursor-pointer transition active:scale-95"
-                        >
-                            {reserveItem ? '✏️ Trocar Reserva' : '+ Lote Reserva'}
-                        </button>
-                    </div>
-
-                    {willSplitNextPackage && (
-                        <div className="p-2 rounded-lg bg-amber-200/70 border border-amber-400 text-[10px] font-bold text-amber-950 leading-snug">
-                            ⚡ O Lote Ativo ({activeItem?.lot}) tem <strong>{activeItem?.sobra.toFixed(0)} kg</strong> e o próximo pacote precisa de <strong>{packageNeedKg.toFixed(0)} kg</strong>.
-                            {reserveItem
-                                ? ` Vai usar ${activeItem?.sobra.toFixed(0)} kg do Lote ${activeItem?.lot} + ${(packageNeedKg - (activeItem?.sobra || 0)).toFixed(0)} kg do Reserva (Lote ${reserveItem.lot})!`
-                                : ` Cadastre o Lote Reserva abaixo para abater os ${(packageNeedKg - (activeItem?.sobra || 0)).toFixed(0)} kg restantes!`}
-                        </div>
-                    )}
-
-                    {reserveItem ? (
-                        <div className="grid grid-cols-2 gap-2 items-end">
-                            <div>
-                                <span className="text-[9px] font-bold uppercase text-slate-500 block">
-                                    Próximo Lote Engatilhado
-                                </span>
-                                <span className="text-base sm:text-lg font-black font-mono text-slate-800">
-                                    LOTE {reserveItem.lot}
-                                </span>
-                            </div>
-                            <div>
-                                <label className="text-[9px] font-black uppercase text-amber-900 block mb-0.5">
-                                    ⚖️ Peso Reserva (kg) *
-                                </label>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            {reserveItem && (
                                 <input
                                     type="number"
                                     inputMode="decimal"
                                     value={reserveItem.kgEntra || ''}
                                     onChange={e => handleUpdateLotWeightInQueue(dir, reserveItem.id, parseFloat(e.target.value) || 0)}
-                                    placeholder="Ex: 2066"
-                                    className="w-full px-2.5 py-1.5 rounded-lg border-2 border-amber-400 bg-white font-mono font-black text-sm text-slate-900 outline-none focus:border-amber-600 text-center"
+                                    placeholder="Peso kg"
+                                    className="w-20 px-1.5 py-1 rounded-lg border border-amber-400 bg-white font-mono font-black text-[11px] text-slate-900 outline-none text-center tabular-nums"
                                 />
-                            </div>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => openLotPicker(dir, 'RESERVE')}
+                                className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10px] font-black uppercase cursor-pointer transition active:scale-95"
+                            >
+                                {reserveItem ? '✏️' : '+ Reserva'}
+                            </button>
                         </div>
-                    ) : (
-                        <p className="text-[10px] text-slate-500 italic">
-                            Nenhum lote reserva engatilhado. Clique em <strong>+ Lote Reserva</strong> para deixar o próximo rolo pronto.
-                        </p>
+                    </div>
+
+                    {willSplitNextPackage && (
+                        <div className="p-1.5 rounded-lg bg-amber-200/70 border border-amber-400 text-[10px] font-bold text-amber-950 leading-snug">
+                            ⚡ Saldo ({activeItem?.sobra.toFixed(0)} kg) &lt; pacote ({packageNeedKg.toFixed(0)} kg).
+                            {reserveItem
+                                ? ` Usará Reserva (Lote ${reserveItem.lot})!`
+                                : ` Cadastre o Lote Reserva!`}
+                        </div>
                     )}
                 </div>
 
@@ -2881,23 +2853,21 @@ export const MalhaPackagesOperatorPanel: React.FC<{
                     </div>
                 </div>
 
-                {/* Card de Lançamento Rápido com Calculadora Ao Vivo */}
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-slate-900 via-[#0F2437] to-slate-900 text-white space-y-3.5 shadow-md">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                        <div className="flex items-center gap-2">
-                            <span className="px-3 py-1 rounded-xl bg-amber-500 text-slate-950 font-black font-mono text-sm uppercase">
-                                PACOTE P{nextPackageNumber}
-                            </span>
-                            <span className="text-xs font-bold text-slate-300">
-                                Informe o peso do pacote para converter automaticamente
-                            </span>
-                        </div>
+                {/* Card de Lançamento Rápido Compacto (1 linha de inputs no celular) */}
+                <div className="p-2.5 sm:p-4 rounded-2xl bg-gradient-to-r from-slate-900 via-[#0F2437] to-slate-900 text-white space-y-2.5 shadow-md">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-amber-500 text-slate-950 font-black font-mono text-xs uppercase">
+                            PACOTE P{nextPackageNumber}
+                        </span>
+                        <span className="text-[10px] font-mono text-emerald-300 font-bold">
+                            📏 {livePreview.calculatedBitola.toFixed(2).replace('.', ',')}mm • ↔️{livePreview.longKgCons.toFixed(0)}kg • ↕️{livePreview.transKgCons.toFixed(0)}kg
+                        </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-                        <div className="sm:col-span-1 lg:col-span-4">
-                            <label className="text-[11px] font-black uppercase text-emerald-300 block mb-1">
-                                ⚖️ Peso do Pacote (kg) *
+                    <div className="grid grid-cols-3 lg:grid-cols-12 gap-1.5 sm:gap-3 items-end">
+                        <div className="col-span-1 lg:col-span-4">
+                            <label className="text-[9px] sm:text-[11px] font-black uppercase text-emerald-300 block mb-0.5 truncate">
+                                ⚖️ Peso (kg) *
                             </label>
                             <input
                                 type="number"
@@ -2905,38 +2875,38 @@ export const MalhaPackagesOperatorPanel: React.FC<{
                                 step="0.1"
                                 value={newPkgWeight}
                                 onChange={e => setNewPkgWeight(e.target.value)}
-                                placeholder={`Ex: ${livePreview.packageWeightKg.toFixed(0)}`}
-                                className="w-full min-w-[110px] !px-3 !py-2.5 rounded-xl !bg-emerald-950/90 !border-2 !border-emerald-400 !text-emerald-200 font-mono font-black text-lg text-center outline-none focus:!border-emerald-300"
+                                placeholder={livePreview.packageWeightKg.toFixed(0)}
+                                className="w-full !px-1.5 sm:!px-3 !py-2 rounded-xl !bg-emerald-950/90 !border-2 !border-emerald-400 !text-emerald-200 font-mono font-black text-sm sm:text-lg text-center outline-none focus:!border-emerald-300 tabular-nums"
                             />
                         </div>
-                        <div className="sm:col-span-1 lg:col-span-3">
-                            <label className="text-[11px] font-black uppercase text-amber-300 block mb-1">
-                                Qtd. de Peças (Malhas)
+                        <div className="col-span-1 lg:col-span-3">
+                            <label className="text-[9px] sm:text-[11px] font-black uppercase text-amber-300 block mb-0.5 truncate">
+                                Qtd. Peças
                             </label>
                             <input
                                 type="number"
                                 inputMode="numeric"
                                 value={newPkgQty}
                                 onChange={e => setNewPkgQty(parseInt(e.target.value, 10) || 0)}
-                                className="w-full min-w-[100px] !px-2 !py-2.5 rounded-xl !bg-slate-800 !border-2 !border-amber-400/70 !text-white font-mono font-black text-lg text-center outline-none focus:!border-amber-300"
+                                className="w-full !px-1.5 sm:!px-2 !py-2 rounded-xl !bg-slate-800 !border-2 !border-amber-400/70 !text-white font-mono font-black text-sm sm:text-lg text-center outline-none focus:!border-amber-300 tabular-nums"
                             />
                         </div>
-                        <div className="sm:col-span-1 lg:col-span-2">
-                            <label className="text-[11px] font-black uppercase text-slate-300 block mb-1">
-                                Nº Etiqueta (Opcional)
+                        <div className="col-span-1 lg:col-span-2">
+                            <label className="text-[9px] sm:text-[11px] font-black uppercase text-slate-300 block mb-0.5 truncate">
+                                Etiqueta
                             </label>
                             <input
                                 type="text"
                                 value={newPkgTag}
                                 onChange={e => setNewPkgTag(e.target.value)}
-                                placeholder="Ex: 88846"
-                                className="w-full min-w-[90px] !px-2 !py-2.5 rounded-xl !bg-slate-800 !border !border-white/25 !text-white font-mono font-bold text-base text-center outline-none focus:!border-amber-400"
+                                placeholder="Opcional"
+                                className="w-full !px-1.5 sm:!px-2 !py-2 rounded-xl !bg-slate-800 !border !border-white/25 !text-white font-mono font-bold text-xs sm:text-base text-center outline-none focus:!border-amber-400"
                             />
                         </div>
                         <button
                             type="button"
                             onClick={handleConfirmNewPackage}
-                            className="sm:col-span-1 lg:col-span-3 py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs sm:text-sm uppercase tracking-wider shadow-lg transition cursor-pointer flex items-center justify-center gap-1.5"
+                            className="col-span-3 lg:col-span-3 py-2.5 sm:py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs sm:text-sm uppercase tracking-wider shadow-lg transition cursor-pointer flex items-center justify-center gap-1.5"
                         >
                             <span>✅</span>
                             <span>Confirmar P{nextPackageNumber}</span>
@@ -2975,8 +2945,8 @@ export const MalhaPackagesOperatorPanel: React.FC<{
                         </div>
                     )}
 
-                    {/* Faixa de Resultado Automático da Conversão (Bitola que deu no fio + Peso Longitudinal + Peso Transversal) */}
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10 text-center">
+                    {/* Faixa de Resultado Automático da Conversão (Desktop) */}
+                    <div className="hidden sm:grid grid-cols-3 gap-2 pt-2 border-t border-white/10 text-center">
                         <div className="p-2 rounded-xl bg-white/5 border border-white/10">
                             <span className="text-[9px] font-black uppercase text-amber-300 block">
                                 📏 Bitola que deu no fio
@@ -3033,7 +3003,48 @@ export const MalhaPackagesOperatorPanel: React.FC<{
                             )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {/* Mobile: Pacotes em linha compacta verde (OK) */}
+                        <div className="flex flex-col gap-1.5 sm:hidden">
+                            {(showAllPackagesHistory ? [...computed.computedRows].reverse() : [...computed.computedRows].slice(-4).reverse()).map((row) => (
+                                <div
+                                    key={row.id}
+                                    className="bg-emerald-50 border border-emerald-300 rounded-xl px-2 py-1.5 flex items-center justify-between gap-1.5 w-full max-w-full overflow-hidden"
+                                >
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="px-1.5 py-0.5 rounded bg-[#1F3864] text-white font-black font-mono text-[10px] uppercase shrink-0">
+                                            {row.packageCode.toUpperCase()}
+                                        </span>
+                                        <span className="text-[11px] font-black text-slate-800 whitespace-nowrap tabular-nums">
+                                            {row.quantity}pç
+                                        </span>
+                                        <span className="text-emerald-400 text-[10px]">•</span>
+                                        <span className="text-[11px] font-black text-emerald-900 whitespace-nowrap tabular-nums">
+                                            {(row.measuredPackageWeight ?? row.packageWeightKg).toFixed(0)}kg
+                                        </span>
+                                        <span className="text-emerald-400 text-[10px]">•</span>
+                                        <span className="text-[10px] font-bold text-slate-600 whitespace-nowrap tabular-nums">
+                                            {row.calculatedBitola.toFixed(2).replace('.', ',')}mm
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                        <span className="px-1 py-0.5 rounded bg-emerald-600 text-white text-[8px] font-black uppercase leading-none">
+                                            OK
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleRemovePackage(row.id)}
+                                            className="p-1 text-rose-500 hover:bg-rose-100 rounded text-[10px] font-black leading-none"
+                                            title="Excluir pacote"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        {/* Desktop: Cards completos */}
+                        <div className="hidden sm:grid grid-cols-1 sm:grid-cols-2 gap-3">
                             {(showAllPackagesHistory ? computed.computedRows : computed.computedRows.slice(-2)).map((row) => {
                                 const usedTwoLong = row.longSplits.length > 1;
                                 const usedTwoTrans = row.transSplits.length > 1;
