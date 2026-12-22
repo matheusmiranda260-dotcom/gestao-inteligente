@@ -6368,28 +6368,28 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                 return (
                                                                     <div
                                                                         key={lot.lotId}
-                                                                        className="bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-xs"
+                                                                        className="bg-emerald-50 border border-emerald-300 rounded-xl px-2 py-1.5 flex items-center justify-between gap-1.5 shadow-xs w-full max-w-full overflow-hidden"
                                                                     >
-                                                                        <div className="flex items-center gap-2 min-w-0">
-                                                                            <span className="w-5 h-5 rounded-full bg-emerald-500 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                                                                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                                                            <span className="w-4 h-4 rounded-full bg-emerald-500 text-white text-[9px] font-black flex items-center justify-center shrink-0">
                                                                                 ✓
                                                                             </span>
-                                                                            <span className="font-black text-sm text-emerald-950 truncate">
+                                                                            <span className="font-black text-[11px] text-emerald-950 truncate tabular-nums">
                                                                                 {lot.lotInfo?.internalLot}
                                                                             </span>
                                                                         </div>
-                                                                        <div className="flex items-center gap-2 shrink-0 text-xs font-extrabold text-emerald-900">
-                                                                            <span>{lot.finalWeight?.toFixed(0) || '-'} kg</span>
+                                                                        <div className="flex items-center gap-1 shrink-0 text-[10px] font-extrabold text-emerald-900 tabular-nums">
+                                                                            <span className="whitespace-nowrap">{lot.finalWeight?.toFixed(0) || '-'}kg</span>
                                                                             <span className="text-emerald-400">•</span>
-                                                                            <span>{lot.measuredGauge?.toFixed(2) || '-'} mm</span>
-                                                                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-black uppercase">
+                                                                            <span className="whitespace-nowrap">{lot.measuredGauge?.toFixed(2) || '-'}mm</span>
+                                                                            <span className="px-1 py-0.5 rounded bg-emerald-600 text-white text-[8px] font-black uppercase leading-none">
                                                                                 OK
                                                                             </span>
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={() => handleStartEditLot(lot)}
                                                                                 disabled={!hasActiveShift && !isGestor}
-                                                                                className="p-1 rounded-lg bg-white border border-emerald-200 text-slate-600 text-xs active:scale-95 disabled:opacity-40"
+                                                                                className="p-1 rounded bg-white border border-emerald-200 text-slate-600 text-[10px] leading-none active:scale-95 disabled:opacity-40"
                                                                                 title="Editar peso ou bitola"
                                                                             >
                                                                                 ✏️
@@ -6402,37 +6402,37 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                             return (
                                                                 <div
                                                                     key={lot.lotId}
-                                                                    className={`border-2 rounded-xl p-2.5 space-y-2 shadow-sm ${
+                                                                    className={`border-2 rounded-xl p-2 space-y-1.5 shadow-sm w-full max-w-full overflow-hidden ${
                                                                         isWaiting
                                                                             ? 'bg-amber-50 border-amber-400'
                                                                             : 'bg-amber-50/70 border-amber-300'
                                                                     }`}
                                                                 >
-                                                                    <div className="flex items-center justify-between gap-2">
-                                                                        <div className="flex items-center gap-1.5 min-w-0">
-                                                                            <span className="font-black text-sm text-slate-900 truncate">
+                                                                    <div className="flex items-center justify-between gap-1.5">
+                                                                        <div className="flex items-center gap-1 min-w-0">
+                                                                            <span className="font-black text-xs text-slate-900 truncate tabular-nums">
                                                                                 {lot.lotInfo?.internalLot}
                                                                             </span>
-                                                                            <span className="text-[10px] font-bold text-slate-500 shrink-0">
-                                                                                (Ent: {lot.lotInfo?.initialQuantity?.toFixed(0) || '-'} kg)
+                                                                            <span className="text-[9px] font-bold text-slate-500 shrink-0 tabular-nums">
+                                                                                ({lot.lotInfo?.initialQuantity?.toFixed(0) || '-'}kg)
                                                                             </span>
                                                                         </div>
                                                                         {isWaiting ? (
-                                                                            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black uppercase animate-pulse shrink-0">
+                                                                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[8px] font-black uppercase animate-pulse shrink-0 tabular-nums">
                                                                                 ⚠️ PESAR • {formatDuration(waitingMs)}
                                                                             </span>
                                                                         ) : (
-                                                                            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black uppercase shrink-0">
+                                                                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[8px] font-black uppercase shrink-0">
                                                                                 Editando
                                                                             </span>
                                                                         )}
                                                                     </div>
 
-                                                                    <div className="flex items-center gap-1.5">
+                                                                    <div className="flex items-center gap-1 w-full">
                                                                         <input
                                                                             type="text"
                                                                             inputMode="decimal"
-                                                                            className="flex-1 min-w-0 py-2 px-2 bg-white border-2 border-amber-300 rounded-lg text-center font-black text-xs text-slate-900 focus:border-[#0F3F5C] outline-none"
+                                                                            className="flex-1 min-w-0 py-1.5 px-1.5 bg-white border border-amber-300 rounded-lg text-center font-black text-[11px] text-slate-900 focus:border-[#0F3F5C] outline-none tabular-nums"
                                                                             placeholder={`Peso (${lot.lotInfo?.initialQuantity ? String(lot.lotInfo.initialQuantity) : 'kg'})`}
                                                                             value={pendingWeights?.get(lot.lotId) ?? (isEditing && lot.finalWeight ? String(lot.finalWeight) : '')}
                                                                             onChange={e => handlePendingWeightChange(lot.lotId, e.target.value)}
@@ -6440,8 +6440,8 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                         <input
                                                                             type="text"
                                                                             inputMode="decimal"
-                                                                            className="w-20 shrink-0 py-2 px-1.5 bg-white border-2 border-amber-300 rounded-lg text-center font-black text-xs text-indigo-700 focus:border-[#0F3F5C] outline-none"
-                                                                            placeholder={`${targetBitolaPlaceholder} mm`}
+                                                                            className="w-16 shrink-0 py-1.5 px-1 bg-white border border-amber-300 rounded-lg text-center font-black text-[11px] text-indigo-700 focus:border-[#0F3F5C] outline-none tabular-nums"
+                                                                            placeholder={`${targetBitolaPlaceholder}mm`}
                                                                             value={pendingGauges?.get(lot.lotId) ?? (isEditing && lot.measuredGauge ? Number(lot.measuredGauge).toFixed(2) : '')}
                                                                             onChange={e => handlePendingGaugeChange(lot.lotId, e.target.value)}
                                                                         />
@@ -6449,7 +6449,7 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                             type="button"
                                                                             onClick={() => handleRecordWeight(lot.lotId)}
                                                                             disabled={!hasActiveShift && !isGestor}
-                                                                            className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase active:scale-95 disabled:opacity-40 shrink-0 shadow-sm"
+                                                                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] uppercase active:scale-95 disabled:opacity-40 shrink-0 shadow-sm"
                                                                         >
                                                                             OK
                                                                         </button>
@@ -6457,7 +6457,7 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={() => handleCancelEditLot(lot.lotId)}
-                                                                                className="px-2.5 py-2 rounded-lg bg-slate-200 text-slate-700 font-black text-xs shrink-0"
+                                                                                className="px-2 py-1.5 rounded-lg bg-slate-200 text-slate-700 font-black text-[11px] shrink-0"
                                                                             >
                                                                                 ✕
                                                                             </button>
@@ -6675,9 +6675,11 @@ const MachineControl: React.FC<MachineControlProps> = ({
                             </div>
                         </div>
 
-                        {orderForShift && (
-                                <div className={`fixed bottom-0 right-0 left-0 md:left-64 bg-white/95 backdrop-blur-xl border-t border-slate-200/50 ${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'px-2 py-1.5 md:px-4 md:py-1.5' : 'px-3 py-2 md:p-4'} shadow-[0_-8px_30px_rgb(0,0,0,0.12)] z-40 transition-all duration-300 safe-area-bottom`}>
-                                <div className="max-w-[1920px] mx-auto flex items-center justify-between gap-3">
+                        {orderForShift && (() => {
+                            const isCompactMobileBar = activeMachine.startsWith('Trefila') || activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work' || mobileTab === 'process' || mobileTab === 'weigh';
+                            return (
+                                <div className={`fixed bottom-0 right-0 left-0 md:left-64 bg-white/95 backdrop-blur-xl border-t border-slate-200/50 ${isCompactMobileBar ? 'px-2 py-1.5 md:px-4 md:py-2' : 'px-3 py-2 md:p-4'} shadow-[0_-8px_30px_rgb(0,0,0,0.12)] z-40 transition-all duration-300 safe-area-bottom`}>
+                                <div className="max-w-[1920px] mx-auto flex items-center justify-between gap-2 md:gap-3">
 
                                     {/* Esquerda: Info Rápida (Desktop only) */}
                                     <div className="hidden md:flex items-center gap-3 w-1/4">
@@ -6695,13 +6697,13 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                         {!isAnyActiveShift ? (
                                             <button
                                                 onClick={() => handleStartShift(false)}
-                                                className={`w-full md:w-auto md:px-10 ${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'h-11 text-sm' : 'h-14 text-lg'} bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl md:rounded-full font-black shadow-xl shadow-emerald-200 transition transform active:scale-90 flex items-center justify-center gap-2 animate-pulse`}
+                                                className={`w-full md:w-auto md:px-10 ${isCompactMobileBar ? 'h-11 text-xs md:text-sm' : 'h-14 text-lg'} bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl md:rounded-full font-black shadow-lg shadow-emerald-200 transition transform active:scale-95 flex items-center justify-center gap-2 animate-pulse`}
                                             >
-                                                <PlayIcon className="h-5 w-5 md:h-6 md:w-6" />
+                                                <PlayIcon className="h-4 w-4 md:h-5 md:w-5" />
                                                 <span className="inline tracking-tight">INICIAR TURNO</span>
                                             </button>
                                         ) : (
-                                            <div className="w-full md:w-auto flex relative items-center gap-2">
+                                            <div className="w-full md:w-auto flex relative items-center gap-1.5 md:gap-2">
                                                 <button
                                                     onClick={isMachineStopped ? (() => { 
                                                         if (!shiftEvaluation.inShiftWindow && !isGestor && shiftEvaluation.requireManagerAuthForOvertime && !authorizedOvertimeForCurrentShift) {
@@ -6711,39 +6713,40 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                         }
                                                         if (activeOrder && logResumeProduction) logResumeProduction(activeOrder.id); 
                                                     }) : (() => setShowDowntimeModal(true))}
-                                                    className={`w-full ${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'h-11 flex-row gap-2 px-4 rounded-xl' : 'h-24 md:h-20 flex-col gap-1 rounded-2xl md:rounded-3xl'} flex items-center justify-center transition-all duration-300 shadow-lg relative overflow-hidden group border-[2px]
+                                                    className={`w-full ${isCompactMobileBar ? 'h-11 md:h-14 flex-row gap-2 px-3 md:px-6 rounded-xl' : 'h-24 md:h-20 flex-col gap-1 rounded-2xl md:rounded-3xl'} flex items-center justify-center transition-all duration-300 shadow-md relative overflow-hidden group border-2
                                                         ${isMachineStopped 
                                                             ? 'bg-rose-600 shadow-rose-200 animate-stop-pulse border-rose-400 active:scale-95' 
                                                             : 'bg-emerald-600 shadow-emerald-200 animate-producing-pulse border-emerald-400 active:scale-95'
                                                         }`}
                                                 >
                                                     <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent"></div>
-                                                    <div className="relative z-10 flex items-center gap-2">
+                                                    <div className="relative z-10 flex items-center gap-1.5">
                                                         {isMachineStopped ? (
-                                                            <PlayIcon className={`${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'h-5 w-5' : 'h-8 w-8 md:h-10 md:w-10'} text-white animate-bounce-horizontal`} />
+                                                            <PlayIcon className={`${isCompactMobileBar ? 'h-4 w-4 md:h-5 md:w-5' : 'h-8 w-8 md:h-10 md:w-10'} text-white`} />
                                                         ) : (
-                                                            <PauseIcon className={`${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'h-5 w-5' : 'h-8 w-8 md:h-10 md:w-10'} text-white`} />
+                                                            <PauseIcon className={`${isCompactMobileBar ? 'h-4 w-4 md:h-5 md:w-5' : 'h-8 w-8 md:h-10 md:w-10'} text-white`} />
                                                         )}
-                                                        <span className={`${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'text-xs sm:text-sm' : 'text-xl md:text-2xl'} font-black text-white uppercase tracking-tighter whitespace-nowrap`}>
-                                                            {isMachineStopped ? 'RETOMAR PRODUÇÃO' : 'PARAR MÁQUINA'}
+                                                        <span className={`${isCompactMobileBar ? 'text-[11px] sm:text-xs md:text-sm' : 'text-xl md:text-2xl'} font-black text-white uppercase tracking-tight whitespace-nowrap`}>
+                                                            {isMachineStopped ? 'RETOMAR' : 'PARAR'}
                                                         </span>
                                                     </div>
-                                                    <div className={`relative z-10 flex items-center gap-1.5 ${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'px-2 py-0.5' : 'px-3 py-1 md:px-4 md:py-1.5'} bg-black/20 rounded-full backdrop-blur-md border border-white/10`}>
-                                                        <ClockIcon className={`${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'h-3.5 w-3.5' : 'h-4 w-4 md:h-5 md:w-5'} text-white/80`} />
-                                                        <span className={`${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'text-xs' : 'text-base md:text-lg'} font-black text-white font-mono tracking-wider`}>
+                                                    <div className={`relative z-10 flex items-center gap-1 ${isCompactMobileBar ? 'px-2 py-0.5' : 'px-3 py-1 md:px-4 md:py-1.5'} bg-black/20 rounded-full backdrop-blur-md border border-white/10`}>
+                                                        <ClockIcon className={`${isCompactMobileBar ? 'h-3 w-3' : 'h-4 w-4 md:h-5 md:w-5'} text-white/80`} />
+                                                        <span className={`${isCompactMobileBar ? 'text-[11px] md:text-xs' : 'text-base md:text-lg'} font-black text-white font-mono tracking-wider tabular-nums`}>
                                                             {statusDurationString}
                                                         </span>
                                                     </div>
                                                 </button>
 
+                                                {/* Menu Paradas oculto no mobile da Trefila (fica dentro da setinha para economizar espaço) */}
                                                 {isMachineStopped && (
                                                     <button
                                                         type="button"
                                                         onClick={() => setShowDowntimeModal(true)}
-                                                        className={`${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'h-11 px-2.5 rounded-xl flex-row gap-1' : 'h-24 md:h-20 px-4 rounded-3xl flex-col gap-1'} bg-slate-900 hover:bg-slate-800 text-amber-400 font-black text-xs uppercase flex items-center justify-center shadow-lg active:scale-95 transition border-2 border-amber-500/50 flex-shrink-0`}
+                                                        className={`${activeMachine.startsWith('Trefila') ? 'hidden md:flex' : 'flex'} ${isCompactMobileBar ? 'h-11 md:h-14 px-2.5 rounded-xl flex-row gap-1' : 'h-24 md:h-20 px-4 rounded-3xl flex-col gap-1'} bg-slate-900 hover:bg-slate-800 text-amber-400 font-black text-xs uppercase items-center justify-center shadow-md active:scale-95 transition border-2 border-amber-500/50 flex-shrink-0`}
                                                         title="Abrir Menu Operacional (Troca de Rolo, etc.)"
                                                     >
-                                                        <PauseIcon className={`${(activeMachine.startsWith('Treliça') || mobileTab === 'lots' || mobileTab === 'work') ? 'h-4 w-4' : 'h-6 w-6'} text-amber-400`} />
+                                                        <PauseIcon className={`${isCompactMobileBar ? 'h-4 w-4' : 'h-6 w-6'} text-amber-400`} />
                                                         <span className="text-[9px] md:text-[10px] font-black tracking-wider text-center leading-tight whitespace-nowrap">Menu<br/>Paradas</span>
                                                     </button>
                                                 )}
@@ -6753,29 +6756,43 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                     <button
                                                         type="button"
                                                         onClick={() => setShowQuantityPrompt(true)}
-                                                        className={`${(mobileTab === 'lots' || mobileTab === 'work') ? 'h-12 px-2.5 rounded-2xl' : 'h-24 px-3.5 rounded-3xl'} md:hidden bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs uppercase flex flex-col items-center justify-center gap-0.5 md:gap-1 shadow-xl shadow-indigo-950/40 active:scale-95 transition border-2 border-indigo-400/50 flex-shrink-0 cursor-pointer`}
+                                                        className="h-11 px-2.5 rounded-xl md:hidden bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[10px] uppercase flex items-center justify-center gap-1 shadow-md active:scale-95 transition border-2 border-indigo-400/50 flex-shrink-0 cursor-pointer"
                                                         title="Atualização Rápida de Peças do Turno"
                                                     >
-                                                        <span className={`${(mobileTab === 'lots' || mobileTab === 'work') ? 'text-sm' : 'text-xl'} animate-pulse`}>⚡</span>
-                                                        <span className="text-[9px] md:text-[10px] font-black tracking-wider text-center leading-tight whitespace-nowrap">Lançar<br/>Peças</span>
+                                                        <span className="text-sm animate-pulse">⚡</span>
+                                                        <span className="whitespace-nowrap">Peças</span>
                                                     </button>
                                                 )}
                                                 
-                                                {/* Botão Split (Seta) Menu para Mobile da Trefila */}
+                                                {/* Botão Seta compacto para Ações Extras no Mobile */}
                                                 <button
                                                     onClick={() => setShowMobileActions(!showMobileActions)}
-                                                    className={`h-16 md:h-14 w-12 md:hidden border-4 border-l-0 flex items-center justify-center rounded-r-2xl transition-colors ${
+                                                    className={`h-11 w-10 md:hidden border-2 flex items-center justify-center rounded-xl transition-colors shrink-0 ${
                                                         isMachineStopped 
-                                                            ? 'bg-rose-700 hover:bg-rose-600 border-rose-400 shadow-rose-500/40 text-rose-100'
-                                                            : 'bg-emerald-700 hover:bg-emerald-600 border-emerald-400 shadow-emerald-500/40 text-emerald-100'
+                                                            ? 'bg-rose-700 hover:bg-rose-600 border-rose-400 text-rose-100'
+                                                            : 'bg-emerald-700 hover:bg-emerald-600 border-emerald-400 text-emerald-100'
                                                     }`}
+                                                    title="Mais opções"
                                                 >
-                                                    <ChevronDownIcon className={`w-8 h-8 transition-transform ${showMobileActions ? 'rotate-180' : ''}`} />
+                                                    <ChevronDownIcon className={`w-5 h-5 transition-transform ${showMobileActions ? 'rotate-180' : ''}`} />
                                                 </button>
 
                                                 {/* Dropdown Menu Mobile */}
                                                 {showMobileActions && (
-                                                    <div className="absolute bottom-full right-0 mb-3 bg-white p-2 rounded-2xl shadow-[0_-10px_40px_rgba(0,0,0,0.15)] flex flex-col min-w-[220px] border border-slate-100 divide-y divide-slate-100 animate-fade-in-up z-50">
+                                                    <div className="absolute bottom-full right-0 mb-2 bg-white p-1.5 rounded-2xl shadow-[0_-10px_40px_rgba(0,0,0,0.18)] flex flex-col min-w-[210px] border border-slate-200 divide-y divide-slate-100 animate-fade-in-up z-50 text-xs">
+                                                        {isMachineStopped && activeMachine.startsWith('Trefila') && (
+                                                            <button
+                                                                onClick={() => {
+                                                                    setShowMobileActions(false);
+                                                                    setShowDowntimeModal(true);
+                                                                }}
+                                                                className="p-2.5 text-amber-700 hover:bg-amber-50 font-bold flex items-center gap-2.5 transition"
+                                                            >
+                                                                <PauseIcon className="h-5 w-5 text-amber-500" />
+                                                                <span>Menu Paradas</span>
+                                                            </button>
+                                                        )}
+
                                                         <button
                                                             onClick={() => {
                                                                 setShowMobileActions(false);
@@ -6783,9 +6800,9 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                 else setShowCompletionModal(true);
                                                             }}
                                                             disabled={isCompletionDisabled}
-                                                            className="p-3 text-slate-700 hover:bg-slate-50 font-bold flex items-center gap-3 transition disabled:opacity-30 rounded-t-xl"
+                                                            className="p-2.5 text-slate-700 hover:bg-slate-50 font-bold flex items-center gap-2.5 transition disabled:opacity-30 rounded-t-xl"
                                                         >
-                                                            <CheckCircleIcon className="h-6 w-6 text-slate-500" />
+                                                            <CheckCircleIcon className="h-5 w-5 text-slate-500" />
                                                             <span>Fechar OP</span>
                                                         </button>
 
@@ -6795,9 +6812,9 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                     setShowMobileActions(false);
                                                                     setShowQuantityPrompt(true);
                                                                 }}
-                                                                className="p-3 text-indigo-600 hover:bg-indigo-50/50 font-bold flex items-center gap-3 transition"
+                                                                className="p-2.5 text-indigo-600 hover:bg-indigo-50/50 font-bold flex items-center gap-2.5 transition"
                                                             >
-                                                                <span className="text-xl">⚡</span>
+                                                                <span className="text-base">⚡</span>
                                                                 <span>Lançar Peças</span>
                                                             </button>
                                                         )}
@@ -6808,9 +6825,9 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                     setShowMobileActions(false);
                                                                     handleOpenAddLots();
                                                                 }}
-                                                                className="p-3 text-indigo-600 hover:bg-indigo-50/50 font-bold flex items-center gap-3 transition"
+                                                                className="p-2.5 text-indigo-600 hover:bg-indigo-50/50 font-bold flex items-center gap-2.5 transition"
                                                             >
-                                                                <span className="text-xl">📦</span>
+                                                                <span className="text-base">📦</span>
                                                                 <span>Adicionar Lotes (Gestor)</span>
                                                             </button>
                                                         )}
@@ -6820,9 +6837,9 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                 setShowMobileActions(false);
                                                                 handleShiftEndRequest(orderForShift.id);
                                                             }}
-                                                            className="p-3 text-amber-600 hover:bg-amber-50/50 font-bold flex items-center gap-3 transition"
+                                                            className="p-2.5 text-amber-600 hover:bg-amber-50/50 font-bold flex items-center gap-2.5 transition"
                                                         >
-                                                            <ClockIcon className="h-6 w-6 text-amber-500" />
+                                                            <ClockIcon className="h-5 w-5 text-amber-500" />
                                                             <span>Encerrar Turno</span>
                                                         </button>
 
@@ -6832,9 +6849,9 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                     setShowMobileActions(false);
                                                                     setShowCancelConfirmation(true);
                                                                 }}
-                                                                className="p-3 text-rose-600 hover:bg-rose-50/50 font-bold flex items-center gap-3 transition rounded-b-xl"
+                                                                className="p-2.5 text-rose-600 hover:bg-rose-50/50 font-bold flex items-center gap-2.5 transition rounded-b-xl"
                                                             >
-                                                                <XCircleIcon className="h-6 w-6 text-rose-500" />
+                                                                <XCircleIcon className="h-5 w-5 text-rose-500" />
                                                                 <span>Cancelar OP</span>
                                                             </button>
                                                         )}
@@ -6909,7 +6926,8 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                     </div>
                                 </div>
                             </div>
-                        )}
+                            );
+                        })()}
                         </>
                     ) : postProductionOrder ? (
                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pb-24">
