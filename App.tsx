@@ -401,6 +401,23 @@ const App: React.FC = () => {
         };
     }, []);
 
+    const getInitialPageForUser = (user: any): Page => {
+        const isManagerOrViewer =
+            user?.role === 'gestor' ||
+            user?.role === 'admin' ||
+            user?.role === 'viewer' ||
+            Boolean(user?.permissions?.pcpBoard);
+        if (isManagerOrViewer) return 'pcpBoard';
+
+        const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 1024;
+        const hasLinkedEmployee = Boolean(user?.employeeId || user?.employee_id);
+        const hasPeopleAccess = Boolean(user?.permissions?.peopleManagement) || hasLinkedEmployee;
+        if (isMobileViewport && user?.role === 'user' && hasPeopleAccess) {
+            return 'peopleManagement';
+        }
+        return 'menu';
+    };
+
     useEffect(() => {
         // Load stored user from localStorage if exists
         const storedUser = localStorage.getItem('msm_user');
@@ -410,7 +427,7 @@ const App: React.FC = () => {
                 if (user.sessionVersion === SESSION_VERSION) {
                     setCurrentUser(user);
                     if (page === 'login' || page === 'productionDashboard') {
-                        setPage(user.role === 'gestor' || user.role === 'admin' || user.role === 'viewer' || user.permissions?.pcpBoard ? 'pcpBoard' : 'menu');
+                        setPage(getInitialPageForUser(user));
                     }
                 } else {
                     localStorage.removeItem('msm_user');
@@ -797,7 +814,7 @@ const App: React.FC = () => {
                 sessionStorage.setItem('msm_tab_session_log_id', sessionLogId);
                 localStorage.setItem('msm_session_log_id', sessionLogId);
 
-                const targetPage = usersFound.role === 'gestor' || usersFound.role === 'admin' || usersFound.role === 'viewer' || usersFound.permissions?.pcpBoard ? 'pcpBoard' : 'menu';
+                const targetPage = getInitialPageForUser(usersFound);
                 const pageFriendly = getPageFriendlyName(targetPage);
                 const deviceId = getDeviceId();
                 const deviceInfo = getDeviceInfo();
