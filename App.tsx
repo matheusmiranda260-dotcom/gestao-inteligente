@@ -38,6 +38,7 @@ import DocumentManager from './components/DocumentManager';
 import MaintenanceManager from './components/MaintenanceManager';
 import QualitySGQManager from './components/QualitySGQManager';
 import StatisticalControlManager from './components/StatisticalControlManager';
+import ShiftMotivationPrompt from './components/ShiftMotivationPrompt';
 import DowntimeConfigManager from './components/DowntimeConfigManager';
 import { supabase } from './supabaseClient';
 import type { StockGauge, StickyNote } from './types';
@@ -4453,6 +4454,7 @@ const App: React.FC = () => {
                 <div className={currentUser && page !== 'login' && !isPcpFocus ? 'p-4' : ''}>
                     {renderPage()}
                 </div>
+                <ShiftMotivationPrompt currentUser={currentUser} />
             </main>
         </div>
     );
