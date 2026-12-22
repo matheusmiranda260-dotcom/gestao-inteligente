@@ -118,7 +118,7 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
     const hasVisaoGeral = hasPermission('pcpBoard') || hasPermission('productionDashboard');
     const hasProducao = hasPermission('trefilaInProgress') || hasPermission('trefilaWeighing') || hasPermission('trefilaPending') || hasPermission('trefilaCompleted') || hasPermission('trefilaReports') || hasPermission('trefilaRings') || hasPermission('trefilaBitolaCheck') || hasPermission('trelicaInProgress') || hasPermission('trelicaPending') || hasPermission('trelicaCompleted') || hasPermission('trelicaReports') || hasPermission('malhaInProgress') || hasPermission('malhaPending') || hasPermission('malhaCompleted') || hasPermission('malhaReports') || hasPermission('productsManagement');
     const hasEstoque = hasPermission('stock') || hasPermission('stockAdd') || hasPermission('stockTransfer') || hasPermission('finishedGoods') || hasPermission('trelicaStock');
-    const hasPessoas = hasPermission('peopleManagement') || hasPermission('continuousImprovement');
+    const hasPessoas = hasPermission('peopleManagement') || hasPermission('continuousImprovement') || hasPermission('epiRequests');
     const hasGestao = hasPermission('qualitySgq') || hasPermission('statisticalControl') || hasPermission('maintenance') || hasPermission('reports') || hasPermission('laboratory') || hasPermission('documents') || hasPermission('workInstructions') || hasPermission('partsManager') || hasPermission('electrodesStock');
     const hasSistema = hasPermission('userManagement') || hasPermission('gaugesManager') || hasPermission('downtimeConfigs');
 
@@ -425,6 +425,11 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                                 {hasPermission('continuousImprovement') && (
                                     <button onClick={() => setPage('continuousImprovement')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'continuousImprovement' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
                                         ✨ Melhoria Contínua
+                                    </button>
+                                )}
+                                {hasPermission('epiRequests') && (
+                                    <button onClick={() => setPage('epiRequests')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'epiRequests' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
+                                        🦺 Requisições EPI
                                     </button>
                                 )}
                             </div>

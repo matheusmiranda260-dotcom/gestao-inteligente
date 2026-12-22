@@ -38,6 +38,7 @@ import DocumentManager from './components/DocumentManager';
 import MaintenanceManager from './components/MaintenanceManager';
 import QualitySGQManager from './components/QualitySGQManager';
 import StatisticalControlManager from './components/StatisticalControlManager';
+import EpiRequestsManager from './components/EpiRequestsManager';
 import ShiftMotivationPrompt from './components/ShiftMotivationPrompt';
 import DowntimeConfigManager from './components/DowntimeConfigManager';
 import { supabase } from './supabaseClient';
@@ -4370,6 +4371,7 @@ const App: React.FC = () => {
             case 'maintenance': return <MaintenanceManager currentUser={currentUser} />;
             case 'qualitySgq': return <QualitySGQManager setPage={setPage} currentUser={currentUser} />;
             case 'statisticalControl': return <StatisticalControlManager setPage={setPage} currentUser={currentUser} />;
+            case 'epiRequests': return <EpiRequestsManager setPage={setPage} currentUser={currentUser} />;
             case 'pcpBoard': return <PCPBoard
                 setPage={setPage}
                 productionOrders={productionOrders}
@@ -4427,7 +4429,8 @@ const App: React.FC = () => {
                                                     page === 'maintenance' ? 'Manutenção Preventiva' :
                                                         page === 'qualitySgq' ? 'ISO 9001 / SGQ' :
                                                             page === 'statisticalControl' ? 'Controle Estatístico (QLP)' :
-                                                                page === 'productionDashboard' ? 'Painel de Controle' :
+                                                                page === 'epiRequests' ? 'Requisições de EPI' :
+                                                                    page === 'productionDashboard' ? 'Painel de Controle' :
                                                             page.charAt(0).toUpperCase() + page.slice(1).replace(/([A-Z])/g, ' $1')}
                             </span>
                         </div>

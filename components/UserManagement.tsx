@@ -81,6 +81,7 @@ const permissionCategories = [
         permissions: [
             { page: 'qualitySgq', label: '📋 ISO 9001 / SGQ (Lista Mestra)' },
             { page: 'statisticalControl', label: '📊 Controle Estatístico (QLP / ABNT)' },
+            { page: 'epiRequests', label: '🦺 Requisições de EPI (Entregas)' },
             { page: 'maintenance', label: '🛠️ Manutenção Preventiva (Cronograma)' },
             { page: 'laboratory', label: '🔬 Laboratório (Ensaios e Testes)' },
             { page: 'reports', label: '📈 Relatórios e KPIs Estratégicos' },

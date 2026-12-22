@@ -3,6 +3,13 @@ import html2canvas from 'html2canvas';
 import { ArrowLeftIcon, PlusIcon, StarIcon, ChartBarIcon, TrophyIcon, SearchIcon, FilterIcon, UserIcon, BookOpenIcon, ClockIcon, DocumentTextIcon, PencilIcon, TrashIcon, UserGroupIcon, ExclamationIcon, SaveIcon, XIcon, DownloadIcon, PrinterIcon, CheckCircleIcon } from './icons';
 import type { Page, Employee, Evaluation, TechnicalEvaluation, Achievement, User, EmployeeCourse, EmployeeAbsence, EmployeeVacation, EmployeeResponsibility, OrgUnit, OrgPosition, EmployeeDocument, KaizenProblem } from '../types';
 import { fetchTable, insertItem, updateItem, deleteItem, deleteItemByColumn, fetchByColumn, uploadFile } from '../services/supabaseService';
+import {
+    EPI_CATALOG,
+    EpiRequest,
+    loadEpiRequests,
+    createEpiRequest,
+    formatDateTimeBR,
+} from '../services/epiRequestService';
 
 interface QuestionConfig {
     id: string;
@@ -3972,99 +3979,540 @@ const OrgChart: React.FC<{
 
 
 
-const EmployeeSelfDashboard: React.FC<{ employee: Employee, onOpenModal: (tab: string) => void }> = ({ employee, onOpenModal }) => {
+const EmployeeSelfDashboard: React.FC<{
+    employee: Employee;
+    absences: EmployeeAbsence[];
+    vacations: EmployeeVacation[];
+    evaluations: Evaluation[];
+    onOpenModal: (tab: string) => void;
+}> = ({ employee, absences, vacations, evaluations, onOpenModal }) => {
     const [pendingTasksCount, setPendingTasksCount] = useState(0);
-    const [loading, setLoading] = useState(true);
+    const [epiRequests, setEpiRequests] = useState<EpiRequest[]>([]);
+    const [expandedDetail, setExpandedDetail] = useState<'faltas' | 'atrasos' | 'ferias' | null>(null);
+
+    // Modal de Requisição de EPI
+    const [isEpiModalOpen, setIsEpiModalOpen] = useState(false);
+    const [selectedEpiId, setSelectedEpiId] = useState<string>('oculos');
+    const [customEpiName, setCustomEpiName] = useState('');
+    const [epiQty, setEpiQty] = useState<number>(1);
+    const [epiSize, setEpiSize] = useState('');
+    const [epiNotes, setEpiNotes] = useState('');
+    const [submittingEpi, setSubmittingEpi] = useState(false);
+    const [epiSuccessMsg, setEpiSuccessMsg] = useState('');
 
     useEffect(() => {
-        const checkTasks = async () => {
+        const loadPortalData = async () => {
             try {
-                const allProblems = await fetchTable<KaizenProblem>('kaizen_problems');
+                const [allProblems, allEpi] = await Promise.all([
+                    fetchTable<KaizenProblem>('kaizen_problems'),
+                    loadEpiRequests(),
+                ]);
                 const myTasks = allProblems.filter(p => {
                     const isResponsibleId = p.responsibleIds?.includes(employee.id);
                     const isResponsibleName = p.responsible && p.responsible.includes(employee.name);
                     return (isResponsibleId || isResponsibleName) && p.status !== 'Resolvido';
                 });
                 setPendingTasksCount(myTasks.length);
+                setEpiRequests(allEpi.filter(r => r.employeeId === employee.id));
             } catch (e) {
-                console.error('Error fetching dashboard tasks', e);
-            } finally {
-                setLoading(false);
+                console.error('Error fetching employee portal data', e);
             }
         };
-        checkTasks();
-    }, [employee.id]);
+        loadPortalData();
+    }, [employee.id, employee.name]);
+
+    // Separar Faltas vs Atrasos
+    const myAtrasos = useMemo(
+        () => absences.filter(a => String(a.type || '').toLowerCase().includes('atraso')),
+        [absences]
+    );
+    const myFaltas = useMemo(
+        () => absences.filter(a => !String(a.type || '').toLowerCase().includes('atraso')),
+        [absences]
+    );
+
+    // Calcular saldo/resumo de Férias
+    const vacationSummary = useMemo(() => {
+        const calcDays = (start?: string, end?: string) => {
+            if (!start || !end) return 0;
+            const d1 = new Date(start + 'T00:00:00').getTime();
+            const d2 = new Date(end + 'T00:00:00').getTime();
+            if (isNaN(d1) || isNaN(d2) || d2 < d1) return 0;
+            return Math.round((d2 - d1) / 86400000) + 1;
+        };
+        const currentYear = new Date().getFullYear();
+        const yearVacs = vacations.filter(v => String(v.startDate || '').startsWith(String(currentYear)) || v.status === 'Agendada' || v.status === 'Em Gozo');
+        const usedDays = yearVacs.reduce((acc, v) => acc + calcDays(v.startDate, v.endDate), 0);
+        const remaining = Math.max(0, 30 - usedDays);
+        const upcoming = vacations.find(v => v.status === 'Agendada' || v.status === 'Em Gozo');
+        return { usedDays, remaining, upcoming, totalRecords: vacations.length };
+    }, [vacations]);
+
+    const latestEvalScore = useMemo(() => {
+        if (!evaluations.length) return null;
+        const sorted = [...evaluations].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+        return sorted[0]?.averageScore ?? null;
+    }, [evaluations]);
+
+    const pendingEpiCount = useMemo(
+        () => epiRequests.filter(r => r.status === 'pendente').length,
+        [epiRequests]
+    );
+
+    const selectedCatalog = EPI_CATALOG.find(c => c.id === selectedEpiId) || EPI_CATALOG[0];
+
+    const handleSubmitEpi = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const itemLabel = selectedEpiId === 'outro' ? (customEpiName.trim() || 'Outro EPI') : selectedCatalog.label;
+        setSubmittingEpi(true);
+        try {
+            const updatedAll = await createEpiRequest({
+                employeeId: employee.id,
+                employeeName: employee.name,
+                sector: employee.sector,
+                jobTitle: employee.jobTitle,
+                item: itemLabel,
+                quantity: epiQty,
+                size: epiSize,
+                notes: epiNotes,
+            });
+            setEpiRequests(updatedAll.filter(r => r.employeeId === employee.id));
+            setIsEpiModalOpen(false);
+            setCustomEpiName('');
+            setEpiQty(1);
+            setEpiSize('');
+            setEpiNotes('');
+            setEpiSuccessMsg(`Requisição de ${itemLabel} enviada! Aguarde a entrega.`);
+            setTimeout(() => setEpiSuccessMsg(''), 4000);
+        } catch (err) {
+            console.error(err);
+            alert('Erro ao enviar requisição de EPI.');
+        } finally {
+            setSubmittingEpi(false);
+        }
+    };
+
+    const fmtDate = (iso?: string) => {
+        if (!iso) return '—';
+        const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+    };
 
     return (
-        <div className="max-w-5xl mx-auto space-y-8">
-            {/* Welcome Header */}
-            <div className="bg-gradient-to-r from-[#0F3F5C] to-[#1a5f8a] rounded-3xl p-8 text-white shadow-xl relative overflow-hidden">
-                <div className="absolute top-0 right-0 opacity-10 transform translate-x-10 -translate-y-10">
-                    <UserIcon className="h-64 w-64" />
+        <div className="max-w-3xl mx-auto space-y-3 pb-10">
+            {/* Feedback Toast */}
+            {epiSuccessMsg && (
+                <div className="p-3 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center gap-2 shadow-md">
+                    <CheckCircleIcon className="h-4 w-4 shrink-0" />
+                    <span>{epiSuccessMsg}</span>
                 </div>
-                <div className="relative z-10 flex flex-col md:flex-row items-center gap-6">
-                    <div className="h-24 w-24 rounded-full border-4 border-white/30 shadow-lg overflow-hidden bg-white/10 shrink-0">
-                        {employee.photoUrl ? <img src={employee.photoUrl} className="h-full w-full object-cover" /> : <span className="flex h-full w-full items-center justify-center text-3xl font-bold"> {employee.name.charAt(0)} </span>}
-                    </div>
-                    <div className="text-center md:text-left">
-                        <h2 className="text-3xl font-bold mb-1">Olá, {employee.name.split(' ')[0]}!</h2>
-                        <p className="text-blue-100 text-lg opacity-90">Bem-vindo ao seu Portal do Colaborador.</p>
-                        <p className="text-sm text-blue-200 mt-2 font-mono uppercase tracking-widest">{employee.jobTitle || 'Colaborador'} • {employee.sector}</p>
-                    </div>
+            )}
+
+            {/* Cabeçalho Compacto do Colaborador */}
+            <div className="bg-gradient-to-r from-[#0F3F5C] to-[#1a5f8a] rounded-2xl p-4 text-white shadow-md flex items-center gap-3.5">
+                <div className="h-14 w-14 rounded-full border-2 border-white/40 shadow overflow-hidden bg-white/10 shrink-0">
+                    {employee.photoUrl
+                        ? <img src={employee.photoUrl} className="h-full w-full object-cover" />
+                        : <span className="flex h-full w-full items-center justify-center text-xl font-black">{employee.name.charAt(0)}</span>}
+                </div>
+                <div className="min-w-0 flex-1">
+                    <h2 className="text-lg sm:text-xl font-black leading-tight truncate !text-white">
+                        Olá, {employee.name.split(' ')[0]}!
+                    </h2>
+                    <p className="text-[11px] text-sky-200 font-bold uppercase tracking-wider truncate mt-0.5">
+                        {employee.jobTitle || 'Colaborador'} • {employee.sector}
+                    </p>
                 </div>
             </div>
 
-            {/* Pending Tasks Alert */}
+            {/* Alerta de Pendências Kaizen */}
             {pendingTasksCount > 0 && (
-                <div onClick={() => onOpenModal('tasks')} className="bg-orange-50 border-l-8 border-orange-500 rounded-xl p-6 shadow-sm cursor-pointer hover:shadow-md hover:translate-x-1 transition-all group">
+                <button
+                    type="button"
+                    onClick={() => onOpenModal('tasks')}
+                    className="w-full bg-orange-50 border border-orange-300 border-l-4 border-l-orange-500 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:scale-[0.99] transition"
+                >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <ExclamationIcon className="h-5 w-5 text-orange-600 shrink-0" />
+                        <span className="text-xs font-extrabold text-orange-900 truncate">
+                            Você tem {pendingTasksCount} pendência(s) atribuída(s)
+                        </span>
+                    </div>
+                    <span className="text-xs font-black text-orange-600 shrink-0">Ver ›</span>
+                </button>
+            )}
+
+            {/* MEUS RESULTADOS (Faltas • Atrasos • Férias) em 1 linha compacta */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2.5">
+                <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                        📊 Meus Resultados (Toque para detalhar)
+                    </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setExpandedDetail(expandedDetail === 'faltas' ? null : 'faltas')}
+                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer ${
+                            expandedDetail === 'faltas'
+                                ? 'bg-rose-50 border-rose-400 ring-1 ring-rose-300'
+                                : myFaltas.length > 0
+                                    ? 'bg-rose-50/50 border-rose-200'
+                                    : 'bg-emerald-50/60 border-emerald-200'
+                        }`}
+                    >
+                        <span className="block text-[9px] font-black uppercase text-slate-500">Faltas</span>
+                        <span className={`block text-xl font-black mt-0.5 tabular-nums ${myFaltas.length > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                            {myFaltas.length}
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setExpandedDetail(expandedDetail === 'atrasos' ? null : 'atrasos')}
+                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer ${
+                            expandedDetail === 'atrasos'
+                                ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-300'
+                                : myAtrasos.length > 0
+                                    ? 'bg-amber-50/60 border-amber-200'
+                                    : 'bg-emerald-50/60 border-emerald-200'
+                        }`}
+                    >
+                        <span className="block text-[9px] font-black uppercase text-slate-500">Atrasos</span>
+                        <span className={`block text-xl font-black mt-0.5 tabular-nums ${myAtrasos.length > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                            {myAtrasos.length}
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setExpandedDetail(expandedDetail === 'ferias' ? null : 'ferias')}
+                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer ${
+                            expandedDetail === 'ferias'
+                                ? 'bg-sky-50 border-sky-400 ring-1 ring-sky-300'
+                                : 'bg-sky-50/50 border-sky-200'
+                        }`}
+                    >
+                        <span className="block text-[9px] font-black uppercase text-slate-500">Férias (Saldo)</span>
+                        <span className="block text-xl font-black text-[#0F3F5C] mt-0.5 tabular-nums">
+                            {vacationSummary.remaining}<span className="text-[10px] font-bold text-slate-400">d</span>
+                        </span>
+                    </button>
+                </div>
+
+                {/* Detalhe expansível em linhas */}
+                {expandedDetail === 'faltas' && (
+                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                        <div className="text-[10px] font-black uppercase text-rose-700">Histórico de Faltas / Ausências</div>
+                        {myFaltas.length === 0 ? (
+                            <p className="text-xs text-emerald-700 font-bold bg-emerald-50 rounded-lg px-2.5 py-2">
+                                ✅ Nenhuma falta registrada! Parabéns pela disciplina!
+                            </p>
+                        ) : (
+                            myFaltas.slice(0, 6).map(a => (
+                                <div key={a.id} className="flex items-center justify-between gap-2 text-xs bg-rose-50/60 border border-rose-100 rounded-lg px-2.5 py-1.5">
+                                    <span className="font-bold text-slate-800 truncate">{a.type} — {a.reason || 'Sem obs.'}</span>
+                                    <span className="font-mono text-[10px] font-bold text-rose-700 shrink-0">{fmtDate(a.startDate)}</span>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                )}
+
+                {expandedDetail === 'atrasos' && (
+                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                        <div className="text-[10px] font-black uppercase text-amber-700">Histórico de Atrasos</div>
+                        {myAtrasos.length === 0 ? (
+                            <p className="text-xs text-emerald-700 font-bold bg-emerald-50 rounded-lg px-2.5 py-2">
+                                ✅ Nenhum atraso registrado! Pontualidade nota 10!
+                            </p>
+                        ) : (
+                            myAtrasos.slice(0, 6).map(a => (
+                                <div key={a.id} className="flex items-center justify-between gap-2 text-xs bg-amber-50/70 border border-amber-100 rounded-lg px-2.5 py-1.5">
+                                    <span className="font-bold text-slate-800 truncate">{a.reason || a.type}</span>
+                                    <span className="font-mono text-[10px] font-bold text-amber-800 shrink-0">{fmtDate(a.startDate)}</span>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                )}
+
+                {expandedDetail === 'ferias' && (
+                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                        <div className="text-[10px] font-black uppercase text-[#0F3F5C]">
+                            Férias ({vacationSummary.usedDays}d tirados/agendados • {vacationSummary.remaining}d de saldo)
+                        </div>
+                        {vacations.length === 0 ? (
+                            <p className="text-xs text-slate-500 bg-slate-50 rounded-lg px-2.5 py-2">
+                                Nenhum período de férias registrado ainda.
+                            </p>
+                        ) : (
+                            vacations.slice(0, 5).map(v => (
+                                <div key={v.id} className="flex items-center justify-between gap-2 text-xs bg-sky-50/60 border border-sky-100 rounded-lg px-2.5 py-1.5">
+                                    <span className="font-bold text-slate-800">
+                                        {fmtDate(v.startDate)} a {fmtDate(v.endDate)}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-white border border-sky-200 text-[10px] font-black text-[#0F3F5C] uppercase">
+                                        {v.status}
+                                    </span>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {/* ACESSO RÁPIDO EM LINHAS COMPACTAS */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs divide-y divide-slate-100 overflow-hidden">
+                <button
+                    type="button"
+                    onClick={() => setIsEpiModalOpen(true)}
+                    className="w-full px-3.5 py-3 flex items-center justify-between gap-3 bg-amber-50/70 hover:bg-amber-50 active:bg-amber-100/70 transition text-left cursor-pointer"
+                >
+                    <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center text-lg shrink-0 shadow-xs">
+                            🦺
+                        </span>
+                        <div className="min-w-0">
+                            <div className="font-black text-sm text-slate-900 truncate">Requisitar EPI</div>
+                            <div className="text-[11px] text-amber-800 font-semibold truncate">
+                                Óculos, Calças, Camiseta, Luvas, Mangote
+                            </div>
+                        </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px] uppercase shrink-0">
+                        + Pedir
+                    </span>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => onOpenModal('profile')}
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left cursor-pointer"
+                >
+                    <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-blue-50 text-[#0F3F5C] flex items-center justify-center shrink-0">
+                            <UserIcon className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0">
+                            <div className="font-bold text-sm text-slate-800 truncate">Meus Dados</div>
+                            <div className="text-[11px] text-slate-400 truncate">Cadastro, contato e cargo</div>
+                        </div>
+                    </div>
+                    <span className="text-lg font-black text-slate-300 shrink-0">›</span>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => onOpenModal('documents')}
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left cursor-pointer"
+                >
+                    <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+                            <DocumentTextIcon className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0">
+                            <div className="font-bold text-sm text-slate-800 truncate">Meus Documentos</div>
+                            <div className="text-[11px] text-slate-400 truncate">Holerites, comprovantes e certificados</div>
+                        </div>
+                    </div>
+                    <span className="text-lg font-black text-slate-300 shrink-0">›</span>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => onOpenModal('evaluations')}
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left cursor-pointer"
+                >
+                    <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-yellow-50 text-yellow-600 flex items-center justify-center shrink-0">
+                            <StarIcon className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0">
+                            <div className="font-bold text-sm text-slate-800 truncate">Minhas Avaliações</div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                                {latestEvalScore !== null
+                                    ? `Última nota: ${Number(latestEvalScore).toFixed(1)}`
+                                    : 'Desempenho e feedbacks'}
+                            </div>
+                        </div>
+                    </div>
+                    <span className="text-lg font-black text-slate-300 shrink-0">›</span>
+                </button>
+            </div>
+
+            {/* MINHAS REQUISIÇÕES DE EPI (EM LINHAS) */}
+            {epiRequests.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2">
                     <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-4">
-                            <div className="bg-orange-100 p-3 rounded-full text-orange-600 group-hover:bg-orange-200 transition">
-                                <ExclamationIcon className="h-8 w-8" />
-                            </div>
-                            <div>
-                                <h3 className="text-xl font-bold text-slate-800 group-hover:text-orange-700 transition">Atenção Necessária</h3>
-                                <p className="text-slate-600">Você possui <strong className="text-orange-600">{pendingTasksCount} pendência(s)</strong> ou ações do Kaizen atribuídas a você.</p>
-                            </div>
-                        </div>
-                        <div className="hidden md:flex items-center text-orange-600 font-bold text-sm gap-1 group-hover:gap-2 transition-all">
-                            Ver Pendências <ArrowLeftIcon className="h-4 w-4 rotate-180" />
-                        </div>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                            🦺 Minhas Requisições de EPI
+                        </span>
+                        {pendingEpiCount > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
+                                {pendingEpiCount} pendente(s)
+                            </span>
+                        )}
+                    </div>
+                    <div className="space-y-1.5">
+                        {epiRequests.slice(0, 8).map(req => {
+                            const dt = formatDateTimeBR(req.requestedAt);
+                            const isPending = req.status === 'pendente';
+                            return (
+                                <div
+                                    key={req.id}
+                                    className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                                        isPending
+                                            ? 'bg-amber-50 border-amber-300'
+                                            : 'bg-emerald-50 border-emerald-200'
+                                    }`}
+                                >
+                                    <div className="min-w-0">
+                                        <div className="font-black text-slate-800 truncate">
+                                            {req.quantity}x {req.item} {req.size ? `(${req.size})` : ''}
+                                        </div>
+                                        <div className="text-[10px] text-slate-500 font-semibold">
+                                            Pedido em {dt.date} às {dt.time}
+                                        </div>
+                                    </div>
+                                    <span
+                                        className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
+                                            isPending
+                                                ? 'bg-amber-500 text-white animate-pulse'
+                                                : 'bg-emerald-600 text-white'
+                                        }`}
+                                    >
+                                        {isPending ? '⏳ Aguardando' : '✅ Entregue'}
+                                    </span>
+                                </div>
+                            );
+                        })}
                     </div>
                 </div>
             )}
 
-            {/* Quick Access Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <button onClick={() => onOpenModal('profile')} className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 hover:shadow-lg hover:-translate-y-1 transition-all group text-left">
-                    <div className="bg-blue-50 w-12 h-12 rounded-xl flex items-center justify-center text-[#0F3F5C] mb-4 group-hover:scale-110 transition-transform">
-                        <UserIcon className="h-6 w-6" />
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-800 mb-2">Meus Dados</h3>
-                    <p className="text-slate-500 text-sm">Visualize e matenha seus dados cadastrais atualizados.</p>
-                </button>
+            {/* MODAL DE REQUISIÇÃO DE EPI */}
+            {isEpiModalOpen && (
+                <div
+                    className="fixed inset-0 z-[150] bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                    onClick={() => setIsEpiModalOpen(false)}
+                >
+                    <div
+                        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="px-5 py-4 bg-[#0F3F5C] text-white flex items-center justify-between">
+                            <div>
+                                <h3 className="text-base font-black uppercase">🦺 Requisitar EPI</h3>
+                                <p className="text-[11px] text-sky-200">Seu pedido fica salvo até a entrega</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsEpiModalOpen(false)}
+                                className="w-8 h-8 rounded-full bg-white/15 text-white font-black flex items-center justify-center"
+                            >
+                                ✕
+                            </button>
+                        </div>
 
-                <button onClick={() => onOpenModal('documents')} className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 hover:shadow-lg hover:-translate-y-1 transition-all group text-left">
-                    <div className="bg-purple-50 w-12 h-12 rounded-xl flex items-center justify-center text-purple-600 mb-4 group-hover:scale-110 transition-transform">
-                        <DocumentTextIcon className="h-6 w-6" />
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-800 mb-2">Meus Documentos</h3>
-                    <p className="text-slate-500 text-sm">Acesse seus comprovantes, holerites e certificados.</p>
-                </button>
+                        <form onSubmit={handleSubmitEpi} className="p-4 space-y-4 overflow-y-auto">
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5">
+                                    Escolha o EPI *
+                                </label>
+                                <div className="grid grid-cols-3 gap-2">
+                                    {EPI_CATALOG.map(ep => {
+                                        const active = selectedEpiId === ep.id;
+                                        return (
+                                            <button
+                                                key={ep.id}
+                                                type="button"
+                                                onClick={() => setSelectedEpiId(ep.id)}
+                                                className={`p-2.5 rounded-xl border-2 text-center transition cursor-pointer ${
+                                                    active
+                                                        ? 'bg-[#0F3F5C] text-white border-[#0F3F5C] shadow-md'
+                                                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                                }`}
+                                            >
+                                                <div className="text-xl leading-none">{ep.emoji}</div>
+                                                <div className="text-[11px] font-black mt-1 truncate">{ep.label}</div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
 
-                <button onClick={() => onOpenModal('evaluations')} className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 hover:shadow-lg hover:-translate-y-1 transition-all group text-left">
-                    <div className="bg-yellow-50 w-12 h-12 rounded-xl flex items-center justify-center text-yellow-600 mb-4 group-hover:scale-110 transition-transform">
-                        <StarIcon className="h-6 w-6" />
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-800 mb-2">Minhas Avaliações</h3>
-                    <p className="text-slate-500 text-sm">Acompanhe seu desempenho e feedbacks recebidos.</p>
-                </button>
-            </div>
+                            {selectedEpiId === 'outro' && (
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                        Qual EPI? *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={customEpiName}
+                                        onChange={e => setCustomEpiName(e.target.value)}
+                                        placeholder="Ex: Protetor auricular, Bota..."
+                                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-bold outline-none focus:border-[#0F3F5C]"
+                                    />
+                                </div>
+                            )}
 
-            {/* Info Footer */}
-            <div className="text-center text-slate-400 text-sm pt-8">
-                <p>Mantenha seus dados sempre atualizados para facilitar a comunicação.</p>
-            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                        Quantidade
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={10}
+                                        value={epiQty}
+                                        onChange={e => setEpiQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-black text-center outline-none focus:border-[#0F3F5C]"
+                                    />
+                                </div>
+                                {selectedCatalog.hasSize && (
+                                    <div>
+                                        <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                            Tamanho
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={epiSize}
+                                            onChange={e => setEpiSize(e.target.value)}
+                                            placeholder={selectedCatalog.sizePlaceholder || 'Ex: M, G'}
+                                            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-bold text-center outline-none focus:border-[#0F3F5C]"
+                                        />
+                                    </div>
+                                )}
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                    Observação (Opcional)
+                                </label>
+                                <input
+                                    type="text"
+                                    value={epiNotes}
+                                    onChange={e => setEpiNotes(e.target.value)}
+                                    placeholder="Ex: Rasgou, desgastado, troca..."
+                                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl outline-none focus:border-[#0F3F5C]"
+                                />
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={submittingEpi}
+                                className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm uppercase tracking-wide shadow-md active:scale-95 transition disabled:opacity-50"
+                            >
+                                {submittingEpi ? 'Enviando...' : '✅ Enviar Requisição de EPI'}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
@@ -4244,6 +4692,9 @@ const PeopleManagement: React.FC<PeopleManagementProps> = ({ setPage, currentUse
                     {isRestrictedUser && employees.length > 0 ? (
                         <EmployeeSelfDashboard
                             employee={employees[0]}
+                            absences={absences}
+                            vacations={vacations}
+                            evaluations={evaluations}
                             onOpenModal={(tab) => setSelectedEmployee({ emp: employees[0], tab })}
                         />
                     ) : (
