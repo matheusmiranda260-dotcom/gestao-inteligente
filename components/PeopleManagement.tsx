@@ -10,6 +10,12 @@ import {
     createEpiRequest,
     formatDateTimeBR,
 } from '../services/epiRequestService';
+import {
+    MonthlyChaEvaluation,
+    loadMonthlyChaEvaluations,
+    formatMonthShort,
+} from '../services/monthlyChaService';
+import { MonthlyChaManager, EmployeeChaEvolutionModal } from './MonthlyChaManager';
 
 interface QuestionConfig {
     id: string;
@@ -3988,7 +3994,10 @@ const EmployeeSelfDashboard: React.FC<{
 }> = ({ employee, absences, vacations, evaluations, onOpenModal }) => {
     const [pendingTasksCount, setPendingTasksCount] = useState(0);
     const [epiRequests, setEpiRequests] = useState<EpiRequest[]>([]);
-    const [expandedDetail, setExpandedDetail] = useState<'faltas' | 'atrasos' | 'ferias' | null>(null);
+    const [monthlyChaEvals, setMonthlyChaEvals] = useState<MonthlyChaEvaluation[]>([]);
+    const [showInconsistencies, setShowInconsistencies] = useState(false);
+    const [isMyDataModalOpen, setIsMyDataModalOpen] = useState(false);
+    const [isChaModalOpen, setIsChaModalOpen] = useState(false);
 
     // Modal de Requisição de EPI
     const [isEpiModalOpen, setIsEpiModalOpen] = useState(false);
@@ -4003,9 +4012,10 @@ const EmployeeSelfDashboard: React.FC<{
     useEffect(() => {
         const loadPortalData = async () => {
             try {
-                const [allProblems, allEpi] = await Promise.all([
+                const [allProblems, allEpi, allCha] = await Promise.all([
                     fetchTable<KaizenProblem>('kaizen_problems'),
                     loadEpiRequests(),
+                    loadMonthlyChaEvaluations(),
                 ]);
                 const myTasks = allProblems.filter(p => {
                     const isResponsibleId = p.responsibleIds?.includes(employee.id);
@@ -4014,6 +4024,11 @@ const EmployeeSelfDashboard: React.FC<{
                 });
                 setPendingTasksCount(myTasks.length);
                 setEpiRequests(allEpi.filter(r => r.employeeId === employee.id));
+                setMonthlyChaEvals(
+                    allCha
+                        .filter(ev => ev.employeeId === employee.id)
+                        .sort((a, b) => b.month.localeCompare(a.month))
+                );
             } catch (e) {
                 console.error('Error fetching employee portal data', e);
             }
@@ -4142,129 +4157,115 @@ const EmployeeSelfDashboard: React.FC<{
                 </button>
             )}
 
-            {/* MEUS RESULTADOS (Faltas • Atrasos • Férias) em 1 linha compacta */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2.5">
-                <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                        📊 Meus Resultados (Toque para detalhar)
-                    </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                    <button
-                        type="button"
-                        onClick={() => setExpandedDetail(expandedDetail === 'faltas' ? null : 'faltas')}
-                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer ${
-                            expandedDetail === 'faltas'
-                                ? 'bg-rose-50 border-rose-400 ring-1 ring-rose-300'
-                                : myFaltas.length > 0
-                                    ? 'bg-rose-50/50 border-rose-200'
-                                    : 'bg-emerald-50/60 border-emerald-200'
-                        }`}
-                    >
-                        <span className="block text-[9px] font-black uppercase text-slate-500">Faltas</span>
-                        <span className={`block text-xl font-black mt-0.5 tabular-nums ${myFaltas.length > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                            {myFaltas.length}
-                        </span>
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setExpandedDetail(expandedDetail === 'atrasos' ? null : 'atrasos')}
-                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer ${
-                            expandedDetail === 'atrasos'
-                                ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-300'
-                                : myAtrasos.length > 0
-                                    ? 'bg-amber-50/60 border-amber-200'
-                                    : 'bg-emerald-50/60 border-emerald-200'
-                        }`}
-                    >
-                        <span className="block text-[9px] font-black uppercase text-slate-500">Atrasos</span>
-                        <span className={`block text-xl font-black mt-0.5 tabular-nums ${myAtrasos.length > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
-                            {myAtrasos.length}
-                        </span>
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setExpandedDetail(expandedDetail === 'ferias' ? null : 'ferias')}
-                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer ${
-                            expandedDetail === 'ferias'
-                                ? 'bg-sky-50 border-sky-400 ring-1 ring-sky-300'
-                                : 'bg-sky-50/50 border-sky-200'
-                        }`}
-                    >
-                        <span className="block text-[9px] font-black uppercase text-slate-500">Férias (Saldo)</span>
-                        <span className="block text-xl font-black text-[#0F3F5C] mt-0.5 tabular-nums">
-                            {vacationSummary.remaining}<span className="text-[10px] font-bold text-slate-400">d</span>
-                        </span>
-                    </button>
-                </div>
-
-                {/* Detalhe expansível em linhas */}
-                {expandedDetail === 'faltas' && (
-                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                        <div className="text-[10px] font-black uppercase text-rose-700">Histórico de Faltas / Ausências</div>
-                        {myFaltas.length === 0 ? (
-                            <p className="text-xs text-emerald-700 font-bold bg-emerald-50 rounded-lg px-2.5 py-2">
-                                ✅ Nenhuma falta registrada! Parabéns pela disciplina!
-                            </p>
-                        ) : (
-                            myFaltas.slice(0, 6).map(a => (
-                                <div key={a.id} className="flex items-center justify-between gap-2 text-xs bg-rose-50/60 border border-rose-100 rounded-lg px-2.5 py-1.5">
-                                    <span className="font-bold text-slate-800 truncate">{a.type} — {a.reason || 'Sem obs.'}</span>
-                                    <span className="font-mono text-[10px] font-bold text-rose-700 shrink-0">{fmtDate(a.startDate)}</span>
-                                </div>
-                            ))
-                        )}
-                    </div>
-                )}
-
-                {expandedDetail === 'atrasos' && (
-                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                        <div className="text-[10px] font-black uppercase text-amber-700">Histórico de Atrasos</div>
-                        {myAtrasos.length === 0 ? (
-                            <p className="text-xs text-emerald-700 font-bold bg-emerald-50 rounded-lg px-2.5 py-2">
-                                ✅ Nenhum atraso registrado! Pontualidade nota 10!
-                            </p>
-                        ) : (
-                            myAtrasos.slice(0, 6).map(a => (
-                                <div key={a.id} className="flex items-center justify-between gap-2 text-xs bg-amber-50/70 border border-amber-100 rounded-lg px-2.5 py-1.5">
-                                    <span className="font-bold text-slate-800 truncate">{a.reason || a.type}</span>
-                                    <span className="font-mono text-[10px] font-bold text-amber-800 shrink-0">{fmtDate(a.startDate)}</span>
-                                </div>
-                            ))
-                        )}
-                    </div>
-                )}
-
-                {expandedDetail === 'ferias' && (
-                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                        <div className="text-[10px] font-black uppercase text-[#0F3F5C]">
-                            Férias ({vacationSummary.usedDays}d tirados/agendados • {vacationSummary.remaining}d de saldo)
-                        </div>
-                        {vacations.length === 0 ? (
-                            <p className="text-xs text-slate-500 bg-slate-50 rounded-lg px-2.5 py-2">
-                                Nenhum período de férias registrado ainda.
-                            </p>
-                        ) : (
-                            vacations.slice(0, 5).map(v => (
-                                <div key={v.id} className="flex items-center justify-between gap-2 text-xs bg-sky-50/60 border border-sky-100 rounded-lg px-2.5 py-1.5">
-                                    <span className="font-bold text-slate-800">
-                                        {fmtDate(v.startDate)} a {fmtDate(v.endDate)}
-                                    </span>
-                                    <span className="px-2 py-0.5 rounded-full bg-white border border-sky-200 text-[10px] font-black text-[#0F3F5C] uppercase">
-                                        {v.status}
-                                    </span>
-                                </div>
-                            ))
-                        )}
-                    </div>
-                )}
-            </div>
-
-            {/* ACESSO RÁPIDO EM LINHAS COMPACTAS */}
+            {/* MENU PRINCIPAL DO COLABORADOR EM LINHAS COMPACTAS */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs divide-y divide-slate-100 overflow-hidden">
+                {/* 1. Inconsistências e Férias (expande Faltas, Atrasos e Férias) */}
+                <div>
+                    <button
+                        type="button"
+                        onClick={() => setShowInconsistencies(prev => !prev)}
+                        className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 hover:bg-slate-50 active:bg-slate-100 transition text-left cursor-pointer"
+                    >
+                        <div className="flex items-center gap-3 min-w-0">
+                            <span
+                                className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${
+                                    myFaltas.length > 0 || myAtrasos.length > 0
+                                        ? 'bg-rose-50 text-rose-600'
+                                        : 'bg-emerald-50 text-emerald-600'
+                                }`}
+                            >
+                                📋
+                            </span>
+                            <div className="min-w-0">
+                                <div className="font-black text-sm text-slate-900 truncate">Inconsistências e Férias</div>
+                                <div className="text-[11px] font-bold text-slate-500 truncate">
+                                    <span className={myFaltas.length > 0 ? 'text-rose-600' : 'text-emerald-600'}>
+                                        {myFaltas.length} falta(s)
+                                    </span>
+                                    {' • '}
+                                    <span className={myAtrasos.length > 0 ? 'text-amber-600' : 'text-emerald-600'}>
+                                        {myAtrasos.length} atraso(s)
+                                    </span>
+                                    {' • '}
+                                    <span className="text-[#0F3F5C]">{vacationSummary.remaining}d férias</span>
+                                </div>
+                            </div>
+                        </div>
+                        <span className="text-xs font-black text-slate-400 shrink-0">
+                            {showInconsistencies ? '▲' : '▼'}
+                        </span>
+                    </button>
+
+                    {showInconsistencies && (
+                        <div className="px-3.5 pb-3.5 pt-2 bg-slate-50/70 border-t border-slate-100 space-y-3">
+                            {/* Faltas */}
+                            <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[10px] font-black uppercase text-rose-700">
+                                    <span>Faltas / Ausências</span>
+                                    <span>{myFaltas.length}</span>
+                                </div>
+                                {myFaltas.length === 0 ? (
+                                    <div className="text-xs text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                                        ✅ Nenhuma falta registrada!
+                                    </div>
+                                ) : (
+                                    myFaltas.slice(0, 6).map(a => (
+                                        <div key={a.id} className="flex items-center justify-between gap-2 text-xs bg-white border border-rose-200 rounded-lg px-2.5 py-1.5">
+                                            <span className="font-bold text-slate-800 truncate">{a.type}{a.reason ? ` — ${a.reason}` : ''}</span>
+                                            <span className="font-mono text-[10px] font-bold text-rose-700 shrink-0">{fmtDate(a.startDate)}</span>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+
+                            {/* Atrasos */}
+                            <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[10px] font-black uppercase text-amber-700">
+                                    <span>Atrasos</span>
+                                    <span>{myAtrasos.length}</span>
+                                </div>
+                                {myAtrasos.length === 0 ? (
+                                    <div className="text-xs text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                                        ✅ Nenhum atraso registrado!
+                                    </div>
+                                ) : (
+                                    myAtrasos.slice(0, 6).map(a => (
+                                        <div key={a.id} className="flex items-center justify-between gap-2 text-xs bg-white border border-amber-200 rounded-lg px-2.5 py-1.5">
+                                            <span className="font-bold text-slate-800 truncate">{a.reason || a.type}</span>
+                                            <span className="font-mono text-[10px] font-bold text-amber-800 shrink-0">{fmtDate(a.startDate)}</span>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+
+                            {/* Férias */}
+                            <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[10px] font-black uppercase text-[#0F3F5C]">
+                                    <span>Férias (Saldo: {vacationSummary.remaining}d)</span>
+                                    <span>{vacationSummary.usedDays}d tirados</span>
+                                </div>
+                                {vacations.length === 0 ? (
+                                    <div className="text-xs text-slate-500 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                                        Nenhum período de férias registrado ainda.
+                                    </div>
+                                ) : (
+                                    vacations.slice(0, 5).map(v => (
+                                        <div key={v.id} className="flex items-center justify-between gap-2 text-xs bg-white border border-sky-200 rounded-lg px-2.5 py-1.5">
+                                            <span className="font-bold text-slate-800">
+                                                {fmtDate(v.startDate)} a {fmtDate(v.endDate)}
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[10px] font-black text-[#0F3F5C] uppercase shrink-0">
+                                                {v.status}
+                                            </span>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* 2. Requisitar EPI */}
                 <button
                     type="button"
                     onClick={() => setIsEpiModalOpen(true)}
@@ -4286,9 +4287,10 @@ const EmployeeSelfDashboard: React.FC<{
                     </span>
                 </button>
 
+                {/* 3. Meus Dados (Modal limpo em linhas) */}
                 <button
                     type="button"
-                    onClick={() => onOpenModal('profile')}
+                    onClick={() => setIsMyDataModalOpen(true)}
                     className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left cursor-pointer"
                 >
                     <div className="flex items-center gap-3 min-w-0">
@@ -4297,12 +4299,13 @@ const EmployeeSelfDashboard: React.FC<{
                         </span>
                         <div className="min-w-0">
                             <div className="font-bold text-sm text-slate-800 truncate">Meus Dados</div>
-                            <div className="text-[11px] text-slate-400 truncate">Cadastro, contato e cargo</div>
+                            <div className="text-[11px] text-slate-400 truncate">Cadastro, admissão, setor e máquina</div>
                         </div>
                     </div>
                     <span className="text-lg font-black text-slate-300 shrink-0">›</span>
                 </button>
 
+                {/* 4. Meus Documentos */}
                 <button
                     type="button"
                     onClick={() => onOpenModal('documents')}
@@ -4320,9 +4323,10 @@ const EmployeeSelfDashboard: React.FC<{
                     <span className="text-lg font-black text-slate-300 shrink-0">›</span>
                 </button>
 
+                {/* 5. Minhas Avaliações (CHA Mensal + Evolução) */}
                 <button
                     type="button"
-                    onClick={() => onOpenModal('evaluations')}
+                    onClick={() => setIsChaModalOpen(true)}
                     className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left cursor-pointer"
                 >
                     <div className="flex items-center gap-3 min-w-0">
@@ -4330,11 +4334,24 @@ const EmployeeSelfDashboard: React.FC<{
                             <StarIcon className="h-5 w-5" />
                         </span>
                         <div className="min-w-0">
-                            <div className="font-bold text-sm text-slate-800 truncate">Minhas Avaliações</div>
-                            <div className="text-[11px] text-slate-400 truncate">
-                                {latestEvalScore !== null
+                            <div className="font-bold text-sm text-slate-800 truncate">Minhas Avaliações (CHA)</div>
+                            <div className="text-[11px] text-slate-500 font-semibold truncate">
+                                {monthlyChaEvals.length > 0 ? (() => {
+                                    const latestCha = monthlyChaEvals[0];
+                                    const prevCha = monthlyChaEvals[1];
+                                    const diff = prevCha ? Number((latestCha.media - prevCha.media).toFixed(1)) : null;
+                                    return `${formatMonthShort(latestCha.month)}: ★ ${latestCha.media.toFixed(1)}/5${
+                                        diff !== null
+                                            ? diff > 0
+                                                ? ` • 📈 +${diff.toFixed(1)}`
+                                                : diff < 0
+                                                    ? ` • 📉 ${diff.toFixed(1)}`
+                                                    : ' • ➡️ Manteve'
+                                            : ''
+                                    }`;
+                                })() : latestEvalScore !== null
                                     ? `Última nota: ${Number(latestEvalScore).toFixed(1)}`
-                                    : 'Desempenho e feedbacks'}
+                                    : 'Evolução mensal • Conhecimento, Habilidade e Atitude'}
                             </div>
                         </div>
                     </div>
@@ -4390,6 +4407,67 @@ const EmployeeSelfDashboard: React.FC<{
                         })}
                     </div>
                 </div>
+            )}
+
+            {/* MODAL LIMPO EM LINHAS — MEUS DADOS (SEM ABAS EXTRAS, SEM CORTE) */}
+            {isMyDataModalOpen && (
+                <div
+                    className="fixed inset-0 z-[150] bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                    onClick={() => setIsMyDataModalOpen(false)}
+                >
+                    <div
+                        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="px-4 py-3.5 bg-[#0F3F5C] text-white flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                                <h3 className="text-base font-black uppercase !text-white">👤 Meus Dados</h3>
+                                <p className="text-[11px] text-sky-200 truncate">Informações cadastrais</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsMyDataModalOpen(false)}
+                                className="w-8 h-8 rounded-full bg-white/15 text-white font-black flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <div className="p-4 divide-y divide-slate-100 overflow-y-auto">
+                            {[
+                                { label: 'Nome', value: employee.name || '—' },
+                                { label: 'Data de Nascimento', value: fmtDate(employee.birthDate) },
+                                { label: 'Estado Civil', value: employee.maritalStatus || 'Não informado' },
+                                {
+                                    label: 'Filhos',
+                                    value:
+                                        employee.childrenCount !== undefined && employee.childrenCount !== null
+                                            ? String(employee.childrenCount)
+                                            : 'Não informado',
+                                },
+                                { label: 'Data de Admissão', value: fmtDate(employee.admissionDate) },
+                                { label: 'Setor', value: employee.sector || 'Não informado' },
+                                { label: 'Máquina Atribuída', value: employee.assignedMachine || 'Não atribuída' },
+                            ].map(row => (
+                                <div key={row.label} className="py-2.5 flex items-baseline justify-between gap-3 text-xs sm:text-sm">
+                                    <span className="font-bold text-slate-500 shrink-0">{row.label}:</span>
+                                    <span className="font-black text-slate-900 text-right break-words uppercase">
+                                        {row.value}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL EVOLUÇÃO CHA — MINHAS AVALIAÇÕES */}
+            {isChaModalOpen && (
+                <EmployeeChaEvolutionModal
+                    employee={employee}
+                    evaluations={monthlyChaEvals}
+                    onClose={() => setIsChaModalOpen(false)}
+                />
             )}
 
             {/* MODAL DE REQUISIÇÃO DE EPI */}
@@ -4523,7 +4601,7 @@ const PeopleManagement: React.FC<PeopleManagementProps> = ({ setPage, currentUse
     const [absences, setAbsences] = useState<EmployeeAbsence[]>([]);
     const [vacations, setVacations] = useState<EmployeeVacation[]>([]);
     const [selectedEmployee, setSelectedEmployee] = useState<{ emp: Employee, tab?: any } | null>(null);
-    const [viewMode, setViewMode] = useState<'dashboard' | 'cards' | 'orgChart'>('dashboard');
+    const [viewMode, setViewMode] = useState<'dashboard' | 'cards' | 'orgChart' | 'cha'>('dashboard');
     const [orgUnits, setOrgUnits] = useState<OrgUnit[]>([]);
     const [orgPositions, setOrgPositions] = useState<OrgPosition[]>([]);
 
@@ -4676,6 +4754,12 @@ const PeopleManagement: React.FC<PeopleManagementProps> = ({ setPage, currentUse
                             >
                                 Organograma
                             </button>
+                            <button
+                                onClick={() => setViewMode('cha')}
+                                className={`flex-1 md:flex-none px-4 py-2 rounded-md font-medium text-sm transition whitespace-nowrap ${viewMode === 'cha' ? 'bg-amber-100 text-amber-900 font-bold' : 'text-slate-500 hover:text-slate-700'}`}
+                            >
+                                ⭐ Avaliação CHA
+                            </button>
                         </div>
 
                         <button onClick={() => promptAndCreateEmployee()} className="hidden md:flex bg-[#0F3F5C] text-white px-4 py-2 rounded-lg font-bold hover:bg-[#0A2A3D] transition items-center gap-2 whitespace-nowrap">
@@ -4746,6 +4830,11 @@ const PeopleManagement: React.FC<PeopleManagementProps> = ({ setPage, currentUse
                     reloadData={loadData}
                     triggerAddEmployee={promptAndCreateEmployee}
                     triggerEditEmployee={(emp) => setSelectedEmployee({ emp })}
+                />
+            ) : viewMode === 'cha' ? (
+                <MonthlyChaManager
+                    employees={employees}
+                    currentUser={currentUser}
                 />
             ) : (
                 <DashboardRH
