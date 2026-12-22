@@ -4305,25 +4305,7 @@ const EmployeeSelfDashboard: React.FC<{
                     <span className="text-lg font-black text-slate-300 shrink-0">›</span>
                 </button>
 
-                {/* 4. Meus Documentos */}
-                <button
-                    type="button"
-                    onClick={() => onOpenModal('documents')}
-                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left cursor-pointer"
-                >
-                    <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-                            <DocumentTextIcon className="h-5 w-5" />
-                        </span>
-                        <div className="min-w-0">
-                            <div className="font-bold text-sm text-slate-800 truncate">Meus Documentos</div>
-                            <div className="text-[11px] text-slate-400 truncate">Holerites, comprovantes e certificados</div>
-                        </div>
-                    </div>
-                    <span className="text-lg font-black text-slate-300 shrink-0">›</span>
-                </button>
-
-                {/* 5. Minhas Avaliações (CHA Mensal + Evolução) */}
+                {/* 4. Minhas Avaliações (CHA Mensal + Evolução) */}
                 <button
                     type="button"
                     onClick={() => setIsChaModalOpen(true)}
