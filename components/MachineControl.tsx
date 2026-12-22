@@ -2416,7 +2416,7 @@ const MachineControl: React.FC<MachineControlProps> = ({
             if (mobileTab === 'monitor' || mobileTab === 'performance') {
                 setMobileTab('process');
             }
-        } else if (activeMachine && typeof activeMachine === 'string' && activeMachine.startsWith('Malha')) {
+        } else if (activeMachine && typeof activeMachine === 'string' && (activeMachine.startsWith('Malha') || activeMachine.startsWith('Treliça'))) {
             if (mobileTab === 'monitor' || mobileTab === 'performance') {
                 setMobileTab('lots');
             }
@@ -4989,8 +4989,84 @@ const MachineControl: React.FC<MachineControlProps> = ({
                     {(activeOrder || postProductionOrder) && (() => {
                         const isTrefilaMobile = activeMachine.startsWith('Trefila');
                         const isMalhaMobile = activeMachine.startsWith('Malha');
+                        const isTrelicaMobile = activeMachine.startsWith('Treliça');
                         const pendingWeighCount = completedLots.filter(l => l.finalWeight == null || l.measuredGauge == null).length;
                         const isActivelySpinning = Boolean(activeLotProcessingData && !activeLotProcessingData.isPaused);
+
+                        if (isTrelicaMobile) {
+                            const vTrelica = activeOrder ? getTrelicaActiveLotsValidation(activeOrder, stock) : { isAllConfigured: false, configuredCount: 0 };
+                            return (
+                                <div className="md:hidden mb-3 space-y-2 w-full max-w-full">
+                                    {/* Barra enxuta de 2 abas: Lotes (5 fios) & Pesagem */}
+                                    <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1.5 rounded-2xl border border-slate-200 shadow-inner w-full">
+                                        <button
+                                            type="button"
+                                            onClick={() => setMobileTab('lots')}
+                                            className={`flex items-center justify-center gap-2 py-3 px-2 rounded-xl font-black text-xs uppercase tracking-tight transition-all duration-200 ${
+                                                mobileTab === 'lots'
+                                                    ? 'bg-[#0F3F5C] text-white shadow-md'
+                                                    : !vTrelica.isAllConfigured
+                                                        ? 'bg-amber-50 text-amber-900 border border-amber-300'
+                                                        : 'text-slate-600 hover:bg-white/60'
+                                            }`}
+                                        >
+                                            <ArrowPathIcon
+                                                className={`h-4 w-4 shrink-0 ${
+                                                    vTrelica.isAllConfigured
+                                                        ? (mobileTab === 'lots' ? 'text-emerald-300' : 'text-emerald-600')
+                                                        : 'text-amber-500 animate-spin'
+                                                }`}
+                                            />
+                                            <span className="truncate">Lotes</span>
+                                            <span
+                                                className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                                                    vTrelica.isAllConfigured
+                                                        ? 'bg-emerald-500 text-white'
+                                                        : 'bg-amber-400 text-slate-950 animate-pulse'
+                                                }`}
+                                            >
+                                                {vTrelica.configuredCount}/5
+                                            </span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => setMobileTab('work')}
+                                            className={`flex items-center justify-center gap-2 py-3 px-2 rounded-xl font-black text-xs uppercase tracking-tight transition-all duration-200 ${
+                                                mobileTab === 'work'
+                                                    ? 'bg-[#0F3F5C] text-white shadow-md'
+                                                    : 'text-slate-600 hover:bg-white/60'
+                                            }`}
+                                        >
+                                            <ScaleIcon className={`h-4 w-4 shrink-0 ${mobileTab === 'work' ? 'text-sky-300' : 'text-slate-400'}`} />
+                                            <span className="truncate">Pesagem</span>
+                                        </button>
+                                    </div>
+
+                                    {/* Faixa única limpa de identificação da OP Treliça */}
+                                    {activeOrder && (
+                                        <div className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-center shadow-xs">
+                                            <div className="text-[10px] font-black uppercase tracking-wider text-[#0F3F5C] leading-tight">
+                                                Produção {activeMachine}
+                                            </div>
+                                            <div className="text-xs font-extrabold text-slate-800 mt-0.5 flex items-center justify-center gap-2 flex-wrap">
+                                                <span>OP: <strong className="text-[#0F3F5C]">#{activeOrder.orderNumber}</strong></span>
+                                                {(activeOrder.trelicaModel || activeOrder.productDescription) && (
+                                                    <>
+                                                        <span className="text-slate-300">•</span>
+                                                        <span className="truncate max-w-[200px]">
+                                                            <strong className="text-slate-900">
+                                                                {activeOrder.trelicaModel || activeOrder.productDescription}
+                                                            </strong>
+                                                        </span>
+                                                    </>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        }
 
                         if (isMalhaMobile) {
                             const vMalha = activeOrder ? getMalhaActiveLotsValidation(activeOrder, stock) : { isAllConfigured: false, configuredCount: 0 };
@@ -6818,12 +6894,12 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                     </div>
                                                 </button>
 
-                                                {/* Menu Paradas oculto no mobile da Trefila e Malha (fica dentro da setinha para economizar espaço) */}
+                                                {/* Menu Paradas oculto no mobile da Trefila, Malha e Treliça (fica dentro da setinha para economizar espaço) */}
                                                 {isMachineStopped && (
                                                     <button
                                                         type="button"
                                                         onClick={() => setShowDowntimeModal(true)}
-                                                        className={`${(activeMachine.startsWith('Trefila') || activeMachine.startsWith('Malha')) ? 'hidden md:flex' : 'flex'} ${isCompactMobileBar ? 'h-11 md:h-14 px-2.5 rounded-xl flex-row gap-1' : 'h-24 md:h-20 px-4 rounded-3xl flex-col gap-1'} bg-slate-900 hover:bg-slate-800 text-amber-400 font-black text-xs uppercase items-center justify-center shadow-md active:scale-95 transition border-2 border-amber-500/50 flex-shrink-0`}
+                                                        className={`${(activeMachine.startsWith('Trefila') || activeMachine.startsWith('Malha') || activeMachine.startsWith('Treliça')) ? 'hidden md:flex' : 'flex'} ${isCompactMobileBar ? 'h-11 md:h-14 px-2.5 rounded-xl flex-row gap-1' : 'h-24 md:h-20 px-4 rounded-3xl flex-col gap-1'} bg-slate-900 hover:bg-slate-800 text-amber-400 font-black text-xs uppercase items-center justify-center shadow-md active:scale-95 transition border-2 border-amber-500/50 flex-shrink-0`}
                                                         title="Abrir Menu Operacional (Troca de Rolo, etc.)"
                                                     >
                                                         <PauseIcon className={`${isCompactMobileBar ? 'h-4 w-4' : 'h-6 w-6'} text-amber-400`} />
@@ -6860,7 +6936,7 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                 {/* Dropdown Menu Mobile */}
                                                 {showMobileActions && (
                                                     <div className="absolute bottom-full right-0 mb-2 bg-white p-1.5 rounded-2xl shadow-[0_-10px_40px_rgba(0,0,0,0.18)] flex flex-col min-w-[210px] border border-slate-200 divide-y divide-slate-100 animate-fade-in-up z-50 text-xs">
-                                                        {isMachineStopped && (activeMachine.startsWith('Trefila') || activeMachine.startsWith('Malha')) && (
+                                                        {isMachineStopped && (activeMachine.startsWith('Trefila') || activeMachine.startsWith('Malha') || activeMachine.startsWith('Treliça')) && (
                                                             <button
                                                                 onClick={() => {
                                                                     setShowMobileActions(false);

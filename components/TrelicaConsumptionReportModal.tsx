@@ -20,12 +20,12 @@ export const TRELICA_WIRE_POSITIONS: Array<{
     standIndex: number;
     badgeColor: string;
 }> = [
-    { key: 'superior', label: '1. Banzo Superior', shortLabel: 'SUPERIOR', group: 'superior', standIndex: 1, badgeColor: 'amber' },
-    { key: 'senoide_esq', label: '2. Senoide Esq.', shortLabel: 'SENOIDE ESQ', group: 'senozoide', standIndex: 2, badgeColor: 'purple' },
-    { key: 'senoide_dir', label: '3. Senoide Dir.', shortLabel: 'SENOIDE DIR', group: 'senozoide', standIndex: 3, badgeColor: 'indigo' },
-    { key: 'inferior_esq', label: '4. Inferior Esq.', shortLabel: 'INFERIOR ESQ', group: 'inferior', standIndex: 4, badgeColor: 'emerald' },
-    { key: 'inferior_dir', label: '5. Inferior Dir.', shortLabel: 'INFERIOR DIR', group: 'inferior', standIndex: 5, badgeColor: 'teal' }
-];
+        { key: 'superior', label: '1. Banzo Superior', shortLabel: 'SUPERIOR', group: 'superior', standIndex: 1, badgeColor: 'amber' },
+        { key: 'senoide_esq', label: '2. Senoide Esq.', shortLabel: 'SENOIDE ESQ', group: 'senozoide', standIndex: 2, badgeColor: 'purple' },
+        { key: 'senoide_dir', label: '3. Senoide Dir.', shortLabel: 'SENOIDE DIR', group: 'senozoide', standIndex: 3, badgeColor: 'indigo' },
+        { key: 'inferior_esq', label: '4. Inferior Esq.', shortLabel: 'INFERIOR ESQ', group: 'inferior', standIndex: 4, badgeColor: 'emerald' },
+        { key: 'inferior_dir', label: '5. Inferior Dir.', shortLabel: 'INFERIOR DIR', group: 'inferior', standIndex: 5, badgeColor: 'teal' }
+    ];
 
 export interface TrelicaLotSupplyItem {
     id: string;
@@ -230,7 +230,7 @@ export const getSavedTrelicaPackagesData = (
             localStorage.getItem(`trelica_packages_data_${op.id || op.orderNumber}`) ||
             (op.orderNumber ? localStorage.getItem(`trelica_packages_data_${op.orderNumber}`) : null);
         if (rawLocal) localSaved = JSON.parse(rawLocal);
-    } catch (e) {}
+    } catch (e) { }
 
     const countConfiguredQueues = (src: any) => {
         if (!src || !src.queues) return 0;
@@ -413,7 +413,7 @@ export const saveTrelicaPackagesData = async (op: ProductionOrderData, data: Tre
             localStorage.setItem(`trelica_packages_data_${op.orderNumber}`, JSON.stringify(payload));
             localStorage.setItem(`trelica_packages_data_${op.id}`, JSON.stringify(payload));
         }
-    } catch (e) {}
+    } catch (e) { }
 
     // Sincroniza também com weighedPackages na OP para manter 100% compatível com os cards e gráficos existentes
     const syncedWeighedPackages = payload.packages.map((pkg, idx) => ({
@@ -701,14 +701,14 @@ export const computeTrelicaPackagesAndLots = (
                 balanceAfter: (fallbackWeight || 0) - neededKg,
                 splits: fallbackLot
                     ? [
-                          {
-                              lot: fallbackLot,
-                              consumedKg: neededKg,
-                              lotInitialKg: fallbackWeight || 0,
-                              balanceAfterKg: (fallbackWeight || 0) - neededKg,
-                              exhausted: false
-                          }
-                      ]
+                        {
+                            lot: fallbackLot,
+                            consumedKg: neededKg,
+                            lotInitialKg: fallbackWeight || 0,
+                            balanceAfterKg: (fallbackWeight || 0) - neededKg,
+                            exhausted: false
+                        }
+                    ]
                     : []
             };
         }
@@ -924,12 +924,12 @@ export const getTrelicaActiveLotsValidation = (
         shortLabel: string;
         group: 'superior' | 'inferior' | 'senozoide';
     }> = [
-        { key: 'superior', label: 'Lote Superior', shortLabel: 'SUPERIOR', group: 'superior' },
-        { key: 'inferior_dir', label: 'Inferior Lado Direito', shortLabel: 'INFERIOR DIR', group: 'inferior' },
-        { key: 'inferior_esq', label: 'Inferior Lado Esquerdo', shortLabel: 'INFERIOR ESQ', group: 'inferior' },
-        { key: 'senoide_dir', label: 'Senozoide Lado Direito', shortLabel: 'SENOZOIDE DIR', group: 'senozoide' },
-        { key: 'senoide_esq', label: 'Senozoide Lado Esquerdo', shortLabel: 'SENOZOIDE ESQ', group: 'senozoide' }
-    ];
+            { key: 'superior', label: 'Lote Superior', shortLabel: 'SUPERIOR', group: 'superior' },
+            { key: 'inferior_dir', label: 'Inferior Lado Direito', shortLabel: 'INFERIOR DIR', group: 'inferior' },
+            { key: 'inferior_esq', label: 'Inferior Lado Esquerdo', shortLabel: 'INFERIOR ESQ', group: 'inferior' },
+            { key: 'senoide_dir', label: 'Senozoide Lado Direito', shortLabel: 'SENOZOIDE DIR', group: 'senozoide' },
+            { key: 'senoide_esq', label: 'Senozoide Lado Esquerdo', shortLabel: 'SENOZOIDE ESQ', group: 'senozoide' }
+        ];
 
     orderedPositions.forEach(pos => {
         const st = computed.activeStateByPos[pos.key];
@@ -1025,7 +1025,7 @@ export const extractDailyMarkingsForTrelicaOp = (
                 const d = String(dt.getDate()).padStart(2, '0');
                 return `${y}-${m}-${d}`;
             }
-        } catch {}
+        } catch { }
         return String(raw).slice(0, 10);
     };
 
@@ -1223,7 +1223,7 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                 if (!cancelled && Array.isArray(data)) {
                     setFetchedShifts(data as any[]);
                 }
-            } catch (e) {}
+            } catch (e) { }
         };
         loadShifts();
         return () => {
@@ -1317,12 +1317,12 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
         shortName: string;
         sideBadge?: string;
     }> = [
-        { key: 'superior', title: '1. Lote Superior', shortName: 'Sup', sideBadge: 'Central' },
-        { key: 'inferior_dir', title: '2. Inferior Direito', shortName: 'Inf. Dir', sideBadge: 'Dir' },
-        { key: 'inferior_esq', title: '3. Inferior Esquerdo', shortName: 'Inf. Esq', sideBadge: 'Esq' },
-        { key: 'senoide_dir', title: '4. Senozoide Direito', shortName: 'Sen. Dir', sideBadge: 'Dir' },
-        { key: 'senoide_esq', title: '5. Senozoide Esquerdo', shortName: 'Sen. Esq', sideBadge: 'Esq' }
-    ];
+            { key: 'superior', title: '1. Lote Superior', shortName: 'Sup', sideBadge: 'Central' },
+            { key: 'inferior_dir', title: '2. Inferior Direito', shortName: 'Inf. Dir', sideBadge: 'Dir' },
+            { key: 'inferior_esq', title: '3. Inferior Esquerdo', shortName: 'Inf. Esq', sideBadge: 'Esq' },
+            { key: 'senoide_dir', title: '4. Senozoide Direito', shortName: 'Sen. Dir', sideBadge: 'Dir' },
+            { key: 'senoide_esq', title: '5. Senozoide Esquerdo', shortName: 'Sen. Esq', sideBadge: 'Esq' }
+        ];
 
     const handleSaveLotSlot = async (goNextMissing?: boolean) => {
         if (!editingSlot) return;
@@ -1614,11 +1614,10 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                         {op.trelicaModel || op.productDescription || 'Treliça'}
                     </span>
                     <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                            configuredActiveCount === 5
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${configuredActiveCount === 5
                                 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                                 : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                        }`}
+                            }`}
                     >
                         {configuredActiveCount}/5 Lotes OK
                     </span>
@@ -1664,19 +1663,17 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                     <button
                         type="button"
                         onClick={() => switchSection('lots')}
-                        className={`py-2 px-2.5 rounded-lg font-black text-xs uppercase transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                            effectiveSection === 'lots'
+                        className={`py-2 px-2.5 rounded-lg font-black text-xs uppercase transition flex items-center justify-center gap-1.5 cursor-pointer ${effectiveSection === 'lots'
                                 ? 'bg-slate-900 text-white shadow-sm'
                                 : 'text-slate-600'
-                        }`}
+                            }`}
                     >
                         <span>🔄 1. Lotes</span>
                         <span
-                            className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${
-                                configuredActiveCount === 5
+                            className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${configuredActiveCount === 5
                                     ? 'bg-emerald-500 text-slate-950'
                                     : 'bg-amber-400 text-slate-950'
-                            }`}
+                                }`}
                         >
                             {configuredActiveCount}/5
                         </span>
@@ -1684,11 +1681,10 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                     <button
                         type="button"
                         onClick={() => switchSection('weigh')}
-                        className={`py-2 px-2.5 rounded-lg font-black text-xs uppercase transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                            effectiveSection === 'weigh'
+                        className={`py-2 px-2.5 rounded-lg font-black text-xs uppercase transition flex items-center justify-center gap-1.5 cursor-pointer ${effectiveSection === 'weigh'
                                 ? 'bg-indigo-600 text-white shadow-sm'
                                 : 'text-slate-600'
-                        }`}
+                            }`}
                     >
                         <span>⚖️ 2. Pacotes</span>
                         <span className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-black bg-indigo-100 text-indigo-900">
@@ -1704,9 +1700,8 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                     COLUNA 1: AS 5 POSIÇÕES EM 5 LINHAS DIRETAS (SEM ACORDEÃO / SEM ROLAGEM)
                    ======================================================================== */}
                 <div
-                    className={`lg:col-span-7 bg-white p-2.5 sm:p-3 rounded-2xl border-2 border-slate-200 shadow-xs space-y-1.5 ${
-                        effectiveSection !== 'lots' ? 'hidden lg:block' : 'block'
-                    }`}
+                    className={`lg:col-span-7 bg-white p-2.5 sm:p-3 rounded-2xl border-2 border-slate-200 shadow-xs space-y-1.5 ${effectiveSection !== 'lots' ? 'hidden lg:block' : 'block'
+                        }`}
                 >
                     <div className="flex items-center justify-between gap-2 px-1 pb-1 border-b border-slate-100">
                         <span className="text-xs font-black uppercase tracking-tight text-slate-800">
@@ -1734,84 +1729,77 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                             return (
                                 <div
                                     key={item.key}
-                                    className={`px-2.5 py-2 rounded-xl border-2 transition flex items-center justify-between gap-2 ${
-                                        !isOk
+                                    className={`px-2 py-1.5 sm:px-2.5 sm:py-2 rounded-xl border-2 transition flex items-center justify-between gap-1.5 w-full max-w-full overflow-hidden ${!isOk
                                             ? 'bg-amber-50/70 border-amber-400'
                                             : isLowBalance && !res
-                                            ? 'bg-amber-50/40 border-amber-300'
-                                            : 'bg-slate-50/70 border-slate-200 hover:border-emerald-300'
-                                    }`}
+                                                ? 'bg-amber-50/40 border-amber-300'
+                                                : 'bg-emerald-50/40 border-emerald-200 hover:border-emerald-300'
+                                        }`}
                                 >
                                     {/* Esquerda: Nome da Posição + Bitola */}
                                     <div className="min-w-0 flex-1">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                            <span className="text-xs font-black uppercase text-slate-900">
+                                        <div className="flex items-center gap-1 flex-wrap">
+                                            <span className="text-[11px] sm:text-xs font-black uppercase text-slate-900">
                                                 {item.title}
                                             </span>
-                                            <span className="text-[10px] font-mono font-black text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
-                                                Ø {formatBR(wireShare.bitola, 2)}mm
+                                            <span className="text-[9px] sm:text-[10px] font-mono font-black text-emerald-800 bg-emerald-50 border border-emerald-200 px-1 py-0.2 rounded tabular-nums">
+                                                Ø{formatBR(wireShare.bitola, 2)}
                                             </span>
                                         </div>
 
-                                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] font-mono">
+                                        <div className="flex items-center gap-1 flex-wrap mt-0.5 text-[10px] sm:text-[11px] font-mono tabular-nums">
                                             {isOk ? (
                                                 <>
                                                     <span className="px-1.5 py-0.2 rounded bg-emerald-600 text-white font-black">
-                                                        Lote #{act!.lot}
-                                                    </span>
-                                                    <span className="text-slate-500">
-                                                        Entrou {formatBR(act!.kgEntra, 0)}kg •
+                                                        #{act!.lot}
                                                     </span>
                                                     <span
-                                                        className={`font-black ${
-                                                            isLowBalance ? 'text-amber-700' : 'text-emerald-700'
-                                                        }`}
+                                                        className={`font-black ${isLowBalance ? 'text-amber-700' : 'text-emerald-700'
+                                                            }`}
                                                     >
-                                                        Saldo: {formatBR(liveSobra, 0)} kg
+                                                        {formatBR(liveSobra, 0)}kg
                                                     </span>
                                                 </>
                                             ) : (
-                                                <span className="text-amber-800 font-bold text-[11px]">
-                                                    ⚠️ Nenhum lote ativo selecionado
+                                                <span className="text-amber-800 font-bold text-[10px]">
+                                                    ⚠️ Sem lote
                                                 </span>
                                             )}
 
                                             {res && (
-                                                <span className="px-1.5 py-0.2 rounded bg-amber-200 text-amber-950 font-black text-[10px]">
-                                                    2º Res: #{res.lot} ({formatBR(res.kgEntra, 0)}kg)
+                                                <span className="px-1 py-0.2 rounded bg-amber-200 text-amber-950 font-black text-[9px]">
+                                                    Res:#{res.lot}
                                                 </span>
                                             )}
                                         </div>
                                     </div>
 
-                                    {/* Direita: Botões Diretos de 1 Toque (Sem Acordeão!) */}
-                                    <div className="flex items-center gap-1.5 shrink-0">
+                                    {/* Direita: Botões Diretos de 1 Toque */}
+                                    <div className="flex items-center gap-1 shrink-0">
                                         <button
                                             type="button"
                                             onClick={() => openLotPicker(item.key, 'ACTIVE')}
-                                            className={`px-2.5 py-1.5 rounded-xl font-black text-[11px] uppercase tracking-tight transition active:scale-95 cursor-pointer shadow-2xs ${
-                                                isOk
+                                            className={`px-2 py-1.5 rounded-lg font-black text-[10px] sm:text-[11px] uppercase tracking-tight transition active:scale-95 cursor-pointer shadow-2xs ${isOk
                                                     ? 'bg-white hover:bg-slate-100 text-slate-800 border border-slate-300'
-                                                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                                            }`}
+                                                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950 animate-pulse'
+                                                }`}
                                         >
-                                            {isOk ? '🔄 Trocar' : '+ Selecionar'}
+                                            {isOk ? '🔄' : '+ Lote'}
                                         </button>
 
                                         {isOk && (
                                             <button
                                                 type="button"
                                                 onClick={() => openLotPicker(item.key, 'RESERVE')}
-                                                className={`px-2 py-1.5 rounded-xl font-black text-[10px] uppercase transition active:scale-95 cursor-pointer ${
-                                                    res
+                                                className={`px-1.5 py-1.5 rounded-lg font-black text-[9px] sm:text-[10px] uppercase transition active:scale-95 cursor-pointer ${res
                                                         ? 'bg-amber-100 text-amber-900 border border-amber-300'
                                                         : isLowBalance
-                                                        ? 'bg-amber-500 text-slate-950 animate-pulse'
-                                                        : 'bg-slate-200/80 hover:bg-amber-100 text-slate-600'
-                                                }`}
-                                                title="Cadastrar ou trocar 2º Lote Reserva para quando o atual acabar"
+                                                            ? 'bg-amber-500 text-slate-950 animate-pulse'
+                                                            : 'bg-slate-200/80 hover:bg-amber-100 text-slate-600'
+                                                    }`}
+                                                title="Cadastrar ou trocar 2º Lote Reserva"
                                             >
-                                                {res ? '✏️ Res.' : '+ Reserva'}
+                                                {res ? '✏️Res' : '+Res'}
                                             </button>
                                         )}
                                     </div>
@@ -1825,9 +1813,8 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                     COLUNA 2: FECHAR PACOTE DE 200 PEÇAS + LISTA COMPACTA (SEM ROLAGEM!)
                    ======================================================================== */}
                 <div
-                    className={`lg:col-span-5 bg-white p-2.5 sm:p-3 rounded-2xl border-2 border-indigo-100 shadow-xs space-y-2.5 ${
-                        effectiveSection !== 'weigh' ? 'hidden lg:block' : 'block'
-                    }`}
+                    className={`lg:col-span-5 bg-white p-2.5 sm:p-3 rounded-2xl border-2 border-indigo-100 shadow-xs space-y-2.5 ${effectiveSection !== 'weigh' ? 'hidden lg:block' : 'block'
+                        }`}
                 >
                     <div className="flex items-center justify-between gap-2 px-1 pb-1 border-b border-slate-100">
                         <span className="text-xs font-black uppercase text-slate-800">
@@ -1922,7 +1909,7 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                                             const posInfo = TRELICA_WIRE_POSITIONS.find(p => p.key === posKey);
                                             const hasActive = Boolean(
                                                 computed.activeStateByPos[posKey]?.activeLot?.lot &&
-                                                    (computed.activeStateByPos[posKey]?.activeLot?.kgEntra || 0) > 0
+                                                (computed.activeStateByPos[posKey]?.activeLot?.kgEntra || 0) > 0
                                             );
                                             return (
                                                 <button
@@ -1964,7 +1951,7 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                                 {[...computed.computedRows].reverse().map(row => (
                                     <div
                                         key={row.id}
-                                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2 text-xs font-mono"
+                                        className="px-2 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 flex items-center justify-between gap-1.5 text-[11px] font-mono tabular-nums"
                                     >
                                         <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                             <span className="px-2 py-0.5 rounded bg-[#1F3864] text-white font-black text-[11px] uppercase">
@@ -2065,13 +2052,12 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                                             key={p.key}
                                             type="button"
                                             onClick={() => openLotPicker(p.key, editingSlot.slotType)}
-                                            className={`py-1.5 px-1 rounded-lg text-[10px] font-black uppercase transition cursor-pointer flex flex-col items-center ${
-                                                isCurrent
+                                            className={`py-1.5 px-1 rounded-lg text-[10px] font-black uppercase transition cursor-pointer flex flex-col items-center ${isCurrent
                                                     ? 'bg-amber-400 text-slate-950 shadow-sm'
                                                     : hasLot
-                                                    ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40'
-                                                    : 'bg-slate-800 text-slate-400 border border-white/10'
-                                            }`}
+                                                        ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40'
+                                                        : 'bg-slate-800 text-slate-400 border border-white/10'
+                                                }`}
                                         >
                                             <span>{p.shortName}</span>
                                             <span className="text-[8px] font-mono">
@@ -2168,13 +2154,12 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                                                     if (wKg > 0) setLotWeightText(String(wKg));
                                                     setSlotError(null);
                                                 }}
-                                                className={`p-2 rounded-xl border text-left transition active:scale-95 flex flex-col ${
-                                                    usage
+                                                className={`p-2 rounded-xl border text-left transition active:scale-95 flex flex-col ${usage
                                                         ? 'opacity-40 bg-slate-900 border-slate-800 cursor-not-allowed'
                                                         : cleanLotCode(lotInputText) === cLot
-                                                        ? 'bg-amber-500/25 border-2 border-amber-400'
-                                                        : 'bg-slate-950 border-white/15 hover:border-amber-400 cursor-pointer'
-                                                }`}
+                                                            ? 'bg-amber-500/25 border-2 border-amber-400'
+                                                            : 'bg-slate-950 border-white/15 hover:border-amber-400 cursor-pointer'
+                                                    }`}
                                             >
                                                 <span className="text-xs font-black font-mono text-white">
                                                     Lote #{cLot}
@@ -2274,7 +2259,7 @@ export const TrelicaConsumptionReportModal: React.FC<TrelicaConsumptionReportMod
                 if (!cancelled && Array.isArray(data)) {
                     setFetchedShifts(data as any[]);
                 }
-            } catch (e) {}
+            } catch (e) { }
         };
         loadShifts();
         return () => {
@@ -2962,7 +2947,7 @@ export const TrelicaConsumptionReportModal: React.FC<TrelicaConsumptionReportMod
                                             <td className="p-1 text-right">
                                                 {formatBR(
                                                     computed.totals.avgPieceWeightKg ||
-                                                        reportData.techConfig.pesoFinalUnit,
+                                                    reportData.techConfig.pesoFinalUnit,
                                                     3
                                                 )}
                                             </td>
