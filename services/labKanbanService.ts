@@ -38,6 +38,9 @@ export interface LabLotTest {
 
 export interface DrakoLiveState {
     status: 'idle' | 'testing' | 'stopped';
+    shiftOpen?: boolean;
+    shiftOperator?: string;
+    shiftStartedAt?: string;
     activeTest?: {
         orderId: string;
         orderNumber: string;
@@ -64,9 +67,19 @@ export const DEFAULT_KANBAN_START_DATE = '2026-12-22';
 
 export const DEFAULT_DRAKO_STATE: DrakoLiveState = {
     status: 'idle',
+    shiftOpen: false,
+    shiftOperator: '',
+    shiftStartedAt: '',
     activeTest: null,
     stopInfo: null,
     kanbanStartDate: DEFAULT_KANBAN_START_DATE,
+};
+
+/** Verifica se o turno do laboratório está aberto HOJE */
+export const isDrakoShiftOpenToday = (state: DrakoLiveState): boolean => {
+    if (!state.shiftOpen || !state.shiftStartedAt) return false;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    return state.shiftStartedAt.slice(0, 10) === todayStr;
 };
 
 export const loadDrakoLiveState = async (): Promise<DrakoLiveState> => {
@@ -80,6 +93,9 @@ export const loadDrakoLiveState = async (): Promise<DrakoLiveState> => {
         if (!error && data?.work_days && typeof data.work_days === 'object') {
             const state: DrakoLiveState = {
                 status: data.work_days.status || 'idle',
+                shiftOpen: Boolean(data.work_days.shiftOpen),
+                shiftOperator: data.work_days.shiftOperator || '',
+                shiftStartedAt: data.work_days.shiftStartedAt || '',
                 activeTest: data.work_days.activeTest || null,
                 stopInfo: data.work_days.stopInfo || null,
                 kanbanStartDate: data.work_days.kanbanStartDate || DEFAULT_KANBAN_START_DATE,

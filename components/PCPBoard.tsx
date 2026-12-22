@@ -23,6 +23,7 @@ import {
 } from '../services/shiftConfigService';
 import TrelicaSpoolStands from './TrelicaSpoolStands';
 import TrelicaWeldingHead, { getLocalMachineElectrodes, getLocalElectrodeHistory } from './TrelicaWeldingHead';
+import PCPLabDrakoRow from './PCPLabDrakoRow';
 import DailyProductionReportSheetModal from './DailyProductionReportSheetModal';
 import MalhaConsumptionReportModal from './MalhaConsumptionReportModal';
 import TrelicaConsumptionReportModal, { TrelicaPackagesOperatorPanel } from './TrelicaConsumptionReportModal';
@@ -5884,6 +5885,16 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                                         </div>
                                     );
                                 })}
+
+                                {/* Estação Laboratório DRAKO (Mobile) */}
+                                <PCPLabDrakoRow
+                                    weekDays={weekDays}
+                                    formatDateString={formatDateString}
+                                    holidaysMap={holidaysMap}
+                                    productionOrders={productionOrders}
+                                    setPage={setPage}
+                                    variant="mobile"
+                                />
                             </div>
                         );
                     })()}
@@ -7284,6 +7295,16 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                                 </div>
                             );
                         })}
+
+                        {/* Linha da Estação Laboratório DRAKO (Desktop) */}
+                        <PCPLabDrakoRow
+                            weekDays={weekDays}
+                            formatDateString={formatDateString}
+                            holidaysMap={holidaysMap}
+                            productionOrders={productionOrders}
+                            setPage={setPage}
+                            variant="desktop"
+                        />
                     </div>
 
                     {/* RODAPÉ DE TOTAIS DIÁRIOS (SOMA DE TODAS AS MÁQUINAS: PLANEJADO vs PRODUZIDO EM KG) */}

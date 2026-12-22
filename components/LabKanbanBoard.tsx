@@ -5,6 +5,7 @@ import {
     LabLotTest,
     DrakoLiveState,
     DEFAULT_DRAKO_STATE,
+    isDrakoShiftOpenToday,
     loadLabLotTests,
     loadDrakoLiveState,
     saveDrakoLiveState,
@@ -301,7 +302,7 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
         rejected: filteredCards.filter(c => c.stage === 'rejected'),
     }), [filteredCards]);
 
-    // Open Modal for a card (and mark DRAKO as ENSAIANDO if starting a new test)
+    // Open Modal for a card (and mark DRAKO as EM TESTE + Shift Open if starting a new test)
     const openTestModal = (card: KanbanCardItem) => {
         setActiveCard(card);
         if (!card.test && drakoState.status !== 'stopped') {
@@ -310,8 +311,13 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
                 drakoState.activeTest?.orderId === card.orderId &&
                 drakoState.activeTest?.lotId === card.lotId;
             if (!alreadyTestingThis) {
+                const nowIso = new Date().toISOString();
+                const tech = currentUser?.username || 'Laboratório';
                 updateDrako({
                     ...drakoState,
+                    shiftOpen: true,
+                    shiftOperator: drakoState.shiftOperator || tech,
+                    shiftStartedAt: isDrakoShiftOpenToday(drakoState) ? drakoState.shiftStartedAt : nowIso,
                     status: 'testing',
                     activeTest: {
                         orderId: card.orderId,
@@ -319,8 +325,8 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
                         lotId: card.lotId,
                         lote: card.lote,
                         targetBitola: card.targetBitola,
-                        operator: currentUser?.username || 'Laboratório',
-                        startedAt: new Date().toISOString(),
+                        operator: tech,
+                        startedAt: nowIso,
                     },
                 });
             }
@@ -633,16 +639,19 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
             )}
 
             {/* DRAKO Live Station Panel */}
+            {(() => {
+                const shiftOpen = isDrakoShiftOpenToday(drakoState);
+                return (
             <div className="bg-gradient-to-r from-[#0a1929] via-[#0F3F5C] to-[#134e6f] text-white rounded-2xl p-4 shadow-md border border-sky-400/20 space-y-3">
                 <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                     <div className="flex items-start sm:items-center gap-3">
                         <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0 border ${
-                            drakoState.status === 'testing'
-                                ? 'bg-sky-500/25 border-sky-300/60 animate-pulse'
-                                : drakoState.status === 'stopped'
-                                    ? 'bg-rose-500/25 border-rose-400/60'
-                                    : columns.waiting_lab.length > 0
-                                        ? 'bg-amber-500/25 border-amber-300/60'
+                            !shiftOpen
+                                ? 'bg-slate-700/40 border-slate-500/40'
+                                : drakoState.status === 'testing'
+                                    ? 'bg-sky-500/25 border-sky-300/60 animate-pulse'
+                                    : drakoState.status === 'stopped'
+                                        ? 'bg-rose-500/25 border-rose-400/60'
                                         : 'bg-emerald-500/25 border-emerald-300/60'
                         }`}>
                             🔬
@@ -652,57 +661,97 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
                                 <span className="text-[11px] font-black uppercase tracking-wider text-sky-200">
                                     ESTAÇÃO DRAKO • LABORATÓRIO AO VIVO
                                 </span>
-                                {drakoState.status === 'testing' && drakoState.activeTest ? (
+                                {!shiftOpen ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-slate-600 text-slate-200 text-[10px] font-black uppercase">
+                                        ⚫ TURNO ENCERRADO
+                                    </span>
+                                ) : drakoState.status === 'testing' && drakoState.activeTest ? (
                                     <span className="px-2 py-0.5 rounded-full bg-sky-400 text-slate-950 text-[10px] font-black uppercase">
-                                        🔵 ENSAIANDO • {formatClock(nowMs - new Date(drakoState.activeTest.startedAt).getTime())}
+                                        🔵 EM TESTE • {formatClock(nowMs - new Date(drakoState.activeTest.startedAt).getTime())}
                                     </span>
                                 ) : drakoState.status === 'stopped' && drakoState.stopInfo ? (
                                     <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black uppercase">
                                         🔴 PARADA ({drakoState.stopInfo.reason}) • {formatClock(nowMs - new Date(drakoState.stopInfo.startedAt).getTime())}
                                     </span>
-                                ) : columns.waiting_lab.length > 0 ? (
-                                    <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
-                                        🟡 {columns.waiting_lab.length} LOTE(S) NA FILA
-                                    </span>
                                 ) : (
                                     <span className="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-black uppercase">
-                                        🟢 EM DIA / DISPONÍVEL
+                                        🟢 LABORATÓRIO ABERTO {columns.waiting_lab.length > 0 ? `• ${columns.waiting_lab.length} NA FILA` : ''}
                                     </span>
                                 )}
                             </div>
                             <h2 className="text-base sm:text-lg font-extrabold !text-white mt-0.5">
-                                {drakoState.status === 'testing' && drakoState.activeTest
-                                    ? `Testando Lote ${drakoState.activeTest.lote} (OP #${drakoState.activeTest.orderNumber} • Ø ${drakoState.activeTest.targetBitola}mm)`
-                                    : drakoState.status === 'stopped' && drakoState.stopInfo
-                                        ? `DRAKO Indisponível: ${drakoState.stopInfo.reason}`
-                                        : '1. Trefila Produz & Pesa → 2. Laboratório DRAKO → 3. Ficha OP & QLP'}
+                                {!shiftOpen
+                                    ? 'Clique em "Iniciar Turno" para abrir o Laboratório no Quadro PCP'
+                                    : drakoState.status === 'testing' && drakoState.activeTest
+                                        ? `Em Teste: Lote ${drakoState.activeTest.lote} (OP #${drakoState.activeTest.orderNumber} • Ø ${drakoState.activeTest.targetBitola}mm)`
+                                        : drakoState.status === 'stopped' && drakoState.stopInfo
+                                            ? `DRAKO Indisponível: ${drakoState.stopInfo.reason}`
+                                            : `Técnico: ${drakoState.shiftOperator || currentUser?.username || 'Laboratório'} • Laboratório Aberto`}
                             </h2>
                         </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        {drakoState.status === 'testing' && (
+                        {!shiftOpen ? (
                             <button
-                                onClick={() => updateDrako({ ...drakoState, status: 'idle', activeTest: null })}
-                                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition cursor-pointer"
+                                onClick={async () => {
+                                    await updateDrako({
+                                        ...drakoState,
+                                        shiftOpen: true,
+                                        shiftOperator: currentUser?.username || 'Laboratório',
+                                        shiftStartedAt: new Date().toISOString(),
+                                        status: 'idle',
+                                        activeTest: null,
+                                        stopInfo: null,
+                                    });
+                                    showToast('success', 'Turno do Laboratório iniciado! Aparecendo como ABERTO no Quadro PCP.');
+                                }}
+                                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-black shadow-md transition cursor-pointer"
                             >
-                                ⏹️ Cancelar Cronômetro
-                            </button>
-                        )}
-                        {drakoState.status === 'stopped' ? (
-                            <button
-                                onClick={() => updateDrako({ ...drakoState, status: 'idle', stopInfo: null })}
-                                className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-extrabold transition cursor-pointer"
-                            >
-                                🟢 Retomar DRAKO
+                                🟢 Iniciar Turno Laboratório
                             </button>
                         ) : (
-                            <button
-                                onClick={() => setIsStopModalOpen(true)}
-                                className="px-3 py-1.5 rounded-xl bg-rose-500/80 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer"
-                            >
-                                ⏸️ Parada / Calibração
-                            </button>
+                            <>
+                                {drakoState.status === 'testing' && (
+                                    <button
+                                        onClick={() => updateDrako({ ...drakoState, status: 'idle', activeTest: null })}
+                                        className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition cursor-pointer"
+                                    >
+                                        ⏹️ Cancelar Teste
+                                    </button>
+                                )}
+                                {drakoState.status === 'stopped' ? (
+                                    <button
+                                        onClick={() => updateDrako({ ...drakoState, status: 'idle', stopInfo: null })}
+                                        className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-extrabold transition cursor-pointer"
+                                    >
+                                        🟢 Retomar DRAKO
+                                    </button>
+                                ) : (
+                                    <button
+                                        onClick={() => setIsStopModalOpen(true)}
+                                        className="px-3 py-1.5 rounded-xl bg-amber-500/85 hover:bg-amber-500 text-slate-950 text-xs font-extrabold transition cursor-pointer"
+                                    >
+                                        ⏸️ Parada / Calibração
+                                    </button>
+                                )}
+                                <button
+                                    onClick={async () => {
+                                        if (!window.confirm('Encerrar o turno do Laboratório agora?')) return;
+                                        await updateDrako({
+                                            ...drakoState,
+                                            shiftOpen: false,
+                                            status: 'idle',
+                                            activeTest: null,
+                                            stopInfo: null,
+                                        });
+                                        showToast('success', 'Turno do Laboratório encerrado.');
+                                    }}
+                                    className="px-3 py-1.5 rounded-xl bg-rose-600/85 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer"
+                                >
+                                    🔴 Encerrar Turno
+                                </button>
+                            </>
                         )}
                         <button
                             onClick={() => loadAll(true)}
@@ -738,6 +787,8 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
                     </div>
                 </div>
             </div>
+                );
+            })()}
 
             {/* Filter Bar */}
             <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex flex-wrap items-center gap-2.5">
