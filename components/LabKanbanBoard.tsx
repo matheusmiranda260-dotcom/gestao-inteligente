@@ -97,7 +97,7 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
         try {
             const [opsData, stockData, testsData, qlpData] = await Promise.all([
                 fetchTable<ProductionOrderData>('production_orders'),
-                fetchTable<StockItem>('stock'),
+                fetchTable<StockItem>('stock_items'),
                 loadLabLotTests(),
                 loadQlpState(),
             ]);
@@ -538,8 +538,8 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
                     <div className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
                         Fluxo Kanban Integrado • MTO 001 + ABNT NBR 7480 + QLP
                     </div>
-                    <h2 className="text-lg font-extrabold">
-                        1. Trefila Produz & Pesa → 2. Laboratório Ensaia → 3. Preenche OP & QLP Automaticamente
+                    <h2 className="text-lg font-extrabold !text-white">
+                        1. Trefila Produz &amp; Pesa → 2. Laboratório Ensaia → 3. Preenche OP &amp; QLP Automaticamente
                     </h2>
                 </div>
                 <button
