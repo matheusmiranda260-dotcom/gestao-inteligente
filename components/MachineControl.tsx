@@ -5047,22 +5047,16 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                         </button>
                                     </div>
 
-                                    {/* Faixa compacta responsiva de informações da OP */}
+                                    {/* Faixa única limpa de identificação da OP */}
                                     {activeOrder && (
-                                        <div className="grid grid-cols-3 gap-1.5 w-full">
-                                            <div className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-center min-w-0">
-                                                <span className="block text-[9px] font-bold text-slate-400 uppercase leading-none">OP</span>
-                                                <span className="block text-xs font-black text-[#0F3F5C] truncate mt-0.5">#{activeOrder.orderNumber}</span>
+                                        <div className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-center shadow-xs">
+                                            <div className="text-[10px] font-black uppercase tracking-wider text-[#0F3F5C] leading-tight">
+                                                Produção Máquina DHTRF (Trefila)
                                             </div>
-                                            <div className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-center min-w-0">
-                                                <span className="block text-[9px] font-bold text-slate-400 uppercase leading-none">Bitola</span>
-                                                <span className="block text-xs font-black text-slate-800 truncate mt-0.5">{activeOrder.targetBitola} mm</span>
-                                            </div>
-                                            <div className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-center min-w-0">
-                                                <span className="block text-[9px] font-bold text-slate-400 uppercase leading-none">Fila / Pes.</span>
-                                                <span className="block text-xs font-black text-slate-800 truncate mt-0.5">
-                                                    {waitingLots.length} / {completedLots.length - pendingWeighCount}
-                                                </span>
+                                            <div className="text-xs font-extrabold text-slate-800 mt-0.5 flex items-center justify-center gap-2 flex-wrap">
+                                                <span>OP: <strong className="text-[#0F3F5C]">#{activeOrder.orderNumber}</strong></span>
+                                                <span className="text-slate-300">•</span>
+                                                <span>Bitola: <strong className="text-slate-900">{activeOrder.targetBitola} mm</strong></span>
                                             </div>
                                         </div>
                                     )}
@@ -6362,96 +6356,113 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                         </tbody>
                                                     </table>
 
-                                                    {/* Mobile Card List */}
-                                                    <div className="flex flex-col gap-3 sm:hidden">
+                                                    {/* Mobile Compact Row List */}
+                                                    <div className="flex flex-col gap-2 sm:hidden">
                                                         {[...completedLots].reverse().map(lot => {
                                                             const isEditing = editingLotId === lot.lotId;
                                                             const isWaiting = lot.finalWeight == null || lot.measuredGauge == null;
                                                             const waitingMs = isWaiting ? timer.getTime() - new Date(lot.endTime).getTime() : 0;
                                                             const targetBitolaPlaceholder = activeOrder.targetBitola ? activeOrder.targetBitola : '0.00';
 
-                                                            return (
-                                                                <div key={lot.lotId} className={`bg-white border-2 p-4 rounded-2xl shadow-sm flex flex-col gap-4 relative overflow-hidden ${isEditing ? 'border-amber-300 bg-amber-50/20' : 'border-slate-100'}`}>
-                                                                    {!isWaiting && !isEditing && <div className="absolute top-0 right-0 bg-emerald-500 text-white text-[8px] font-black px-3 py-1 rounded-bl-xl uppercase">Concluído</div>}
-                                                                    {isEditing && <div className="absolute top-0 right-0 bg-amber-500 text-white text-[8px] font-black px-3 py-1 rounded-bl-xl uppercase">Editando</div>}
-
-                                                                    <div className="flex justify-between items-start">
-                                                                        <div>
-                                                                            <h4 className="font-black text-slate-800 text-xl">{lot.lotInfo?.internalLot}</h4>
-                                                                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Entrada: {lot.lotInfo?.initialQuantity?.toFixed(0) || '-'} kg</p>
+                                                            if (!isWaiting && !isEditing) {
+                                                                return (
+                                                                    <div
+                                                                        key={lot.lotId}
+                                                                        className="bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-xs"
+                                                                    >
+                                                                        <div className="flex items-center gap-2 min-w-0">
+                                                                            <span className="w-5 h-5 rounded-full bg-emerald-500 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                                                                                ✓
+                                                                            </span>
+                                                                            <span className="font-black text-sm text-emerald-950 truncate">
+                                                                                {lot.lotInfo?.internalLot}
+                                                                            </span>
                                                                         </div>
-                                                                        {isWaiting && (
-                                                                            <div className="text-right">
-                                                                                <span className="text-[8px] font-black text-amber-500 uppercase block leading-none">Aguardando</span>
-                                                                                <span className="text-xs font-mono font-bold text-slate-400">{formatDuration(waitingMs)}</span>
-                                                                            </div>
+                                                                        <div className="flex items-center gap-2 shrink-0 text-xs font-extrabold text-emerald-900">
+                                                                            <span>{lot.finalWeight?.toFixed(0) || '-'} kg</span>
+                                                                            <span className="text-emerald-400">•</span>
+                                                                            <span>{lot.measuredGauge?.toFixed(2) || '-'} mm</span>
+                                                                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-black uppercase">
+                                                                                OK
+                                                                            </span>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleStartEditLot(lot)}
+                                                                                disabled={!hasActiveShift && !isGestor}
+                                                                                className="p-1 rounded-lg bg-white border border-emerald-200 text-slate-600 text-xs active:scale-95 disabled:opacity-40"
+                                                                                title="Editar peso ou bitola"
+                                                                            >
+                                                                                ✏️
+                                                                            </button>
+                                                                        </div>
+                                                                    </div>
+                                                                );
+                                                            }
+
+                                                            return (
+                                                                <div
+                                                                    key={lot.lotId}
+                                                                    className={`border-2 rounded-xl p-2.5 space-y-2 shadow-sm ${
+                                                                        isWaiting
+                                                                            ? 'bg-amber-50 border-amber-400'
+                                                                            : 'bg-amber-50/70 border-amber-300'
+                                                                    }`}
+                                                                >
+                                                                    <div className="flex items-center justify-between gap-2">
+                                                                        <div className="flex items-center gap-1.5 min-w-0">
+                                                                            <span className="font-black text-sm text-slate-900 truncate">
+                                                                                {lot.lotInfo?.internalLot}
+                                                                            </span>
+                                                                            <span className="text-[10px] font-bold text-slate-500 shrink-0">
+                                                                                (Ent: {lot.lotInfo?.initialQuantity?.toFixed(0) || '-'} kg)
+                                                                            </span>
+                                                                        </div>
+                                                                        {isWaiting ? (
+                                                                            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black uppercase animate-pulse shrink-0">
+                                                                                ⚠️ PESAR • {formatDuration(waitingMs)}
+                                                                            </span>
+                                                                        ) : (
+                                                                            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black uppercase shrink-0">
+                                                                                Editando
+                                                                            </span>
                                                                         )}
                                                                     </div>
 
-                                                                    <div className="grid grid-cols-2 gap-3">
-                                                                        <div className="space-y-1">
-                                                                            <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Peso Saída (kg)</label>
-                                                                            {(isWaiting || isEditing) ? (
-                                                                                <input
-                                                                                    type="text"
-                                                                                    inputMode="decimal"
-                                                                                    className="w-full p-3 bg-white border-2 border-slate-200 rounded-xl text-center font-bold focus:border-indigo-500 outline-none transition uppercase text-xs"
-                                                                                    placeholder={lot.lotInfo?.initialQuantity ? String(lot.lotInfo.initialQuantity) : "0.0"}
-                                                                                    value={pendingWeights?.get(lot.lotId) ?? (isEditing && lot.finalWeight ? String(lot.finalWeight) : '')}
-                                                                                    onChange={e => handlePendingWeightChange(lot.lotId, e.target.value)}
-                                                                                />
-                                                                            ) : (
-                                                                                <div className="p-3 bg-slate-50 rounded-xl text-center font-black text-slate-800 text-lg">{lot.finalWeight?.toFixed(1) || '-'}</div>
-                                                                            )}
-                                                                        </div>
-                                                                        <div className="space-y-1">
-                                                                            <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Bitola (mm)</label>
-                                                                            {(isWaiting || isEditing) ? (
-                                                                                <input
-                                                                                    type="text"
-                                                                                    inputMode="decimal"
-                                                                                    className="w-full p-3 bg-white border-2 border-slate-200 rounded-xl text-center font-bold focus:border-indigo-500 outline-none transition uppercase text-indigo-700 text-xs"
-                                                                                    placeholder={targetBitolaPlaceholder}
-                                                                                    value={pendingGauges?.get(lot.lotId) ?? (isEditing && lot.measuredGauge ? Number(lot.measuredGauge).toFixed(2) : '')}
-                                                                                    onChange={e => handlePendingGaugeChange(lot.lotId, e.target.value)}
-                                                                                />
-                                                                            ) : (
-                                                                                <div className="p-3 bg-slate-50 rounded-xl text-center font-black text-slate-800 text-lg">{lot.measuredGauge?.toFixed(2) || '-'}</div>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-
-                                                                    {(isWaiting || isEditing) ? (
-                                                                        <div className="flex gap-2">
-                                                                            <button
-                                                                                onClick={() => handleRecordWeight(lot.lotId)}
-                                                                                disabled={!hasActiveShift && !isGestor}
-                                                                                className="flex-1 bg-emerald-600 text-white font-black py-4 rounded-xl shadow-lg shadow-emerald-100 active:scale-95 transition disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
-                                                                            >
-                                                                                <CheckCircleIcon className="h-6 w-6" />
-                                                                                {isEditing ? 'SALVAR ALTERAÇÃO' : 'SALVAR PESAGEM (OK)'}
-                                                                            </button>
-                                                                            {isEditing && (
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() => handleCancelEditLot(lot.lotId)}
-                                                                                    className="px-4 bg-slate-200 text-slate-700 font-bold rounded-xl active:scale-95 transition"
-                                                                                >
-                                                                                    Cancelar
-                                                                                </button>
-                                                                            )}
-                                                                        </div>
-                                                                    ) : (
+                                                                    <div className="flex items-center gap-1.5">
+                                                                        <input
+                                                                            type="text"
+                                                                            inputMode="decimal"
+                                                                            className="flex-1 min-w-0 py-2 px-2 bg-white border-2 border-amber-300 rounded-lg text-center font-black text-xs text-slate-900 focus:border-[#0F3F5C] outline-none"
+                                                                            placeholder={`Peso (${lot.lotInfo?.initialQuantity ? String(lot.lotInfo.initialQuantity) : 'kg'})`}
+                                                                            value={pendingWeights?.get(lot.lotId) ?? (isEditing && lot.finalWeight ? String(lot.finalWeight) : '')}
+                                                                            onChange={e => handlePendingWeightChange(lot.lotId, e.target.value)}
+                                                                        />
+                                                                        <input
+                                                                            type="text"
+                                                                            inputMode="decimal"
+                                                                            className="w-20 shrink-0 py-2 px-1.5 bg-white border-2 border-amber-300 rounded-lg text-center font-black text-xs text-indigo-700 focus:border-[#0F3F5C] outline-none"
+                                                                            placeholder={`${targetBitolaPlaceholder} mm`}
+                                                                            value={pendingGauges?.get(lot.lotId) ?? (isEditing && lot.measuredGauge ? Number(lot.measuredGauge).toFixed(2) : '')}
+                                                                            onChange={e => handlePendingGaugeChange(lot.lotId, e.target.value)}
+                                                                        />
                                                                         <button
                                                                             type="button"
-                                                                            onClick={() => handleStartEditLot(lot)}
+                                                                            onClick={() => handleRecordWeight(lot.lotId)}
                                                                             disabled={!hasActiveShift && !isGestor}
-                                                                            className="w-full py-2.5 bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 text-xs font-bold rounded-xl transition active:scale-95 cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                                                                            className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase active:scale-95 disabled:opacity-40 shrink-0 shadow-sm"
                                                                         >
-                                                                            <span>✏️</span>
-                                                                            <span>Ajustar Peso ou Bitola</span>
+                                                                            OK
                                                                         </button>
-                                                                    )}
+                                                                        {isEditing && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleCancelEditLot(lot.lotId)}
+                                                                                className="px-2.5 py-2 rounded-lg bg-slate-200 text-slate-700 font-black text-xs shrink-0"
+                                                                            >
+                                                                                ✕
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
                                                                 </div>
                                                             );
                                                         })}
