@@ -10,6 +10,13 @@ import {
     formatMonthLabel,
     formatMonthShort,
 } from '../services/monthlyChaService';
+import {
+    EmployeeAttitudeAction,
+    loadAttitudeActions,
+    reviewAttitudeAction,
+    deleteAttitudeAction,
+    getCategoryMeta,
+} from '../services/attitudeActionService';
 
 const formatDateBR = (iso?: string): string => {
     if (!iso) return '—';
@@ -45,10 +52,13 @@ interface MonthlyChaManagerProps {
 
 export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees, currentUser }) => {
     const [evaluations, setEvaluations] = useState<MonthlyChaEvaluation[]>([]);
+    const [attitudeActions, setAttitudeActions] = useState<EmployeeAttitudeAction[]>([]);
     const [loading, setLoading] = useState(true);
     const [selectedMonth, setSelectedMonth] = useState<string>(getCurrentMonthKey());
     const [search, setSearch] = useState('');
     const [sectorFilter, setSectorFilter] = useState('TODOS');
+    const [reviewFeedbackMap, setReviewFeedbackMap] = useState<Record<string, string>>({});
+    const [showAllActions, setShowAllActions] = useState(false);
 
     // Modal de lançamento / edição
     const [editingEmp, setEditingEmp] = useState<Employee | null>(null);
@@ -62,8 +72,12 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
     useEffect(() => {
         const init = async () => {
             setLoading(true);
-            const list = await loadMonthlyChaEvaluations();
+            const [list, acts] = await Promise.all([
+                loadMonthlyChaEvaluations(),
+                loadAttitudeActions(),
+            ]);
             setEvaluations(list);
+            setAttitudeActions(acts);
             setLoading(false);
         };
         init();
@@ -132,6 +146,48 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
             setImprovementPlan('');
             setStrengths('');
         }
+    };
+
+    const monthActions = useMemo(
+        () => attitudeActions.filter(a => a.month === selectedMonth),
+        [attitudeActions, selectedMonth]
+    );
+
+    const pendingMonthActions = useMemo(
+        () => monthActions.filter(a => a.status === 'pendente'),
+        [monthActions]
+    );
+
+    const getEmpMonthActions = (empId: string) =>
+        monthActions.filter(a => a.employeeId === empId);
+
+    const getEmpApprovedBonus = (empId: string): number =>
+        Number(
+            monthActions
+                .filter(a => a.employeeId === empId && a.status === 'aprovada')
+                .reduce((acc, a) => acc + (a.bonusPoints || 0), 0)
+                .toFixed(2)
+        );
+
+    const handleReviewAction = async (
+        action: EmployeeAttitudeAction,
+        status: 'aprovada' | 'recusada',
+        bonusPoints: number
+    ) => {
+        const feedback = reviewFeedbackMap[action.id] || '';
+        const updated = await reviewAttitudeAction(action.id, {
+            status,
+            bonusPoints,
+            managerFeedback: feedback,
+            reviewedBy: currentUser?.username || 'Gestor',
+        });
+        setAttitudeActions(updated);
+    };
+
+    const handleDeleteAction = async (id: string) => {
+        if (!confirm('Excluir este registro de melhoria/5S?')) return;
+        const updated = await deleteAttitudeAction(id);
+        setAttitudeActions(updated);
     };
 
     const handleSaveEvaluation = async (e: React.FormEvent) => {
@@ -272,6 +328,152 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                 </div>
             </div>
 
+            {/* Ações de Melhoria / Limpeza / 5S enviadas pelos colaboradores no mês */}
+            {monthActions.length > 0 && (
+                <div className="bg-white rounded-2xl border border-amber-300 shadow-xs overflow-hidden">
+                    <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                            <span className="text-lg">🌟</span>
+                            <div>
+                                <div className="text-xs font-black uppercase text-amber-950">
+                                    Melhorias, Limpeza & 5S de {formatMonthLabel(selectedMonth)}
+                                </div>
+                                <div className="text-[11px] text-amber-800 font-semibold">
+                                    Valide para somar pontos extras na <strong>Atitude</strong> da avaliação mensal
+                                </div>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            {pendingMonthActions.length > 0 && (
+                                <span className="px-2.5 py-1 rounded-full bg-amber-500 text-white text-[11px] font-black animate-pulse">
+                                    {pendingMonthActions.length} pendente(s)
+                                </span>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setShowAllActions(v => !v)}
+                                className="px-3 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-black cursor-pointer"
+                            >
+                                {showAllActions ? 'Ver só pendentes' : `Ver todas (${monthActions.length})`}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="divide-y divide-slate-100">
+                        {(showAllActions ? monthActions : pendingMonthActions).map(act => {
+                            const cat = getCategoryMeta(act.category);
+                            const dt = formatDateBR(act.createdAt);
+                            return (
+                                <div key={act.id} className="p-3.5 sm:px-4 space-y-2.5">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-[#0F3F5C] text-[10px] font-black uppercase">
+                                                    {cat.emoji} {cat.label}
+                                                </span>
+                                                <span className="font-black text-sm text-slate-900">{act.employeeName}</span>
+                                                <span className="text-[11px] text-slate-400 font-semibold">• {dt}</span>
+                                            </div>
+                                            <p className="text-xs sm:text-sm text-slate-700 font-medium mt-1 whitespace-pre-line">
+                                                {act.description}
+                                            </p>
+                                            {act.managerFeedback && (
+                                                <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 mt-1.5 inline-block">
+                                                    💬 Feedback: {act.managerFeedback}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {act.photoUrl && (
+                                            <a
+                                                href={act.photoUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="shrink-0 block w-16 h-16 rounded-xl overflow-hidden border border-slate-200 shadow-xs"
+                                                title="Abrir foto"
+                                            >
+                                                <img src={act.photoUrl} alt="Foto da melhoria" className="w-full h-full object-cover" />
+                                            </a>
+                                        )}
+                                    </div>
+
+                                    {act.status === 'pendente' ? (
+                                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                                            <input
+                                                type="text"
+                                                value={reviewFeedbackMap[act.id] || ''}
+                                                onChange={e =>
+                                                    setReviewFeedbackMap(prev => ({ ...prev, [act.id]: e.target.value }))
+                                                }
+                                                placeholder="Comentário / elogio para o colaborador (opcional)..."
+                                                className="flex-1 px-3 py-1.5 text-xs border border-slate-200 rounded-lg outline-none focus:border-[#0F3F5C]"
+                                            />
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleReviewAction(act, 'aprovada', 0.2)}
+                                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-black text-xs cursor-pointer"
+                                                >
+                                                    ✅ +0.2
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleReviewAction(act, 'aprovada', 0.5)}
+                                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer shadow-xs"
+                                                >
+                                                    ✅ +0.5 Atitude
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleReviewAction(act, 'aprovada', 1.0)}
+                                                    className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer"
+                                                >
+                                                    🏆 +1.0
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleReviewAction(act, 'recusada', 0)}
+                                                    className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-xs cursor-pointer"
+                                                >
+                                                    ✕
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                                            <span
+                                                className={`px-2 py-0.5 rounded-full font-black ${
+                                                    act.status === 'aprovada'
+                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                        : 'bg-rose-100 text-rose-700'
+                                                }`}
+                                            >
+                                                {act.status === 'aprovada'
+                                                    ? `✅ Aprovada • +${act.bonusPoints.toFixed(1)} na Atitude`
+                                                    : '❌ Não pontuada'}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDeleteAction(act.id)}
+                                                className="text-slate-400 hover:text-rose-600 font-bold cursor-pointer"
+                                            >
+                                                Excluir
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+
+                        {!showAllActions && pendingMonthActions.length === 0 && (
+                            <div className="px-4 py-3 text-xs text-emerald-700 font-bold bg-emerald-50/40">
+                                ✅ Todas as ações de {formatMonthLabel(selectedMonth)} já foram avaliadas! Clique em "Ver todas" para consultar.
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
             {/* Filtros */}
             <div className="flex flex-col sm:flex-row gap-2">
                 <input
@@ -305,6 +507,9 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                         const ev = getEmpEvalForMonth(emp.id, selectedMonth);
                         const prev = getPrevEval(emp.id, selectedMonth);
                         const delta = ev && prev ? Number((ev.media - prev.media).toFixed(2)) : null;
+                        const empActs = getEmpMonthActions(emp.id);
+                        const empPendingActs = empActs.filter(a => a.status === 'pendente').length;
+                        const empBonus = getEmpApprovedBonus(emp.id);
 
                         return (
                             <div
@@ -320,7 +525,19 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                                         )}
                                     </div>
                                     <div className="min-w-0">
-                                        <div className="font-black text-sm text-slate-900 truncate">{emp.name}</div>
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="font-black text-sm text-slate-900 truncate">{emp.name}</span>
+                                            {empBonus > 0 && (
+                                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                                                    🌟 +{empBonus.toFixed(1)} Atitude
+                                                </span>
+                                            )}
+                                            {empPendingActs > 0 && (
+                                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
+                                                    🔔 {empPendingActs} melhoria(s)
+                                                </span>
+                                            )}
+                                        </div>
                                         <div className="text-[11px] text-slate-500 font-semibold truncate">
                                             {emp.sector || 'Geral'}
                                             {emp.assignedMachine ? ` • ${emp.assignedMachine}` : ''}
@@ -437,6 +654,51 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                                 atitude,
                                 setAtitude
                             )}
+
+                            {(() => {
+                                const empMonthActs = getEmpMonthActions(editingEmp.id);
+                                const approvedBonus = getEmpApprovedBonus(editingEmp.id);
+                                if (empMonthActs.length === 0) return null;
+                                return (
+                                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[10px] font-black uppercase text-emerald-900">
+                                                🌟 Ações de Melhoria / 5S no Mês ({empMonthActs.length})
+                                            </span>
+                                            {approvedBonus > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setAtitude(prev => Math.min(5, Number((prev + approvedBonus).toFixed(1))))
+                                                    }
+                                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black uppercase cursor-pointer"
+                                                >
+                                                    + Somar +{approvedBonus.toFixed(1)} na Atitude
+                                                </button>
+                                            )}
+                                        </div>
+                                        <div className="space-y-1">
+                                            {empMonthActs.map(act => {
+                                                const cat = getCategoryMeta(act.category);
+                                                return (
+                                                    <div key={act.id} className="text-[11px] bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                                        <span className="text-slate-700 font-semibold truncate">
+                                                            {cat.emoji} <strong>{cat.label}:</strong> {act.description}
+                                                        </span>
+                                                        <span className="shrink-0 font-black text-[10px] text-emerald-700">
+                                                            {act.status === 'aprovada'
+                                                                ? `+${act.bonusPoints.toFixed(1)}`
+                                                                : act.status === 'pendente'
+                                                                    ? '⏳'
+                                                                    : '✕'}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })()}
 
                             <div className="flex items-center justify-between bg-sky-50 border border-sky-200 rounded-xl px-4 py-2.5">
                                 <span className="text-xs font-black uppercase text-[#0F3F5C]">Média do Mês</span>

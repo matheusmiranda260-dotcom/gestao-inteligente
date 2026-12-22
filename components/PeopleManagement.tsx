@@ -14,7 +14,16 @@ import {
     MonthlyChaEvaluation,
     loadMonthlyChaEvaluations,
     formatMonthShort,
+    getCurrentMonthKey,
 } from '../services/monthlyChaService';
+import {
+    ATTITUDE_CATEGORIES,
+    AttitudeActionCategory,
+    EmployeeAttitudeAction,
+    loadAttitudeActions,
+    createAttitudeAction,
+    getCategoryMeta,
+} from '../services/attitudeActionService';
 import { MonthlyChaManager, EmployeeChaEvolutionModal } from './MonthlyChaManager';
 
 interface QuestionConfig {
@@ -3995,9 +4004,18 @@ const EmployeeSelfDashboard: React.FC<{
     const [pendingTasksCount, setPendingTasksCount] = useState(0);
     const [epiRequests, setEpiRequests] = useState<EpiRequest[]>([]);
     const [monthlyChaEvals, setMonthlyChaEvals] = useState<MonthlyChaEvaluation[]>([]);
+    const [myAttitudeActions, setMyAttitudeActions] = useState<EmployeeAttitudeAction[]>([]);
     const [showInconsistencies, setShowInconsistencies] = useState(false);
     const [isMyDataModalOpen, setIsMyDataModalOpen] = useState(false);
     const [isChaModalOpen, setIsChaModalOpen] = useState(false);
+
+    // Modal de Melhoria / Limpeza / Organização (Pontos na Atitude)
+    const [isAttitudeModalOpen, setIsAttitudeModalOpen] = useState(false);
+    const [attCategory, setAttCategory] = useState<AttitudeActionCategory>('melhoria');
+    const [attDescription, setAttDescription] = useState('');
+    const [attPhotoFile, setAttPhotoFile] = useState<File | null>(null);
+    const [attPhotoPreview, setAttPhotoPreview] = useState<string>('');
+    const [submittingAttitude, setSubmittingAttitude] = useState(false);
 
     // Modal de Requisição de EPI
     const [isEpiModalOpen, setIsEpiModalOpen] = useState(false);
@@ -4012,10 +4030,11 @@ const EmployeeSelfDashboard: React.FC<{
     useEffect(() => {
         const loadPortalData = async () => {
             try {
-                const [allProblems, allEpi, allCha] = await Promise.all([
+                const [allProblems, allEpi, allCha, allAtt] = await Promise.all([
                     fetchTable<KaizenProblem>('kaizen_problems'),
                     loadEpiRequests(),
                     loadMonthlyChaEvaluations(),
+                    loadAttitudeActions(),
                 ]);
                 const myTasks = allProblems.filter(p => {
                     const isResponsibleId = p.responsibleIds?.includes(employee.id);
@@ -4029,6 +4048,7 @@ const EmployeeSelfDashboard: React.FC<{
                         .filter(ev => ev.employeeId === employee.id)
                         .sort((a, b) => b.month.localeCompare(a.month))
                 );
+                setMyAttitudeActions(allAtt.filter(a => a.employeeId === employee.id));
             } catch (e) {
                 console.error('Error fetching employee portal data', e);
             }
@@ -4075,6 +4095,68 @@ const EmployeeSelfDashboard: React.FC<{
     );
 
     const selectedCatalog = EPI_CATALOG.find(c => c.id === selectedEpiId) || EPI_CATALOG[0];
+
+    const currentMonthKey = getCurrentMonthKey();
+    const currentMonthBonus = useMemo(
+        () =>
+            Number(
+                myAttitudeActions
+                    .filter(a => a.month === currentMonthKey && a.status === 'aprovada')
+                    .reduce((acc, a) => acc + (a.bonusPoints || 0), 0)
+                    .toFixed(1)
+            ),
+        [myAttitudeActions, currentMonthKey]
+    );
+
+    const handleAttitudePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setAttPhotoFile(file);
+        const reader = new FileReader();
+        reader.onload = () => setAttPhotoPreview(String(reader.result || ''));
+        reader.readAsDataURL(file);
+    };
+
+    const handleSubmitAttitudeAction = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!attDescription.trim()) return;
+        setSubmittingAttitude(true);
+        try {
+            let photoUrl: string | undefined;
+            if (attPhotoFile) {
+                try {
+                    const resized = await resizeImage(attPhotoFile, 1000, 0.72);
+                    const ext = resized.name.split('.').pop() || 'jpg';
+                    const path = `attitude/${employee.id}_${Date.now()}.${ext}`;
+                    const uploaded = await uploadFile('kb-files', path, resized);
+                    if (uploaded) photoUrl = uploaded;
+                } catch (uploadErr) {
+                    console.warn('Falha ao subir foto da melhoria, salvando sem foto:', uploadErr);
+                }
+            }
+
+            const updatedAll = await createAttitudeAction({
+                employeeId: employee.id,
+                employeeName: employee.name,
+                sector: employee.sector,
+                category: attCategory,
+                description: attDescription,
+                photoUrl,
+            });
+            setMyAttitudeActions(updatedAll.filter(a => a.employeeId === employee.id));
+            setIsAttitudeModalOpen(false);
+            setAttDescription('');
+            setAttPhotoFile(null);
+            setAttPhotoPreview('');
+            setEpiSuccessMsg('🌟 Registro enviado! O gestor vai validar para somar pontos na sua Atitude!');
+            setTimeout(() => setEpiSuccessMsg(''), 4500);
+        } catch (err) {
+            console.error(err);
+            alert('Erro ao enviar registro de melhoria.');
+        } finally {
+            setSubmittingAttitude(false);
+        }
+    };
 
     const handleSubmitEpi = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -4265,7 +4347,33 @@ const EmployeeSelfDashboard: React.FC<{
                     )}
                 </div>
 
-                {/* 2. Requisitar EPI */}
+                {/* 2. Registrar Melhoria / Limpeza / 5S (Pontos na Atitude) */}
+                <button
+                    type="button"
+                    onClick={() => setIsAttitudeModalOpen(true)}
+                    className="w-full px-3.5 py-3 flex items-center justify-between gap-3 bg-emerald-50/75 hover:bg-emerald-50 active:bg-emerald-100/70 transition text-left cursor-pointer"
+                >
+                    <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-lg shrink-0 shadow-xs">
+                            🌟
+                        </span>
+                        <div className="min-w-0">
+                            <div className="font-black text-sm text-slate-900 truncate">
+                                Melhoria, Limpeza & 5S
+                            </div>
+                            <div className="text-[11px] text-emerald-800 font-semibold truncate">
+                                {currentMonthBonus > 0
+                                    ? `Você já ganhou +${currentMonthBonus.toFixed(1)} na Atitude este mês!`
+                                    : 'Envie sugestões ou melhorias e ganhe pontos na Atitude'}
+                            </div>
+                        </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-black text-[11px] uppercase shrink-0">
+                        + Pontos
+                    </span>
+                </button>
+
+                {/* 3. Requisitar EPI */}
                 <button
                     type="button"
                     onClick={() => setIsEpiModalOpen(true)}
@@ -4340,6 +4448,72 @@ const EmployeeSelfDashboard: React.FC<{
                     <span className="text-lg font-black text-slate-300 shrink-0">›</span>
                 </button>
             </div>
+
+            {/* MINHAS MELHORIAS / 5S ENVIADAS (PONTOS NA ATITUDE) */}
+            {myAttitudeActions.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                            🌟 Minhas Melhorias & 5S
+                        </span>
+                        {currentMonthBonus > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                                +{currentMonthBonus.toFixed(1)} na Atitude (mês)
+                            </span>
+                        )}
+                    </div>
+                    <div className="space-y-1.5">
+                        {myAttitudeActions.slice(0, 6).map(act => {
+                            const cat = getCategoryMeta(act.category);
+                            const dt = formatDateTimeBR(act.createdAt);
+                            return (
+                                <div
+                                    key={act.id}
+                                    className={`px-2.5 py-2 rounded-xl border text-xs space-y-1 ${
+                                        act.status === 'aprovada'
+                                            ? 'bg-emerald-50 border-emerald-200'
+                                            : act.status === 'recusada'
+                                                ? 'bg-rose-50/60 border-rose-200'
+                                                : 'bg-sky-50/60 border-sky-200'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-black text-slate-800 truncate">
+                                            {cat.emoji} {cat.label}
+                                        </span>
+                                        <span
+                                            className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
+                                                act.status === 'aprovada'
+                                                    ? 'bg-emerald-600 text-white'
+                                                    : act.status === 'recusada'
+                                                        ? 'bg-rose-500 text-white'
+                                                        : 'bg-amber-500 text-white'
+                                            }`}
+                                        >
+                                            {act.status === 'aprovada'
+                                                ? `✅ +${act.bonusPoints.toFixed(1)} Atitude`
+                                                : act.status === 'recusada'
+                                                    ? 'Recusada'
+                                                    : '⏳ Em análise'}
+                                        </span>
+                                    </div>
+                                    <div className="text-[11px] text-slate-700 font-medium line-clamp-2">
+                                        {act.description}
+                                    </div>
+                                    {act.managerFeedback && (
+                                        <div className="text-[10px] font-bold text-emerald-800 bg-white/80 rounded-md px-2 py-1">
+                                            💬 Gestor: {act.managerFeedback}
+                                        </div>
+                                    )}
+                                    <div className="text-[10px] text-slate-400 font-semibold">
+                                        Enviado em {dt.date} às {dt.time}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
 
             {/* MINHAS REQUISIÇÕES DE EPI (EM LINHAS) */}
             {epiRequests.length > 0 && (
@@ -4450,6 +4624,116 @@ const EmployeeSelfDashboard: React.FC<{
                     evaluations={monthlyChaEvals}
                     onClose={() => setIsChaModalOpen(false)}
                 />
+            )}
+
+            {/* MODAL DE REGISTRO DE MELHORIA / LIMPEZA / 5S (PONTOS NA ATITUDE) */}
+            {isAttitudeModalOpen && (
+                <div
+                    className="fixed inset-0 z-[155] bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                    onClick={() => setIsAttitudeModalOpen(false)}
+                >
+                    <div
+                        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="px-4 py-3.5 bg-emerald-700 text-white flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                                <h3 className="text-base font-black uppercase !text-white">🌟 Melhoria / Limpeza / 5S</h3>
+                                <p className="text-[11px] text-emerald-100 truncate">
+                                    Vale pontos extras na Atitude da sua avaliação mensal!
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsAttitudeModalOpen(false)}
+                                className="w-8 h-8 rounded-full bg-white/15 text-white font-black flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSubmitAttitudeAction} className="p-4 space-y-3.5 overflow-y-auto">
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5">
+                                    Tipo de Ação *
+                                </label>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                    {ATTITUDE_CATEGORIES.map(cat => {
+                                        const active = attCategory === cat.id;
+                                        return (
+                                            <button
+                                                key={cat.id}
+                                                type="button"
+                                                onClick={() => setAttCategory(cat.id)}
+                                                className={`p-2 rounded-xl border-2 text-center transition cursor-pointer ${
+                                                    active
+                                                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                                }`}
+                                            >
+                                                <div className="text-lg leading-none">{cat.emoji}</div>
+                                                <div className="text-[10px] font-black mt-1 truncate">{cat.label}</div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                    Conte o que você fez ou sugere melhorar *
+                                </label>
+                                <textarea
+                                    required
+                                    rows={3}
+                                    value={attDescription}
+                                    onChange={e => setAttDescription(e.target.value)}
+                                    placeholder={getCategoryMeta(attCategory).hint}
+                                    className="w-full p-3 text-sm border border-slate-300 rounded-xl outline-none focus:border-emerald-600"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                    📷 Foto (Opcional — mostra seu capricho!)
+                                </label>
+                                <label className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-600 cursor-pointer">
+                                    <span>{attPhotoFile ? `✅ ${attPhotoFile.name}` : 'Tirar foto ou escolher da galeria'}</span>
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        capture="environment"
+                                        onChange={handleAttitudePhotoChange}
+                                        className="hidden"
+                                    />
+                                </label>
+                                {attPhotoPreview && (
+                                    <div className="mt-2 relative w-24 h-24 rounded-xl overflow-hidden border border-slate-200">
+                                        <img src={attPhotoPreview} alt="Prévia" className="w-full h-full object-cover" />
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setAttPhotoFile(null);
+                                                setAttPhotoPreview('');
+                                            }}
+                                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/75 text-white text-[10px] font-black flex items-center justify-center"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={submittingAttitude}
+                                className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm uppercase tracking-wide shadow-md active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                            >
+                                {submittingAttitude ? 'Enviando...' : '🌟 Enviar e Concorrer a Pontos'}
+                            </button>
+                        </form>
+                    </div>
+                </div>
             )}
 
             {/* MODAL DE REQUISIÇÃO DE EPI */}
