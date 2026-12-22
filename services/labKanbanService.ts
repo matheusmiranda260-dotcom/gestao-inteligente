@@ -32,11 +32,110 @@ export interface LabLotTest {
     failedReasons: string[];
     operatorLab: string;
     notes?: string;
+    durationSec?: number;
     updatedAt: string;
+}
+
+export interface DrakoLiveState {
+    status: 'idle' | 'testing' | 'stopped';
+    activeTest?: {
+        orderId: string;
+        orderNumber: string;
+        lotId: string;
+        lote: string;
+        targetBitola: string;
+        operator: string;
+        startedAt: string;
+    } | null;
+    stopInfo?: {
+        reason: string;
+        operator: string;
+        startedAt: string;
+    } | null;
+    kanbanStartDate: string; // YYYY-MM-DD
+    updatedAt?: string;
 }
 
 const REMOTE_RECORD_ID = 'lab_op_tests_v1';
 const LOCAL_STORAGE_KEY = 'ita_lab_op_tests_v1';
+const DRAKO_REMOTE_ID = 'drako_live_status_v1';
+const DRAKO_LOCAL_KEY = 'ita_drako_live_status_v1';
+export const DEFAULT_KANBAN_START_DATE = '2026-12-22';
+
+export const DEFAULT_DRAKO_STATE: DrakoLiveState = {
+    status: 'idle',
+    activeTest: null,
+    stopInfo: null,
+    kanbanStartDate: DEFAULT_KANBAN_START_DATE,
+};
+
+export const loadDrakoLiveState = async (): Promise<DrakoLiveState> => {
+    try {
+        const { data, error } = await supabase
+            .from('pcp_shift_config')
+            .select('work_days')
+            .eq('id', DRAKO_REMOTE_ID)
+            .maybeSingle();
+
+        if (!error && data?.work_days && typeof data.work_days === 'object') {
+            const state: DrakoLiveState = {
+                status: data.work_days.status || 'idle',
+                activeTest: data.work_days.activeTest || null,
+                stopInfo: data.work_days.stopInfo || null,
+                kanbanStartDate: data.work_days.kanbanStartDate || DEFAULT_KANBAN_START_DATE,
+                updatedAt: data.work_days.updatedAt,
+            };
+            try {
+                localStorage.setItem(DRAKO_LOCAL_KEY, JSON.stringify(state));
+            } catch {
+                // ignore
+            }
+            return state;
+        }
+    } catch {
+        // fallback local
+    }
+
+    try {
+        const cached = localStorage.getItem(DRAKO_LOCAL_KEY);
+        if (cached) {
+            const parsed = JSON.parse(cached);
+            return {
+                ...DEFAULT_DRAKO_STATE,
+                ...parsed,
+                kanbanStartDate: parsed.kanbanStartDate || DEFAULT_KANBAN_START_DATE,
+            };
+        }
+    } catch {
+        // ignore
+    }
+
+    return { ...DEFAULT_DRAKO_STATE };
+};
+
+export const saveDrakoLiveState = async (state: DrakoLiveState): Promise<void> => {
+    const payload: DrakoLiveState = {
+        ...state,
+        updatedAt: new Date().toISOString(),
+    };
+    try {
+        localStorage.setItem(DRAKO_LOCAL_KEY, JSON.stringify(payload));
+    } catch {
+        // ignore
+    }
+
+    try {
+        await supabase
+            .from('pcp_shift_config')
+            .upsert({
+                id: DRAKO_REMOTE_ID,
+                work_days: payload,
+                updated_at: payload.updatedAt,
+            });
+    } catch (e) {
+        console.warn('[DrakoLive] Erro ao salvar status:', e);
+    }
+};
 
 /** Calcula diâmetro (mm) aproximado a partir da massa linear (kg/m) do aço (ρ = 7850 kg/m³) */
 export const calcDiameterFromLinearMass = (massaKgPerM: number): number => {

@@ -8,6 +8,7 @@ import {
 } from './icons';
 import { fetchTable, insertItem, updateItem, deleteItem } from '../services/supabaseService';
 import { trelicaModels } from './ProductionOrderTrelica';
+import DrakoMachineCard from './DrakoMachineCard';
 
 // Custom Power Icon
 const PowerIcon = ({ className }: { className?: string }) => (
@@ -1046,6 +1047,10 @@ const ProductionDashboard: React.FC<ProductionDashboardProps> = ({ setPage, prod
     });
     const allAvailableMachines: MachineType[] = ['Trefila 1', 'Trefila 2', 'Treliça 1', 'Treliça 2', 'Malha 1', 'Malha 2'];
     const [showMachineSelector, setShowMachineSelector] = useState(false);
+    const [showDrakoCard, setShowDrakoCard] = useState<boolean>(() => {
+        const saved = localStorage.getItem('dashboardShowDrako');
+        return saved !== 'false';
+    });
 
     const handleReset = (m: MachineType) => {
         if (!confirm(`Deseja zerar os dados de turno para a máquina ${m}? Esta ação só afeta a visualização deste dashboard.`)) return;
@@ -1233,6 +1238,29 @@ const ProductionDashboard: React.FC<ProductionDashboardProps> = ({ setPage, prod
                         />
                     );
                 })}
+            </div>
+
+            {/* Estação Laboratório DRAKO em Tempo Real */}
+            <div className="pb-6 space-y-3">
+                <div className="flex items-center justify-between px-1">
+                    <span className="text-[10px] font-black uppercase tracking-[0.25em] text-sky-400">
+                        🔬 Laboratório de Autocontrole (DRAKO)
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            const next = !showDrakoCard;
+                            setShowDrakoCard(next);
+                            localStorage.setItem('dashboardShowDrako', String(next));
+                        }}
+                        className="text-[10px] font-bold text-slate-400 hover:text-white uppercase tracking-wider cursor-pointer"
+                    >
+                        {showDrakoCard ? 'Ocultar DRAKO' : 'Mostrar DRAKO'}
+                    </button>
+                </div>
+                {showDrakoCard && (
+                    <DrakoMachineCard productionOrders={productionOrders} setPage={setPage} />
+                )}
             </div>
             
             <footer className="flex justify-between items-center px-4 border-t border-white/5 pt-6 pb-2">

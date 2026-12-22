@@ -3,11 +3,16 @@ import type { User, ProductionOrderData, StockItem } from '../types';
 import { fetchTable } from '../services/supabaseService';
 import {
     LabLotTest,
+    DrakoLiveState,
+    DEFAULT_DRAKO_STATE,
     loadLabLotTests,
+    loadDrakoLiveState,
+    saveDrakoLiveState,
     upsertLabLotTestAndSyncQlp,
     deleteLabLotTestAndSyncQlp,
     calcDiameterFromLinearMass,
 } from '../services/labKanbanService';
+import { notifyLabRejected } from '../services/whatsappAlertService';
 import {
     loadQlpState,
     QlpState,
@@ -59,6 +64,8 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
     const [stock, setStock] = useState<StockItem[]>([]);
     const [tests, setTests] = useState<LabLotTest[]>([]);
     const [qlpConfig, setQlpConfig] = useState<QlpState>(DEFAULT_QLP_STATE);
+    const [drakoState, setDrakoState] = useState<DrakoLiveState>(DEFAULT_DRAKO_STATE);
+    const [nowMs, setNowMs] = useState<number>(Date.now());
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
 
@@ -66,7 +73,11 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
     const [opFilter, setOpFilter] = useState<string>('ALL');
     const [bitolaFilter, setBitolaFilter] = useState<string>('ALL');
     const [searchTerm, setSearchTerm] = useState('');
-    const [showCompletedOps, setShowCompletedOps] = useState(true);
+    const [showCompletedOps, setShowCompletedOps] = useState(false);
+
+    // Stop DRAKO modal
+    const [isStopModalOpen, setIsStopModalOpen] = useState(false);
+    const [stopReason, setStopReason] = useState('Calibração');
 
     // Modal state
     const [activeCard, setActiveCard] = useState<KanbanCardItem | null>(null);
@@ -95,11 +106,12 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
         else setLoading(true);
 
         try {
-            const [opsData, stockData, testsData, qlpData] = await Promise.all([
+            const [opsData, stockData, testsData, qlpData, drakoData] = await Promise.all([
                 fetchTable<ProductionOrderData>('production_orders'),
                 fetchTable<StockItem>('stock_items'),
                 loadLabLotTests(),
                 loadQlpState(),
+                loadDrakoLiveState(),
             ]);
 
             const trefilaOps = (opsData || []).filter(o => {
@@ -111,6 +123,7 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
             setStock(stockData || []);
             setTests(testsData);
             setQlpConfig(qlpData);
+            setDrakoState(drakoData);
         } catch (e) {
             console.error('[LabKanban] Erro ao carregar dados:', e);
             showToast('error', 'Erro ao carregar OPs e ensaios.');
@@ -124,6 +137,38 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
         loadAll(false);
     }, []);
 
+    // Live 1s clock for DRAKO stopwatch
+    useEffect(() => {
+        const iv = setInterval(() => setNowMs(Date.now()), 1000);
+        return () => clearInterval(iv);
+    }, []);
+
+    const updateDrako = async (next: DrakoLiveState) => {
+        setDrakoState(next);
+        await saveDrakoLiveState(next);
+    };
+
+    const formatClock = (ms: number): string => {
+        const sec = Math.max(0, Math.floor(ms / 1000));
+        const h = Math.floor(sec / 3600);
+        const m = Math.floor((sec % 3600) / 60);
+        const s = sec % 60;
+        return h > 0
+            ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+            : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    };
+
+    // Today's DRAKO stats
+    const todayStats = useMemo(() => {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayTests = tests.filter(t => t.date === todayStr);
+        const approved = todayTests.filter(t => t.approved).length;
+        const rejected = todayTests.length - approved;
+        const durations = todayTests.map(t => t.durationSec || 0).filter(d => d > 0);
+        const avgSec = durations.length > 0 ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : 0;
+        return { total: todayTests.length, approved, rejected, avgSec };
+    }, [tests]);
+
     // Build all Kanban cards from Trefila OPs + processedLots + LabLotTests
     const allCards = useMemo<KanbanCardItem[]>(() => {
         const cards: KanbanCardItem[] = [];
@@ -134,12 +179,16 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
             if (s.internalLot) stockByInternal.set(String(s.internalLot).trim().toLowerCase(), s);
         });
 
-        // Consider recent 40 OPs (or all active/pending + any OP that has tests)
+        // Filtrar somente OPs a partir da Data de Corte (evita trazer 400+ lotes antigos do histórico)
+        const cutoff = drakoState.kanbanStartDate || '2026-12-22';
         const testedOrderIds = new Set(tests.map(t => t.orderId));
-        const relevantOrders = orders.filter((op, idx) => {
+        const relevantOrders = orders.filter((op) => {
+            if (testedOrderIds.has(op.id)) return true;
             const isOpen = op.status !== 'completed' && op.status !== 'Finalizado';
-            if (isOpen || testedOrderIds.has(op.id)) return true;
-            return showCompletedOps && idx < 30;
+            const opDate = String(op.plannedStartDate || op.creationDate || op.startTime || '').slice(0, 10);
+            const isAfterCutoff = !opDate || opDate >= cutoff;
+            if (!isAfterCutoff) return false;
+            return isOpen || showCompletedOps;
         });
 
         for (const op of relevantOrders) {
@@ -211,7 +260,7 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
         }
 
         return cards;
-    }, [orders, stock, tests, showCompletedOps]);
+    }, [orders, stock, tests, showCompletedOps, drakoState.kanbanStartDate]);
 
     // Filter options
     const opOptions = useMemo(() => {
@@ -252,9 +301,30 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
         rejected: filteredCards.filter(c => c.stage === 'rejected'),
     }), [filteredCards]);
 
-    // Open Modal for a card
+    // Open Modal for a card (and mark DRAKO as ENSAIANDO if starting a new test)
     const openTestModal = (card: KanbanCardItem) => {
         setActiveCard(card);
+        if (!card.test && drakoState.status !== 'stopped') {
+            const alreadyTestingThis =
+                drakoState.status === 'testing' &&
+                drakoState.activeTest?.orderId === card.orderId &&
+                drakoState.activeTest?.lotId === card.lotId;
+            if (!alreadyTestingThis) {
+                updateDrako({
+                    ...drakoState,
+                    status: 'testing',
+                    activeTest: {
+                        orderId: card.orderId,
+                        orderNumber: card.orderNumber,
+                        lotId: card.lotId,
+                        lote: card.lote,
+                        targetBitola: card.targetBitola,
+                        operator: currentUser?.username || 'Laboratório',
+                        startedAt: new Date().toISOString(),
+                    },
+                });
+            }
+        }
         if (card.test) {
             setFDate(card.test.date);
             setFMassaLinear(String(card.test.massaLinear).replace('.', ','));
@@ -343,6 +413,14 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
             const approved = liveEval ? liveEval.approved : false;
             const failedReasons = liveEval ? liveEval.failedReasons : [];
 
+            const startedAtMs =
+                drakoState.activeTest?.orderId === activeCard.orderId &&
+                drakoState.activeTest?.lotId === activeCard.lotId &&
+                drakoState.activeTest?.startedAt
+                    ? new Date(drakoState.activeTest.startedAt).getTime()
+                    : null;
+            const durationSec = startedAtMs ? Math.max(1, Math.round((Date.now() - startedAtMs) / 1000)) : activeCard.test?.durationSec;
+
             const testRecord: LabLotTest = {
                 id: activeCard.test?.id || `lt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                 orderId: activeCard.orderId,
@@ -367,11 +445,33 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
                 failedReasons,
                 operatorLab: currentUser?.username || 'Laboratório',
                 notes: fNotes.trim() || undefined,
+                durationSec,
                 updatedAt: new Date().toISOString(),
             };
 
             const nextTests = await upsertLabLotTestAndSyncQlp(testRecord, tests);
             setTests(nextTests);
+
+            // Libera a DRAKO após finalizar o ensaio
+            if (drakoState.status === 'testing') {
+                await updateDrako({
+                    ...drakoState,
+                    status: 'idle',
+                    activeTest: null,
+                });
+            }
+
+            // Alerta imediato no celular (ntfy) se o ensaio reprovou (NC)
+            if (!approved) {
+                notifyLabRejected(
+                    activeCard.orderNumber,
+                    activeCard.lote,
+                    activeCard.targetBitola,
+                    failedReasons,
+                    currentUser?.username || 'Laboratório'
+                );
+            }
+
             setActiveCard(null);
             showToast(
                 'success',
@@ -532,28 +632,116 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
                 </div>
             )}
 
-            {/* Flow Banner */}
-            <div className="bg-gradient-to-r from-[#0F3F5C] to-[#1a557a] text-white rounded-2xl p-4 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-                <div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
-                        Fluxo Kanban Integrado • MTO 001 + ABNT NBR 7480 + QLP
+            {/* DRAKO Live Station Panel */}
+            <div className="bg-gradient-to-r from-[#0a1929] via-[#0F3F5C] to-[#134e6f] text-white rounded-2xl p-4 shadow-md border border-sky-400/20 space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                    <div className="flex items-start sm:items-center gap-3">
+                        <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0 border ${
+                            drakoState.status === 'testing'
+                                ? 'bg-sky-500/25 border-sky-300/60 animate-pulse'
+                                : drakoState.status === 'stopped'
+                                    ? 'bg-rose-500/25 border-rose-400/60'
+                                    : columns.waiting_lab.length > 0
+                                        ? 'bg-amber-500/25 border-amber-300/60'
+                                        : 'bg-emerald-500/25 border-emerald-300/60'
+                        }`}>
+                            🔬
+                        </div>
+                        <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-[11px] font-black uppercase tracking-wider text-sky-200">
+                                    ESTAÇÃO DRAKO • LABORATÓRIO AO VIVO
+                                </span>
+                                {drakoState.status === 'testing' && drakoState.activeTest ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-sky-400 text-slate-950 text-[10px] font-black uppercase">
+                                        🔵 ENSAIANDO • {formatClock(nowMs - new Date(drakoState.activeTest.startedAt).getTime())}
+                                    </span>
+                                ) : drakoState.status === 'stopped' && drakoState.stopInfo ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black uppercase">
+                                        🔴 PARADA ({drakoState.stopInfo.reason}) • {formatClock(nowMs - new Date(drakoState.stopInfo.startedAt).getTime())}
+                                    </span>
+                                ) : columns.waiting_lab.length > 0 ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
+                                        🟡 {columns.waiting_lab.length} LOTE(S) NA FILA
+                                    </span>
+                                ) : (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-black uppercase">
+                                        🟢 EM DIA / DISPONÍVEL
+                                    </span>
+                                )}
+                            </div>
+                            <h2 className="text-base sm:text-lg font-extrabold !text-white mt-0.5">
+                                {drakoState.status === 'testing' && drakoState.activeTest
+                                    ? `Testando Lote ${drakoState.activeTest.lote} (OP #${drakoState.activeTest.orderNumber} • Ø ${drakoState.activeTest.targetBitola}mm)`
+                                    : drakoState.status === 'stopped' && drakoState.stopInfo
+                                        ? `DRAKO Indisponível: ${drakoState.stopInfo.reason}`
+                                        : '1. Trefila Produz & Pesa → 2. Laboratório DRAKO → 3. Ficha OP & QLP'}
+                            </h2>
+                        </div>
                     </div>
-                    <h2 className="text-lg font-extrabold !text-white">
-                        1. Trefila Produz &amp; Pesa → 2. Laboratório Ensaia → 3. Preenche OP &amp; QLP Automaticamente
-                    </h2>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {drakoState.status === 'testing' && (
+                            <button
+                                onClick={() => updateDrako({ ...drakoState, status: 'idle', activeTest: null })}
+                                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition cursor-pointer"
+                            >
+                                ⏹️ Cancelar Cronômetro
+                            </button>
+                        )}
+                        {drakoState.status === 'stopped' ? (
+                            <button
+                                onClick={() => updateDrako({ ...drakoState, status: 'idle', stopInfo: null })}
+                                className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-extrabold transition cursor-pointer"
+                            >
+                                🟢 Retomar DRAKO
+                            </button>
+                        ) : (
+                            <button
+                                onClick={() => setIsStopModalOpen(true)}
+                                className="px-3 py-1.5 rounded-xl bg-rose-500/80 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer"
+                            >
+                                ⏸️ Parada / Calibração
+                            </button>
+                        )}
+                        <button
+                            onClick={() => loadAll(true)}
+                            disabled={refreshing}
+                            className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                        >
+                            {refreshing ? 'Atualizando...' : '🔄 Atualizar'}
+                        </button>
+                    </div>
                 </div>
-                <button
-                    onClick={() => loadAll(true)}
-                    disabled={refreshing}
-                    className="self-start lg:self-center px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
-                >
-                    {refreshing ? 'Atualizando...' : '🔄 Atualizar Fila'}
-                </button>
+
+                {/* Live KPIs Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-white/15 text-xs">
+                    <div className="bg-black/25 rounded-xl px-3 py-2">
+                        <span className="text-[10px] text-sky-200/80 uppercase font-bold block">Ensaios Hoje</span>
+                        <strong className="text-base font-black text-white">{todayStats.total}</strong>
+                    </div>
+                    <div className="bg-black/25 rounded-xl px-3 py-2">
+                        <span className="text-[10px] text-emerald-300/90 uppercase font-bold block">Aprovados Hoje</span>
+                        <strong className="text-base font-black text-emerald-300">
+                            {todayStats.approved} {todayStats.total > 0 ? `(${Math.round((todayStats.approved / todayStats.total) * 100)}%)` : ''}
+                        </strong>
+                    </div>
+                    <div className="bg-black/25 rounded-xl px-3 py-2">
+                        <span className="text-[10px] text-rose-300/90 uppercase font-bold block">Reprovados (NC)</span>
+                        <strong className="text-base font-black text-rose-300">{todayStats.rejected}</strong>
+                    </div>
+                    <div className="bg-black/25 rounded-xl px-3 py-2">
+                        <span className="text-[10px] text-amber-200/90 uppercase font-bold block">Tempo Médio Ensaio</span>
+                        <strong className="text-base font-black text-amber-200">
+                            {todayStats.avgSec > 0 ? formatClock(todayStats.avgSec * 1000) : '—'}
+                        </strong>
+                    </div>
+                </div>
             </div>
 
             {/* Filter Bar */}
             <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex flex-wrap items-center gap-2.5">
-                <div className="relative flex-1 min-w-[200px] max-w-xs">
+                <div className="relative flex-1 min-w-[180px] max-w-xs">
                     <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                     <input
                         type="text"
@@ -561,6 +749,21 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
                         onChange={e => setSearchTerm(e.target.value)}
                         placeholder="Buscar lote, corrida ou OP..."
                         className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-[#0F3F5C]"
+                    />
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-sky-50 border border-sky-200 rounded-xl px-2.5 py-1">
+                    <span className="text-[11px] font-extrabold text-[#0F3F5C] whitespace-nowrap">OPs a partir de:</span>
+                    <input
+                        type="date"
+                        value={drakoState.kanbanStartDate}
+                        onChange={e => {
+                            if (e.target.value) {
+                                updateDrako({ ...drakoState, kanbanStartDate: e.target.value });
+                            }
+                        }}
+                        className="text-xs font-bold text-[#0F3F5C] bg-transparent outline-none cursor-pointer"
+                        title="Mostra somente OPs a partir desta data (mantém a fila limpa sem lotes antigos)"
                     />
                 </div>
 
@@ -924,6 +1127,65 @@ const LabKanbanBoard: React.FC<LabKanbanBoardProps> = ({ currentUser }) => {
                                 </div>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+            {/* MODAL: PARADA / CALIBRAÇÃO DRAKO */}
+            {isStopModalOpen && (
+                <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden">
+                        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                            <h3 className="text-base font-extrabold text-rose-700">⏸️ Registrar Parada — DRAKO</h3>
+                            <button onClick={() => setIsStopModalOpen(false)} className="p-1 text-slate-400 hover:bg-slate-100 rounded-lg">
+                                <XIcon className="h-5 w-5" />
+                            </button>
+                        </div>
+                        <div className="p-5 space-y-4">
+                            <div>
+                                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Motivo da Parada / Indisponibilidade</label>
+                                <select
+                                    value={stopReason}
+                                    onChange={e => setStopReason(e.target.value)}
+                                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white font-semibold"
+                                >
+                                    <option value="Calibração">Calibração</option>
+                                    <option value="Manutenção Preventiva">Manutenção Preventiva</option>
+                                    <option value="Manutenção Corretiva / Garra">Manutenção Corretiva / Garra</option>
+                                    <option value="Aguardando Amostra">Aguardando Amostra</option>
+                                    <option value="Intervalo / Turno">Intervalo / Turno</option>
+                                    <option value="Outro">Outro</option>
+                                </select>
+                            </div>
+                            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsStopModalOpen(false)}
+                                    className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100"
+                                >
+                                    Cancelar
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={async () => {
+                                        await updateDrako({
+                                            ...drakoState,
+                                            status: 'stopped',
+                                            activeTest: null,
+                                            stopInfo: {
+                                                reason: stopReason,
+                                                operator: currentUser?.username || 'Laboratório',
+                                                startedAt: new Date().toISOString(),
+                                            },
+                                        });
+                                        setIsStopModalOpen(false);
+                                        showToast('success', `DRAKO marcada como parada (${stopReason}).`);
+                                    }}
+                                    className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold"
+                                >
+                                    Confirmar Parada
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             )}

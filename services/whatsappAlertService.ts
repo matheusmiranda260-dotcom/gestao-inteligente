@@ -331,6 +331,29 @@ export const notifyMachineResumed = (
         .catch(() => {});
 };
 
+export const notifyLabRejected = (
+    orderNumber: string,
+    lote: string,
+    targetBitola: string,
+    failedReasons: string[],
+    operatorLab?: string
+): void => {
+    fetchWhatsAppAlertConfig()
+        .then((cfg) => {
+            if (!cfg.enabled || !cfg.topic) return;
+            const timeStr = formatNowTimeBr();
+            const reasonsText = failedReasons.length > 0 ? failedReasons.join(', ') : 'Fora da norma NBR 7480';
+            dispatchPushAlert({
+                topic: cfg.topic,
+                title: `🔴 NC Laboratório DRAKO • Lote ${lote}`,
+                message: `OP #${orderNumber} | Ø ${targetBitola}mm\nMotivo: ${reasonsText}\nTécnico: ${operatorLab || 'Laboratório'} • ⏰ ${timeStr}`,
+                priority: 4,
+                tags: ['rotating_light', 'test_tube'],
+            });
+        })
+        .catch(() => {});
+};
+
 export const sendTestWhatsAppAlert = async (
     topic: string
 ): Promise<{ ok: boolean; error?: string }> => {
