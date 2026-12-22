@@ -1941,13 +1941,50 @@ export const TrelicaPackagesOperatorPanel: React.FC<TrelicaPackagesOperatorPanel
                                         if (onOpenFullSheet) onOpenFullSheet();
                                         else setShowFullSheetModal(true);
                                     }}
-                                    className="text-[10px] font-black uppercase text-indigo-700 hover:underline cursor-pointer"
+                                    className="hidden sm:inline-block text-[10px] font-black uppercase text-indigo-700 hover:underline cursor-pointer"
                                 >
                                     Ver Planilha Completa ➔
                                 </button>
                             </div>
 
-                            <div className="max-h-[165px] overflow-y-auto space-y-1 pr-0.5">
+                            {/* Mobile: Pacotes em linha verde compacta (idêntico à Malha: Nº Pacote • Qtd Peças • Peso • OK) */}
+                            <div className="flex flex-col gap-1.5 sm:hidden">
+                                {[...computed.computedRows].reverse().map(row => (
+                                    <div
+                                        key={row.id}
+                                        className="bg-emerald-50 border border-emerald-300 rounded-xl px-2 py-1.5 flex items-center justify-between gap-1.5 w-full max-w-full overflow-hidden"
+                                    >
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                            <span className="px-1.5 py-0.5 rounded bg-[#1F3864] text-white font-black font-mono text-[10px] uppercase shrink-0">
+                                                {row.packageCode.toUpperCase()}
+                                            </span>
+                                            <span className="text-[11px] font-black text-slate-800 whitespace-nowrap tabular-nums">
+                                                {row.quantity} pçs
+                                            </span>
+                                            <span className="text-emerald-400 text-[10px]">•</span>
+                                            <span className="text-[11px] font-black text-emerald-900 whitespace-nowrap tabular-nums">
+                                                {(row.measuredPackageWeight ?? row.packageWeightKg).toFixed(0)} kg
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                            <span className="px-1 py-0.5 rounded bg-emerald-600 text-white text-[8px] font-black uppercase leading-none">
+                                                OK
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDeletePackage(row.id)}
+                                                className="p-1 text-rose-500 hover:bg-rose-100 rounded text-[10px] font-black leading-none"
+                                                title="Excluir pacote"
+                                            >
+                                                ✕
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {/* Desktop: Lista editável */}
+                            <div className="hidden sm:block max-h-[165px] overflow-y-auto space-y-1 pr-0.5">
                                 {[...computed.computedRows].reverse().map(row => (
                                     <div
                                         key={row.id}
