@@ -2401,7 +2401,23 @@ const MachineControl: React.FC<MachineControlProps> = ({
     const [pendingGauges, setPendingGauges] = useState<Map<string, string>>(new Map()); // Novo estado para bitolas
     const [pendingPackageWeights, setPendingPackageWeights] = useState<Map<number, string>>(new Map());
     const [justCompletedOrderId, setJustCompletedOrderId] = useState<string | null>(null);
-    const [mobileTab, setMobileTab] = useState<'monitor' | 'lots' | 'work' | 'process' | 'weigh' | 'performance'>((activeMachine && typeof activeMachine === 'string' && activeMachine.startsWith('Treliça')) ? 'lots' : 'monitor');
+    const [mobileTab, setMobileTab] = useState<'monitor' | 'lots' | 'work' | 'process' | 'weigh' | 'performance'>(
+        (activeMachine && typeof activeMachine === 'string' && activeMachine.startsWith('Treliça'))
+            ? 'lots'
+            : (activeMachine && typeof activeMachine === 'string' && activeMachine.startsWith('Trefila'))
+                ? 'process'
+                : 'monitor'
+    );
+    const [showLotQueueModal, setShowLotQueueModal] = useState(false);
+    const [lotQueueSearch, setLotQueueSearch] = useState('');
+
+    useEffect(() => {
+        if (activeMachine && typeof activeMachine === 'string' && activeMachine.startsWith('Trefila')) {
+            if (mobileTab === 'monitor' || mobileTab === 'performance') {
+                setMobileTab('process');
+            }
+        }
+    }, [activeMachine, mobileTab]);
     const [managerOverrideData, setManagerOverrideData] = useState<{
         packageNumber: number;
         quantity: number;
@@ -4966,7 +4982,95 @@ const MachineControl: React.FC<MachineControlProps> = ({
             {view === 'in_progress' && (
                 <>
                     {/* Mobile Tab Switcher */}
-                    {(activeOrder || postProductionOrder) && (
+                    {(activeOrder || postProductionOrder) && (() => {
+                        const isTrefilaMobile = activeMachine.startsWith('Trefila');
+                        const pendingWeighCount = completedLots.filter(l => l.finalWeight == null || l.measuredGauge == null).length;
+                        const isActivelySpinning = Boolean(activeLotProcessingData && !activeLotProcessingData.isPaused);
+
+                        if (isTrefilaMobile) {
+                            return (
+                                <div className="md:hidden mb-3 space-y-2 w-full max-w-full">
+                                    {/* Barra enxuta de 2 abas: Processar & Pesagem */}
+                                    <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1.5 rounded-2xl border border-slate-200 shadow-inner w-full">
+                                        <button
+                                            type="button"
+                                            onClick={() => setMobileTab('process')}
+                                            className={`flex items-center justify-center gap-2 py-3 px-2 rounded-xl font-black text-xs uppercase tracking-tight transition-all duration-200 relative ${
+                                                mobileTab === 'process'
+                                                    ? 'bg-[#0F3F5C] text-white shadow-md'
+                                                    : 'text-slate-600 hover:bg-white/60'
+                                            }`}
+                                        >
+                                            <CogIcon
+                                                className={`h-4 w-4 shrink-0 ${
+                                                    isActivelySpinning
+                                                        ? `animate-spin ${mobileTab === 'process' ? 'text-emerald-300' : 'text-emerald-600'}`
+                                                        : mobileTab === 'process'
+                                                            ? 'text-sky-300'
+                                                            : 'text-slate-400'
+                                                }`}
+                                            />
+                                            <span className="truncate">Processar</span>
+                                            {!activeLotProcessingData && waitingLots.length > 0 && (
+                                                <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black animate-pulse shrink-0">
+                                                    {waitingLots.length}
+                                                </span>
+                                            )}
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => setMobileTab('weigh')}
+                                            className={`flex items-center justify-center gap-2 py-3 px-2 rounded-xl font-black text-xs uppercase tracking-tight transition-all duration-200 relative ${
+                                                mobileTab === 'weigh'
+                                                    ? 'bg-[#0F3F5C] text-white shadow-md'
+                                                    : pendingWeighCount > 0
+                                                        ? 'bg-amber-50 text-amber-900 border border-amber-300'
+                                                        : 'text-slate-600 hover:bg-white/60'
+                                            }`}
+                                        >
+                                            <ScaleIcon
+                                                className={`h-4 w-4 shrink-0 ${
+                                                    pendingWeighCount > 0
+                                                        ? 'text-amber-500 animate-bounce'
+                                                        : mobileTab === 'weigh'
+                                                            ? 'text-sky-300'
+                                                            : 'text-slate-400'
+                                                }`}
+                                            />
+                                            <span className="truncate">Pesagem</span>
+                                            {pendingWeighCount > 0 && (
+                                                <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black animate-pulse shadow-sm shrink-0">
+                                                    {pendingWeighCount}
+                                                </span>
+                                            )}
+                                        </button>
+                                    </div>
+
+                                    {/* Faixa compacta responsiva de informações da OP */}
+                                    {activeOrder && (
+                                        <div className="grid grid-cols-3 gap-1.5 w-full">
+                                            <div className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-center min-w-0">
+                                                <span className="block text-[9px] font-bold text-slate-400 uppercase leading-none">OP</span>
+                                                <span className="block text-xs font-black text-[#0F3F5C] truncate mt-0.5">#{activeOrder.orderNumber}</span>
+                                            </div>
+                                            <div className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-center min-w-0">
+                                                <span className="block text-[9px] font-bold text-slate-400 uppercase leading-none">Bitola</span>
+                                                <span className="block text-xs font-black text-slate-800 truncate mt-0.5">{activeOrder.targetBitola} mm</span>
+                                            </div>
+                                            <div className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-center min-w-0">
+                                                <span className="block text-[9px] font-bold text-slate-400 uppercase leading-none">Fila / Pes.</span>
+                                                <span className="block text-xs font-black text-slate-800 truncate mt-0.5">
+                                                    {waitingLots.length} / {completedLots.length - pendingWeighCount}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        }
+
+                        return (
                         <div className="flex md:hidden mb-2 bg-slate-100 p-1 rounded-2xl border border-slate-200 shadow-inner">
                             <button
                                 onClick={() => setMobileTab('monitor')}
@@ -4975,7 +5079,7 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                 <ChartBarIcon className={`h-3.5 w-3.5 ${mobileTab === 'monitor' ? 'text-indigo-500' : 'text-slate-400'}`} />
                                 PAINEL
                             </button>
-                            {activeMachine.startsWith('Trefila') || activeMachine.startsWith('Desbobinadeira') ? (
+                            {activeMachine.startsWith('Desbobinadeira') ? (
                                 <>
                                     <button
                                         onClick={() => setMobileTab('process')}
@@ -5042,7 +5146,8 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                 Performance
                             </button>
                         </div>
-                    )}
+                        );
+                    })()}
 
                     {activeOrder ? (
                         <>
@@ -5851,10 +5956,27 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                 );
                                             })()}
 
-                                            <div className={`bg-white p-6 rounded-2xl shadow-sm ${mobileTab !== 'process' ? 'hidden lg:block' : 'animate-fade-in'}`}>
-                                                <h3 className="text-xl font-bold text-slate-800 mb-4 flex items-center gap-2">
-                                                    <CogIcon className="h-6 w-6 text-slate-400" /> Lote em Processamento
-                                                </h3>
+                                            <div className={`bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100 w-full max-w-full overflow-hidden ${mobileTab !== 'process' ? 'hidden lg:block' : 'animate-fade-in'}`}>
+                                                <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+                                                    <h3 className="text-base sm:text-xl font-black text-slate-800 flex items-center gap-2 min-w-0">
+                                                        <CogIcon
+                                                            className={`h-5 w-5 sm:h-6 sm:w-6 shrink-0 ${
+                                                                activeLotProcessingData && !activeLotProcessingData.isPaused
+                                                                    ? 'text-emerald-600 animate-spin'
+                                                                    : activeLotProcessingData?.isPaused
+                                                                        ? 'text-amber-500'
+                                                                        : 'text-slate-400'
+                                                            }`}
+                                                        />
+                                                        <span className="truncate">Lote em Processamento</span>
+                                                    </h3>
+                                                    {activeLotProcessingData && !activeLotProcessingData.isPaused && (
+                                                        <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase">
+                                                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                                                            Ativo
+                                                        </span>
+                                                    )}
+                                                </div>
                                                 {activeLotProcessingData ? (
                                                     <div className={`p-6 border rounded-xl transition-all duration-500 ${activeLotProcessingData.isDelayed ? 'bg-red-50 border-red-200 shadow-sm shadow-red-100' : 'bg-gradient-to-br from-indigo-50 to-blue-50 border-indigo-100'}`}>
                                                         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -5914,56 +6036,219 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                         </div>
                                                     </div>
                                                 ) : (
-                                                    <div className="text-center text-slate-400 py-12 p-4 bg-slate-50 rounded-xl border border-dashed border-slate-300">
-                                                        <h4 className="font-medium text-lg">Nenhum lote sendo processado</h4>
-                                                        <p className="text-sm mt-1">Selecione um lote da fila abaixo para iniciar.</p>
+                                                    <div className="text-center text-slate-500 py-7 px-4 bg-slate-50 rounded-2xl border-2 border-dashed border-slate-300 space-y-3">
+                                                        <h4 className="font-black text-base text-slate-700">Nenhum lote em processamento</h4>
+                                                        <p className="text-xs text-slate-500">Toque na fila abaixo para iniciar o próximo lote.</p>
                                                     </div>
                                                 )}
                                             </div>
 
-                                            <div className={`bg-white p-6 rounded-2xl shadow-sm ${mobileTab !== 'process' ? 'hidden lg:block' : 'animate-fade-in'}`}>
-                                                <div className="flex justify-between items-center mb-4 flex-wrap gap-2">
-                                                    <div>
-                                                        <h3 className="text-lg font-bold text-slate-700">Fila de Lotes (Matéria-Prima)</h3>
-                                                        <p className="text-xs text-slate-400">Lotes de Fio Máquina reservados para processamento nesta ordem</p>
-                                                    </div>
+                                            <div className={`bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100 w-full max-w-full ${mobileTab !== 'process' ? 'hidden lg:block' : 'animate-fade-in'}`}>
+                                                {/* Mobile: Cartão clicável com alerta piscando que abre o Modal da Fila */}
+                                                <div className="md:hidden">
                                                     <button
                                                         type="button"
-                                                        onClick={handleOpenAddLots}
-                                                        className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-md shadow-indigo-900/20 transition active:scale-95 cursor-pointer"
-                                                        title="Acrescentar mais lotes do estoque à Ordem em Produção para aumentar a meta a produzir"
+                                                        onClick={() => setShowLotQueueModal(true)}
+                                                        className={`w-full p-4 rounded-2xl border-2 flex items-center justify-between gap-3 transition active:scale-[0.98] cursor-pointer text-left ${
+                                                            waitingLots.length > 0 && !activeLotProcessingData
+                                                                ? 'bg-amber-50 border-amber-400 shadow-md shadow-amber-100'
+                                                                : waitingLots.length > 0
+                                                                    ? 'bg-sky-50/70 border-sky-200'
+                                                                    : 'bg-slate-50 border-slate-200'
+                                                        }`}
                                                     >
-                                                        <span className="text-sm">➕</span>
-                                                        <span>Adicionar Lotes à OP (Gestor)</span>
+                                                        <div className="flex items-center gap-3 min-w-0">
+                                                            <div className={`relative w-11 h-11 rounded-xl flex items-center justify-center text-xl shrink-0 ${
+                                                                waitingLots.length > 0 ? 'bg-amber-500/15 border border-amber-300' : 'bg-slate-200/70'
+                                                            }`}>
+                                                                📦
+                                                                {waitingLots.length > 0 && (
+                                                                    <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
+                                                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
+                                                                        <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-amber-500 border-2 border-white" />
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-2">
+                                                                    <span className="font-black text-sm text-slate-800 truncate">
+                                                                        Lotes na Fila
+                                                                    </span>
+                                                                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
+                                                                        waitingLots.length > 0
+                                                                            ? 'bg-amber-500 text-white animate-pulse'
+                                                                            : 'bg-slate-200 text-slate-600'
+                                                                    }`}>
+                                                                        {waitingLots.length}
+                                                                    </span>
+                                                                </div>
+                                                                <p className="text-[11px] text-slate-500 font-semibold truncate mt-0.5">
+                                                                    {waitingLots.length > 0
+                                                                        ? 'Toque para selecionar o próximo lote'
+                                                                        : 'Nenhum lote aguardando na fila'}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                        <span className="text-xl font-black text-slate-400 shrink-0">›</span>
                                                     </button>
                                                 </div>
-                                                <div className="overflow-x-auto">
-                                                    {waitingLots.length > 0 ? (
-                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                                            {waitingLots.map(lot => (
-                                                                <div key={lot.id} className="p-4 border border-slate-200 rounded-xl hover:border-indigo-300 hover:shadow-md transition bg-slate-50 group">
-                                                                    <div className="flex justify-between items-start mb-3">
-                                                                        <span className="font-bold text-slate-700 text-lg">{lot.internalLot}</span>
-                                                                        <span className="text-xs bg-white border border-slate-200 px-2 py-1 rounded-md font-mono">{lot.initialQuantity?.toFixed(1) || '-'} kg</span>
-                                                                    </div>
-                                                                    <button
-                                                                        onClick={() => handleStartProcessingLot(lot.id)}
-                                                                        disabled={!!activeLotProcessingData || isEmergencyStopped || (!hasActiveShift && !isGestor)}
-                                                                        className="w-full bg-white border-2 border-slate-200 text-slate-600 group-hover:border-indigo-500 group-hover:text-indigo-600 font-bold py-2 px-4 rounded-lg text-sm transition disabled:opacity-50 disabled:cursor-not-allowed">
-                                                                        Processar
-                                                                    </button>
-                                                                </div>
-                                                            ))}
+
+                                                {/* Desktop: mantém a grade completa */}
+                                                <div className="hidden md:block">
+                                                    <div className="flex justify-between items-center mb-4 flex-wrap gap-2">
+                                                        <div>
+                                                            <h3 className="text-lg font-bold text-slate-700">Fila de Lotes (Matéria-Prima)</h3>
+                                                            <p className="text-xs text-slate-400">Lotes de Fio Máquina reservados para processamento nesta ordem</p>
                                                         </div>
-                                                    ) : (
-                                                        <p className="text-center text-slate-500 py-6">Nenhum lote aguardando.</p>
-                                                    )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleOpenAddLots}
+                                                            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-md shadow-indigo-900/20 transition active:scale-95 cursor-pointer"
+                                                            title="Acrescentar mais lotes do estoque à Ordem em Produção para aumentar a meta a produzir"
+                                                        >
+                                                            <span className="text-sm">➕</span>
+                                                            <span>Adicionar Lotes à OP (Gestor)</span>
+                                                        </button>
+                                                    </div>
+                                                    <div className="overflow-x-auto">
+                                                        {waitingLots.length > 0 ? (
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                                                {waitingLots.map(lot => (
+                                                                    <div key={lot.id} className="p-4 border border-slate-200 rounded-xl hover:border-indigo-300 hover:shadow-md transition bg-slate-50 group">
+                                                                        <div className="flex justify-between items-start mb-3">
+                                                                            <span className="font-bold text-slate-700 text-lg">{lot.internalLot}</span>
+                                                                            <span className="text-xs bg-white border border-slate-200 px-2 py-1 rounded-md font-mono">{lot.initialQuantity?.toFixed(1) || '-'} kg</span>
+                                                                        </div>
+                                                                        <button
+                                                                            onClick={() => handleStartProcessingLot(lot.id)}
+                                                                            disabled={!!activeLotProcessingData || isEmergencyStopped || (!hasActiveShift && !isGestor)}
+                                                                            className="w-full bg-white border-2 border-slate-200 text-slate-600 group-hover:border-indigo-500 group-hover:text-indigo-600 font-bold py-2 px-4 rounded-lg text-sm transition disabled:opacity-50 disabled:cursor-not-allowed">
+                                                                            Processar
+                                                                        </button>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        ) : (
+                                                            <p className="text-center text-slate-500 py-6">Nenhum lote aguardando.</p>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             </div>
 
-                                            <div className={`bg-white p-4 md:p-6 rounded-2xl shadow-sm ${mobileTab !== 'weigh' ? 'hidden lg:block' : 'animate-fade-in'}`}>
-                                                <h3 className="text-lg font-bold text-slate-700 mb-4">Lotes Finalizados</h3>
-                                                <div className="overflow-x-auto max-h-80">
+                                            {/* MODAL: SELECIONAR PRÓXIMO LOTE DA FILA (MOBILE) */}
+                                            {showLotQueueModal && (
+                                                <div
+                                                    className="fixed inset-0 z-[130] bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                                                    onClick={() => setShowLotQueueModal(false)}
+                                                >
+                                                    <div
+                                                        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[85vh] flex flex-col overflow-hidden"
+                                                        onClick={e => e.stopPropagation()}
+                                                    >
+                                                        <div className="px-5 py-4 bg-[#0F3F5C] text-white flex items-center justify-between">
+                                                            <div>
+                                                                <h3 className="text-base font-black uppercase tracking-tight">
+                                                                    📦 Fila de Lotes ({waitingLots.length})
+                                                                </h3>
+                                                                <p className="text-[11px] text-sky-200">
+                                                                    Selecione o próximo rolo para iniciar
+                                                                </p>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setShowLotQueueModal(false)}
+                                                                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white font-black flex items-center justify-center"
+                                                            >
+                                                                ✕
+                                                            </button>
+                                                        </div>
+
+                                                        <div className="p-3 border-b border-slate-100 bg-slate-50 flex items-center gap-2">
+                                                            <input
+                                                                type="text"
+                                                                value={lotQueueSearch}
+                                                                onChange={e => setLotQueueSearch(e.target.value)}
+                                                                placeholder="Buscar nº do lote..."
+                                                                className="flex-1 px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl outline-none focus:border-[#0F3F5C] font-bold"
+                                                            />
+                                                            {isGestor && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setShowLotQueueModal(false);
+                                                                        handleOpenAddLots();
+                                                                    }}
+                                                                    className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black shrink-0"
+                                                                >
+                                                                    ➕ Lotes
+                                                                </button>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="p-4 overflow-y-auto space-y-2.5 flex-1">
+                                                            {activeLotProcessingData && (
+                                                                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+                                                                    ⚠️ Finalize o lote atual ({activeLotProcessingData.lotInfo?.internalLot || activeLotProcessingData.lotId}) antes de iniciar outro.
+                                                                </div>
+                                                            )}
+                                                            {waitingLots.filter(l => !lotQueueSearch.trim() || String(l.internalLot || '').toLowerCase().includes(lotQueueSearch.trim().toLowerCase())).length === 0 ? (
+                                                                <div className="text-center py-8 text-slate-400 text-sm font-semibold">
+                                                                    Nenhum lote encontrado na fila.
+                                                                </div>
+                                                            ) : (
+                                                                waitingLots
+                                                                    .filter(l => !lotQueueSearch.trim() || String(l.internalLot || '').toLowerCase().includes(lotQueueSearch.trim().toLowerCase()))
+                                                                    .map(lot => (
+                                                                        <div
+                                                                            key={lot.id}
+                                                                            className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3"
+                                                                        >
+                                                                            <div className="min-w-0">
+                                                                                <div className="font-black text-base text-slate-800 truncate">
+                                                                                    {lot.internalLot}
+                                                                                </div>
+                                                                                <div className="text-xs font-bold text-slate-500">
+                                                                                    {lot.initialQuantity?.toFixed(0) || '-'} kg {lot.supplier ? `• ${lot.supplier}` : ''}
+                                                                                </div>
+                                                                            </div>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => {
+                                                                                    setShowLotQueueModal(false);
+                                                                                    setLotQueueSearch('');
+                                                                                    handleStartProcessingLot(lot.id);
+                                                                                }}
+                                                                                disabled={!!activeLotProcessingData || isEmergencyStopped || (!hasActiveShift && !isGestor)}
+                                                                                className="px-4 py-2.5 rounded-xl bg-[#0F3F5C] hover:bg-[#1a557a] text-white font-black text-xs uppercase tracking-wide shadow-sm active:scale-95 disabled:opacity-40 shrink-0"
+                                                                            >
+                                                                                ▶️ Processar
+                                                                            </button>
+                                                                        </div>
+                                                                    ))
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            <div className={`bg-white p-4 md:p-6 rounded-2xl shadow-sm border border-slate-100 w-full max-w-full ${mobileTab !== 'weigh' ? 'hidden lg:block' : 'animate-fade-in'}`}>
+                                                {(() => {
+                                                    const pendingWeighCount = completedLots.filter(l => l.finalWeight == null || l.measuredGauge == null).length;
+                                                    return (
+                                                        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                                                            <h3 className="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
+                                                                <ScaleIcon className="h-5 w-5 text-[#0F3F5C]" />
+                                                                <span>Pesagem de Lotes</span>
+                                                            </h3>
+                                                            {pendingWeighCount > 0 && (
+                                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500 text-white text-[11px] font-black uppercase animate-pulse shadow-sm">
+                                                                    ⚠️ {pendingWeighCount} p/ pesar
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })()}
+                                                <div className="overflow-x-auto sm:max-h-80">
                                                     {/* Desktop Table */}
                                                     <table className="w-full text-sm hidden sm:table border-separate border-spacing-0">
                                                         <thead className="bg-slate-50 text-left sticky top-0 z-10">
