@@ -291,100 +291,118 @@ const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUs
         const H = (canvas.height = window.innerHeight);
 
         const particles: Particle[] = [];
+        const rings: { x: number; y: number; r: number; maxR: number; color: string; alpha: number }[] = [];
 
-        if (celebration.pillar === 'seguranca') {
-            // SHOW 1: Explosão radial verde-esmeralda + escudos e checks
-            const colors = ['#10b981', '#34d399', '#2dd4bf', '#ffffff', '#a7f3d0'];
-            for (let i = 0; i < 85; i++) {
-                const angle = (Math.PI * 2 * i) / 85 + (Math.random() - 0.5) * 0.25;
-                const speed = 4 + Math.random() * 10;
-                const isEmoji = i % 9 === 0;
-                particles.push({
-                    x: W / 2,
-                    y: H / 2,
-                    vx: Math.cos(angle) * speed,
-                    vy: Math.sin(angle) * speed - 2,
-                    size: isEmoji ? 22 : 6 + Math.random() * 6,
-                    color: colors[i % colors.length],
-                    rotation: Math.random() * Math.PI * 2,
-                    vRot: (Math.random() - 0.5) * 0.25,
-                    alpha: 1,
-                    gravity: 0.16,
-                    shape: isEmoji ? 'emoji' : i % 2 === 0 ? 'circle' : 'rect',
-                    emoji: i % 18 === 0 ? '🛡️' : '✅',
-                });
-            }
-        } else if (celebration.pillar === 'organizacao') {
-            // SHOW 2: Chuva de estrelas douradas e azuis brilhantes do topo
-            const colors = ['#38bdf8', '#0ea5e9', '#facc15', '#fef08a', '#ffffff'];
-            for (let i = 0; i < 95; i++) {
-                const isEmoji = i % 11 === 0;
-                particles.push({
-                    x: Math.random() * W,
-                    y: -20 - Math.random() * 180,
-                    vx: (Math.random() - 0.5) * 3,
-                    vy: 4 + Math.random() * 6,
-                    size: isEmoji ? 22 : 7 + Math.random() * 6,
-                    color: colors[i % colors.length],
-                    rotation: Math.random() * Math.PI * 2,
-                    vRot: (Math.random() - 0.5) * 0.2,
-                    alpha: 1,
-                    gravity: 0.1,
-                    shape: isEmoji ? 'emoji' : 'star',
-                    emoji: i % 22 === 0 ? '✨' : '⭐',
-                });
-            }
-        } else if (celebration.pillar === 'metas') {
-            // SHOW 3: Fogos de artifício duplos dourado/laranja/vermelho!
-            const colors = ['#f59e0b', '#fbbf24', '#fb923c', '#ef4444', '#fef08a', '#ffffff'];
-            const centers = [
-                { x: W * 0.3, y: H * 0.35 },
-                { x: W * 0.7, y: H * 0.3 },
-                { x: W * 0.5, y: H * 0.5 },
-            ];
-            centers.forEach((c, cIdx) => {
-                for (let i = 0; i < 38; i++) {
-                    const angle = Math.random() * Math.PI * 2;
-                    const speed = 3 + Math.random() * 9;
-                    const isEmoji = i === 0 || i === 1;
+        const spawnWave = (wave: number) => {
+            if (celebration.pillar === 'seguranca') {
+                // SHOW 1: Ondas luminosas + explosão radial verde-esmeralda + escudos e checks
+                const colors = ['#10b981', '#34d399', '#2dd4bf', '#ffffff', '#6ee7b7', '#facc15'];
+                const cx = wave === 0 ? W / 2 : wave === 1 ? W * 0.3 : W * 0.7;
+                const cy = wave === 0 ? H * 0.48 : H * 0.38;
+                rings.push({ x: cx, y: cy, r: 10, maxR: Math.max(W, H) * 0.45, color: '#34d399', alpha: 0.85 });
+                for (let i = 0; i < 65; i++) {
+                    const angle = (Math.PI * 2 * i) / 65 + (Math.random() - 0.5) * 0.2;
+                    const speed = 4 + Math.random() * 11;
+                    const isEmoji = i % 8 === 0;
                     particles.push({
-                        x: c.x,
-                        y: c.y,
+                        x: cx,
+                        y: cy,
                         vx: Math.cos(angle) * speed,
-                        vy: Math.sin(angle) * speed,
-                        size: isEmoji ? 24 : 5 + Math.random() * 5,
-                        color: colors[(i + cIdx) % colors.length],
+                        vy: Math.sin(angle) * speed - 2.5,
+                        size: isEmoji ? 28 : 7 + Math.random() * 7,
+                        color: colors[i % colors.length],
                         rotation: Math.random() * Math.PI * 2,
-                        vRot: (Math.random() - 0.5) * 0.3,
+                        vRot: (Math.random() - 0.5) * 0.25,
                         alpha: 1,
                         gravity: 0.14,
-                        shape: isEmoji ? 'emoji' : i % 3 === 0 ? 'star' : 'rect',
-                        emoji: cIdx === 0 ? '🔥' : cIdx === 1 ? '🎯' : '🏆',
+                        shape: isEmoji ? 'emoji' : i % 2 === 0 ? 'star' : 'rect',
+                        emoji: i % 16 === 0 ? '🛡️' : '✅',
                     });
                 }
-            });
-        } else {
-            // SHOW 4 (Crescimento): Canhão duplo de confete colorido + foguetes subindo!
-            const colors = ['#6366f1', '#a855f7', '#ec4899', '#facc15', '#22d3ee', '#10b981'];
-            for (let i = 0; i < 110; i++) {
-                const fromLeft = i % 2 === 0;
-                const isEmoji = i % 14 === 0;
-                particles.push({
-                    x: fromLeft ? 10 : W - 10,
-                    y: H - 20,
-                    vx: (fromLeft ? 1 : -1) * (4 + Math.random() * 11),
-                    vy: -(11 + Math.random() * 10),
-                    size: isEmoji ? 24 : 7 + Math.random() * 6,
-                    color: colors[i % colors.length],
-                    rotation: Math.random() * Math.PI * 2,
-                    vRot: (Math.random() - 0.5) * 0.35,
-                    alpha: 1,
-                    gravity: 0.24,
-                    shape: isEmoji ? 'emoji' : 'rect',
-                    emoji: i % 28 === 0 ? '🚀' : '💪',
+            } else if (celebration.pillar === 'organizacao') {
+                // SHOW 2: Cascata contínua de estrelas douradas e azuis + explosão de brilhos
+                const colors = ['#38bdf8', '#0ea5e9', '#facc15', '#fef08a', '#ffffff', '#7dd3fc'];
+                rings.push({ x: W / 2, y: H * 0.45, r: 10, maxR: Math.max(W, H) * 0.4, color: '#facc15', alpha: 0.75 });
+                for (let i = 0; i < 75; i++) {
+                    const isEmoji = i % 10 === 0;
+                    particles.push({
+                        x: Math.random() * W,
+                        y: -20 - Math.random() * 140,
+                        vx: (Math.random() - 0.5) * 4,
+                        vy: 3.5 + Math.random() * 6.5,
+                        size: isEmoji ? 28 : 8 + Math.random() * 7,
+                        color: colors[i % colors.length],
+                        rotation: Math.random() * Math.PI * 2,
+                        vRot: (Math.random() - 0.5) * 0.22,
+                        alpha: 1,
+                        gravity: 0.08,
+                        shape: isEmoji ? 'emoji' : 'star',
+                        emoji: i % 20 === 0 ? '✨' : '⭐',
+                    });
+                }
+            } else if (celebration.pillar === 'metas') {
+                // SHOW 3: Show de fogos de artifício em cascata (6 explosões sequenciais!)
+                const colors = ['#f59e0b', '#fbbf24', '#fb923c', '#ef4444', '#fef08a', '#ffffff'];
+                const spots = [
+                    { x: W * 0.25, y: H * 0.32, e: '🔥' },
+                    { x: W * 0.75, y: H * 0.28, e: '🎯' },
+                    { x: W * 0.5, y: H * 0.45, e: '🏆' },
+                    { x: W * 0.3, y: H * 0.55, e: '⚡' },
+                    { x: W * 0.72, y: H * 0.52, e: '🔥' },
+                    { x: W * 0.5, y: H * 0.25, e: '🏆' },
+                ];
+                const pair = spots.slice(wave * 2, wave * 2 + 2);
+                pair.forEach((c, cIdx) => {
+                    rings.push({ x: c.x, y: c.y, r: 8, maxR: Math.max(W, H) * 0.35, color: '#fbbf24', alpha: 0.9 });
+                    for (let i = 0; i < 48; i++) {
+                        const angle = Math.random() * Math.PI * 2;
+                        const speed = 3 + Math.random() * 11;
+                        const isEmoji = i < 3;
+                        particles.push({
+                            x: c.x,
+                            y: c.y,
+                            vx: Math.cos(angle) * speed,
+                            vy: Math.sin(angle) * speed,
+                            size: isEmoji ? 28 : 6 + Math.random() * 6,
+                            color: colors[(i + cIdx) % colors.length],
+                            rotation: Math.random() * Math.PI * 2,
+                            vRot: (Math.random() - 0.5) * 0.32,
+                            alpha: 1,
+                            gravity: 0.13,
+                            shape: isEmoji ? 'emoji' : i % 3 === 0 ? 'star' : 'rect',
+                            emoji: c.e,
+                        });
+                    }
                 });
+            } else {
+                // SHOW 4 (Crescimento): 3 rajadas de canhão duplo de confete colorido + foguetes!
+                const colors = ['#6366f1', '#a855f7', '#ec4899', '#facc15', '#22d3ee', '#10b981', '#ffffff'];
+                rings.push({ x: W / 2, y: H * 0.5, r: 10, maxR: Math.max(W, H) * 0.45, color: '#a855f7', alpha: 0.75 });
+                for (let i = 0; i < 85; i++) {
+                    const fromLeft = i % 2 === 0;
+                    const isEmoji = i % 11 === 0;
+                    particles.push({
+                        x: fromLeft ? 12 : W - 12,
+                        y: H - 15,
+                        vx: (fromLeft ? 1 : -1) * (4 + Math.random() * 12),
+                        vy: -(12 + Math.random() * 11),
+                        size: isEmoji ? 28 : 8 + Math.random() * 7,
+                        color: colors[i % colors.length],
+                        rotation: Math.random() * Math.PI * 2,
+                        vRot: (Math.random() - 0.5) * 0.35,
+                        alpha: 1,
+                        gravity: 0.22,
+                        shape: isEmoji ? 'emoji' : i % 4 === 0 ? 'star' : 'rect',
+                        emoji: i % 22 === 0 ? '🚀' : '💪',
+                    });
+                }
             }
-        }
+        };
+
+        // Dispara 3 ondas em sequência para um show longo e impactante!
+        spawnWave(0);
+        const w1 = setTimeout(() => spawnWave(1), 750);
+        const w2 = setTimeout(() => spawnWave(2), 1500);
 
         const drawStar = (cx: number, cy: number, spikes: number, outerR: number, innerR: number) => {
             let rot = (Math.PI / 2) * 3;
@@ -403,19 +421,35 @@ const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUs
 
         let rafId = 0;
         const startTime = performance.now();
-        const DURATION = 1900;
+        const DURATION = 3800;
 
         const animate = (now: number) => {
             const elapsed = now - startTime;
             ctx.clearRect(0, 0, W, H);
 
-            const fadeFactor = elapsed > 1200 ? Math.max(0, 1 - (elapsed - 1200) / 700) : 1;
+            const fadeFactor = elapsed > 2900 ? Math.max(0, 1 - (elapsed - 2900) / 900) : 1;
+
+            // Anéis luminosos expansivos
+            for (const rg of rings) {
+                rg.r += 8;
+                rg.alpha *= 0.94;
+                if (rg.alpha > 0.02 && rg.r < rg.maxR) {
+                    ctx.save();
+                    ctx.globalAlpha = rg.alpha * fadeFactor;
+                    ctx.strokeStyle = rg.color;
+                    ctx.lineWidth = 5;
+                    ctx.beginPath();
+                    ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
 
             for (const p of particles) {
                 p.x += p.vx;
                 p.y += p.vy;
                 p.vy += p.gravity;
-                p.vx *= 0.99;
+                p.vx *= 0.992;
                 p.rotation += p.vRot;
 
                 ctx.save();
@@ -449,7 +483,11 @@ const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUs
         };
 
         rafId = requestAnimationFrame(animate);
-        return () => cancelAnimationFrame(rafId);
+        return () => {
+            clearTimeout(w1);
+            clearTimeout(w2);
+            cancelAnimationFrame(rafId);
+        };
     }, [celebration]);
 
     const handleAcknowledge = () => {
@@ -490,10 +528,15 @@ const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUs
         <>
             {/* Show de Confete / Fogos / Estrelas / Escudos em Tela Cheia (não bloqueia toque) */}
             {celebration && (
-                <div className="fixed inset-0 z-[210] pointer-events-none flex items-center justify-center">
+                <div className="fixed inset-0 z-[210] pointer-events-none flex items-center justify-center p-4">
                     <canvas ref={canvasRef} className="fixed inset-0 w-full h-full" />
-                    <div className="relative z-10 px-6 py-3 rounded-2xl bg-slate-950/85 border-2 border-white/30 text-white font-black text-lg sm:text-2xl tracking-tight shadow-2xl animate-bounce">
-                        {celebration.text}
+                    <div className="relative z-10 px-7 py-4 rounded-3xl bg-slate-950/90 border-2 border-amber-300/60 text-white font-black text-xl sm:text-3xl tracking-tight shadow-[0_0_50px_rgba(251,191,36,0.45)] animate-bounce text-center">
+                        <div>{celebration.text}</div>
+                        {firstName && (
+                            <div className="text-xs sm:text-sm font-extrabold text-amber-300 uppercase tracking-widest mt-1">
+                                Bora fazer acontecer, {firstName}!
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
