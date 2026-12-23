@@ -315,6 +315,7 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
     const [isSavingLotWeight, setIsSavingLotWeight] = useState(false);
     const [showWhatsAppAlertsModal, setShowWhatsAppAlertsModal] = useState(false);
     const [expandedMobileMachine, setExpandedMobileMachine] = useState<string | null>(null);
+    const [showMobileDatePicker, setShowMobileDatePicker] = useState(false);
     const [mobileDayIndex, setMobileDayIndex] = useState<number>(() => {
         const d = new Date().getDay(); // 1=Seg .. 5=Sex
         return d >= 1 && d <= 5 ? d - 1 : 0;
@@ -5638,82 +5639,125 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
 
                 {/* VISÃO MOBILE DEDICADA (Celular < 768px): Cabeçalho Ultra-Enxuto + 1 linha por máquina */}
                 <div className="md:hidden flex-1 flex flex-col bg-[#F1F5F9] overflow-y-auto">
-                    {/* Cabeçalho Compacto Mobile: Semana + Dias em ~68px */}
-                    <div className="sticky top-0 z-20 bg-gradient-to-r from-[#0C2B68] via-[#103E8C] to-[#0A2454] border-b-2 border-orange-500 px-2 pt-1.5 pb-1.5 space-y-1.5 shadow-md">
-                        {/* Linha 1: Navegação de Semana + Botão Alertas */}
-                        <div className="flex items-center justify-between gap-1.5">
-                            <div className="flex items-center gap-1 bg-blue-950/70 px-1 py-0.5 rounded-lg border border-blue-400/25 flex-1 justify-between">
-                                <button
-                                    type="button"
-                                    onClick={() => changeWeek(-1)}
-                                    className="p-1 text-blue-200 active:scale-90"
-                                    title="Semana Anterior"
-                                >
-                                    <ArrowLeftIcon className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={resetToToday}
-                                    className="text-[11px] font-black text-white tracking-wide flex items-center gap-1.5 px-1"
-                                    title="Voltar para Semana Atual"
-                                >
-                                    <span>{formatFriendlyDate(weekDays[0])} a {formatFriendlyDate(weekDays[4])}</span>
-                                    {!isCurrentWeek && (
-                                        <span className="text-[9px] bg-orange-500 text-white px-1.5 py-0.2 rounded-full uppercase">Hoje</span>
-                                    )}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => changeWeek(1)}
-                                    className="p-1 text-blue-200 active:scale-90"
-                                    title="Próxima Semana"
-                                >
-                                    <ChevronRightIcon className="w-3.5 h-3.5" />
-                                </button>
-                            </div>
+                    {/* Cabeçalho Ultra-Fino Mobile (~38px): Mostra só o dia ativo; toca para abrir semana e dias */}
+                    {(() => {
+                        const activeDay = weekDays[mobileDayIndex] || weekDays[0];
+                        const activeDayStr = formatDateString(activeDay);
+                        const todayStr = formatDateString(new Date());
+                        const isActiveToday = activeDayStr === todayStr;
+                        const shortNames = ['SEG', 'TER', 'QUA', 'QUI', 'SEX'];
+                        const activeShort = shortNames[mobileDayIndex] || 'DIA';
 
-                            {!isViewer && (currentUser?.role === 'gestor' || currentUser?.role === 'admin') && (
-                                <button
-                                    type="button"
-                                    onClick={() => setShowWhatsAppAlertsModal(true)}
-                                    className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black shrink-0 active:scale-95"
-                                    title="Configurar Alertas"
-                                >
-                                    🔔
-                                </button>
-                            )}
-                        </div>
-
-                        {/* Linha 2: Dias da Semana (Seg a Sex) super enxutos */}
-                        <div className="grid grid-cols-5 gap-1">
-                            {weekDays.map((day, idx) => {
-                                const dStr = formatDateString(day);
-                                const isTodayDay = dStr === formatDateString(new Date());
-                                const isHolidayDay = holidaysMap.has(dStr);
-                                const isSelected = mobileDayIndex === idx;
-                                const shortNames = ['SEG', 'TER', 'QUA', 'QUI', 'SEX'];
-                                const dayNum = String(day.getDate()).padStart(2, '0');
-                                return (
+                        return (
+                            <div className="sticky top-0 z-20 bg-[#0C2B68] border-b border-orange-500/80 px-2 py-1 shadow-sm">
+                                <div className="flex items-center justify-between gap-1.5">
                                     <button
-                                        key={idx}
                                         type="button"
-                                        onClick={() => setMobileDayIndex(idx)}
-                                        className={`py-1 px-1 rounded-lg text-center transition-all flex items-center justify-center gap-1 ${isSelected
-                                            ? 'bg-orange-500 text-white shadow-sm'
-                                            : isTodayDay
-                                                ? 'bg-blue-800/80 text-amber-200 border border-amber-400/50'
-                                                : isHolidayDay
-                                                    ? 'bg-rose-950/70 text-rose-200'
-                                                    : 'bg-blue-950/50 text-blue-200'
-                                            }`}
+                                        onClick={() => setShowMobileDatePicker(v => !v)}
+                                        className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-blue-950/70 border border-blue-400/25 text-white active:scale-95 transition cursor-pointer"
                                     >
-                                        <span className="text-[9px] font-black">{shortNames[idx]}</span>
-                                        <span className="text-[10px] font-mono font-bold">{dayNum}</span>
+                                        <span className="text-xs">📅</span>
+                                        <span className="text-[11px] font-black tracking-wide">
+                                            {activeShort} {formatFriendlyDate(activeDay)}
+                                        </span>
+                                        {isActiveToday && (
+                                            <span className="text-[8px] font-black uppercase bg-orange-500 text-white px-1.5 py-0.2 rounded-full">
+                                                HOJE
+                                            </span>
+                                        )}
+                                        <span className="text-[9px] text-blue-200 ml-0.5">
+                                            {showMobileDatePicker ? '▲' : '▼'}
+                                        </span>
                                     </button>
-                                );
-                            })}
-                        </div>
-                    </div>
+
+                                    <div className="flex items-center gap-1">
+                                        {!isActiveToday && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    resetToToday();
+                                                    const d = new Date().getDay();
+                                                    setMobileDayIndex(d >= 1 && d <= 5 ? d - 1 : 0);
+                                                    setShowMobileDatePicker(false);
+                                                }}
+                                                className="px-2 py-1 rounded-lg bg-orange-500 text-white text-[10px] font-black uppercase"
+                                            >
+                                                Hoje
+                                            </button>
+                                        )}
+                                        {!isViewer && (currentUser?.role === 'gestor' || currentUser?.role === 'admin') && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowWhatsAppAlertsModal(true)}
+                                                className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black active:scale-95"
+                                                title="Configurar Alertas"
+                                            >
+                                                🔔
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Gaveta expansível de Semana + Seg a Sex (só aparece quando toca na data) */}
+                                {showMobileDatePicker && (
+                                    <div className="mt-1.5 pt-1.5 border-t border-blue-400/20 space-y-1.5">
+                                        <div className="flex items-center justify-between gap-1 bg-blue-950/70 px-1.5 py-0.5 rounded-lg border border-blue-400/20">
+                                            <button
+                                                type="button"
+                                                onClick={() => changeWeek(-1)}
+                                                className="p-1 text-blue-200 active:scale-90"
+                                                title="Semana Anterior"
+                                            >
+                                                <ArrowLeftIcon className="w-3.5 h-3.5" />
+                                            </button>
+                                            <span className="text-[11px] font-black text-white">
+                                                Semana: {formatFriendlyDate(weekDays[0])} a {formatFriendlyDate(weekDays[4])}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => changeWeek(1)}
+                                                className="p-1 text-blue-200 active:scale-90"
+                                                title="Próxima Semana"
+                                            >
+                                                <ChevronRightIcon className="w-3.5 h-3.5" />
+                                            </button>
+                                        </div>
+
+                                        <div className="grid grid-cols-5 gap-1">
+                                            {weekDays.map((day, idx) => {
+                                                const dStr = formatDateString(day);
+                                                const isTodayDay = dStr === todayStr;
+                                                const isHolidayDay = holidaysMap.has(dStr);
+                                                const isSelected = mobileDayIndex === idx;
+                                                const dayNum = String(day.getDate()).padStart(2, '0');
+                                                return (
+                                                    <button
+                                                        key={idx}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setMobileDayIndex(idx);
+                                                            setShowMobileDatePicker(false);
+                                                        }}
+                                                        className={`py-1 px-1 rounded-lg text-center transition-all flex items-center justify-center gap-1 ${isSelected
+                                                            ? 'bg-orange-500 text-white shadow-sm'
+                                                            : isTodayDay
+                                                                ? 'bg-blue-800/80 text-amber-200 border border-amber-400/50'
+                                                                : isHolidayDay
+                                                                    ? 'bg-rose-950/70 text-rose-200'
+                                                                    : 'bg-blue-950/50 text-blue-200'
+                                                            }`}
+                                                    >
+                                                        <span className="text-[9px] font-black">{shortNames[idx]}</span>
+                                                        <span className="text-[10px] font-mono font-bold">{dayNum}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })()}
 
                     {/* Lista Compacta em Linhas (Toca na máquina para ver todos os detalhes) */}
                     {(() => {
