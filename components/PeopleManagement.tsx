@@ -312,8 +312,11 @@ const MobileFriendlyDateInput: React.FC<{
 
     useEffect(() => {
         if (value) {
-            const [y, m, d] = value.split('-');
-            setTextValue(`${d}/${m}/${y}`);
+            const clean = value.split('T')[0];
+            const [y, m, d] = clean.split('-');
+            if (y && m && d) {
+                setTextValue(`${d}/${m}/${y}`);
+            }
         } else {
             setTextValue('');
         }
@@ -330,15 +333,22 @@ const MobileFriendlyDateInput: React.FC<{
 
         setTextValue(formatted);
 
-        // Parse if complete
+        // Parse if complete (validação sem bug de fuso horário)
         if (val.length === 8) {
-            const day = val.substring(0, 2);
-            const month = val.substring(2, 4);
-            const year = val.substring(4, 8);
-            // Basic validity check
-            const date = new Date(`${year}-${month}-${day}`);
-            if (!isNaN(date.getTime())) {
-                onChange(`${year}-${month}-${day}`);
+            const day = parseInt(val.substring(0, 2), 10);
+            const month = parseInt(val.substring(2, 4), 10);
+            const year = parseInt(val.substring(4, 8), 10);
+            if (year >= 1900 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+                const checkDate = new Date(year, month - 1, day);
+                if (
+                    checkDate.getFullYear() === year &&
+                    checkDate.getMonth() === month - 1 &&
+                    checkDate.getDate() === day
+                ) {
+                    onChange(
+                        `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+                    );
+                }
             }
         } else if (val.length === 0) {
             onChange('');
@@ -862,37 +872,74 @@ const EmployeeDetailModal: React.FC<{
 
     // HR Form State
     const [newAbsence, setNewAbsence] = useState({ type: 'Falta Injustificada', startDate: '', endDate: '', reason: '' });
+    const [editingAbsenceId, setEditingAbsenceId] = useState<string | null>(null);
     const [absenceFile, setAbsenceFile] = useState<File | null>(null);
     const periodsOptions = useMemo(() => getAvailablePeriods(employee.admissionDate), [employee.admissionDate]);
     const [newVacation, setNewVacation] = useState({ period: periodsOptions[0] || '', startDate: '', endDate: '', status: 'Agendada' });
 
     // Handlers for HR
     const handleAddAbsence = async () => {
-        if (!newAbsence.startDate) return;
+        if (!newAbsence.startDate) {
+            alert('Informe uma Data Início válida no formato DD/MM/AAAA.');
+            return;
+        }
         try {
-            let attachmentUrl = null;
+            let attachmentUrl: string | null | undefined = undefined;
 
             if (absenceFile) {
                 const fileName = `absences/${employee.id}_${Date.now()}_${absenceFile.name}`;
                 attachmentUrl = await uploadFile('kb-files', fileName, absenceFile);
             }
 
-            await insertItem('employee_absences', {
-                employeeId: employee.id,
-                type: newAbsence.type,
-                startDate: newAbsence.startDate,
-                endDate: newAbsence.endDate || null,
-                reason: newAbsence.reason,
-                attachmentUrl: attachmentUrl
-            } as any);
-            alert('Ausência registrada');
+            if (editingAbsenceId) {
+                const payload: any = {
+                    type: newAbsence.type,
+                    startDate: newAbsence.startDate,
+                    endDate: newAbsence.endDate || null,
+                    reason: newAbsence.reason,
+                };
+                if (attachmentUrl !== undefined) {
+                    payload.attachmentUrl = attachmentUrl;
+                }
+                await updateItem('employee_absences', editingAbsenceId, payload);
+                alert('Ausência atualizada com sucesso!');
+                setEditingAbsenceId(null);
+            } else {
+                await insertItem('employee_absences', {
+                    employeeId: employee.id,
+                    type: newAbsence.type,
+                    startDate: newAbsence.startDate,
+                    endDate: newAbsence.endDate || null,
+                    reason: newAbsence.reason,
+                    attachmentUrl: attachmentUrl ?? null
+                } as any);
+                alert('Ausência registrada');
+            }
+
             setNewAbsence({ type: 'Falta Injustificada', startDate: '', endDate: '', reason: '' });
             setAbsenceFile(null);
             loadDetails();
         } catch (e) {
             console.error(e);
-            alert('Erro ao registrar ausência. Verifique se criou a coluna attachment_url no banco.');
+            alert('Erro ao salvar ausência. Verifique os dados informados.');
         }
+    };
+
+    const handleStartEditAbsence = (abs: EmployeeAbsence) => {
+        setEditingAbsenceId(abs.id);
+        setNewAbsence({
+            type: abs.type || 'Falta Injustificada',
+            startDate: abs.startDate ? abs.startDate.split('T')[0] : '',
+            endDate: abs.endDate ? abs.endDate.split('T')[0] : '',
+            reason: abs.reason || '',
+        });
+        setAbsenceFile(null);
+    };
+
+    const handleCancelEditAbsence = () => {
+        setEditingAbsenceId(null);
+        setNewAbsence({ type: 'Falta Injustificada', startDate: '', endDate: '', reason: '' });
+        setAbsenceFile(null);
     };
 
     const handleDeleteAbsence = async (id: string) => {
@@ -2620,13 +2667,26 @@ const EmployeeDetailModal: React.FC<{
                                     Registro de Ausências e Faltas
                                 </h3>
                                 {!readOnly && (
-                                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4 bg-slate-50 p-4 rounded-lg">
+                                    <div className={`grid grid-cols-1 md:grid-cols-4 gap-4 mb-4 p-4 rounded-lg border ${editingAbsenceId ? 'bg-sky-50 border-sky-300' : 'bg-slate-50 border-transparent'}`}>
+                                        {editingAbsenceId && (
+                                            <div className="md:col-span-4 flex items-center justify-between text-xs font-black text-[#0F3F5C]">
+                                                <span>✏️ Editando registro de ausência</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleCancelEditAbsence}
+                                                    className="text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                                                >
+                                                    Cancelar edição
+                                                </button>
+                                            </div>
+                                        )}
                                         <div>
                                             <label className="text-xs font-bold text-slate-500">Tipo</label>
                                             <select className="w-full p-2 border rounded bg-white" value={newAbsence.type} onChange={e => setNewAbsence({ ...newAbsence, type: e.target.value })}>
                                                 <option value="Falta Injustificada">Falta Injustificada</option>
                                                 <option value="Atestado Médico">Atestado Médico</option>
                                                 <option value="Declaração">Declaração</option>
+                                                <option value="Atraso">Atraso</option>
                                                 <option value="Licença">Licença</option>
                                                 <option value="Suspensão">Suspensão</option>
                                                 <option value="Outros">Outros</option>
@@ -2638,8 +2698,14 @@ const EmployeeDetailModal: React.FC<{
                                         <div>
                                             <MobileFriendlyDateInput label="Data Fim (Opcional)" value={newAbsence.endDate} onChange={v => setNewAbsence({ ...newAbsence, endDate: v })} disabled={readOnly} />
                                         </div>
-                                        <div className="flex flex-col justify-end">
-                                            <button onClick={handleAddAbsence} className="bg-red-600 text-white font-bold py-2 px-4 rounded hover:bg-red-700 transition">Registrar Ausência</button>
+                                        <div className="flex flex-col justify-end gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={handleAddAbsence}
+                                                className={`text-white font-bold py-2 px-4 rounded transition cursor-pointer ${editingAbsenceId ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'}`}
+                                            >
+                                                {editingAbsenceId ? 'Salvar Alteração' : 'Registrar Ausência'}
+                                            </button>
                                         </div>
                                         <div className="md:col-span-3">
                                             <label className="text-xs font-bold text-slate-500">Motivo / Observação</label>
@@ -2691,9 +2757,9 @@ const EmployeeDetailModal: React.FC<{
                                                             {abs.type}
                                                         </span>
                                                     </td>
-                                                    <td className="p-3 text-slate-600">
-                                                        {new Date(abs.startDate).toLocaleDateString()}
-                                                        {abs.endDate ? ` até ${new Date(abs.endDate).toLocaleDateString()}` : ''}
+                                                    <td className="p-3 text-slate-600 font-medium">
+                                                        {formatDbDate(abs.startDate)}
+                                                        {abs.endDate ? ` até ${formatDbDate(abs.endDate)}` : ''}
                                                     </td>
                                                     <td className="p-3 text-slate-500 italic">
                                                         {abs.reason || '-'}
@@ -2704,7 +2770,26 @@ const EmployeeDetailModal: React.FC<{
                                                         )}
                                                     </td>
                                                     <td className="p-3 text-center">
-                                                        {!readOnly && <button onClick={() => handleDeleteAbsence(abs.id)} className="text-red-400 hover:text-red-600"><TrashIcon className="h-4 w-4" /></button>}
+                                                        {!readOnly && (
+                                                            <div className="inline-flex items-center gap-2.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleStartEditAbsence(abs)}
+                                                                    className="text-blue-500 hover:text-blue-700 cursor-pointer"
+                                                                    title="Editar Ausência"
+                                                                >
+                                                                    <PencilIcon className="h-4 w-4" />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleDeleteAbsence(abs.id)}
+                                                                    className="text-red-400 hover:text-red-600 cursor-pointer"
+                                                                    title="Excluir Ausência"
+                                                                >
+                                                                    <TrashIcon className="h-4 w-4" />
+                                                                </button>
+                                                            </div>
+                                                        )}
                                                     </td>
                                                 </tr>
                                                 );
