@@ -4794,9 +4794,19 @@ const EmployeeSelfDashboard: React.FC<{
                         <button
                             type="button"
                             onClick={() => setIsChaModalOpen(true)}
-                            className="shrink-0 bg-white/15 hover:bg-white/25 border border-white/30 rounded-xl px-2.5 py-1.5 text-right active:scale-95 transition cursor-pointer"
+                            className={`relative shrink-0 border rounded-xl px-2.5 py-1.5 text-right active:scale-95 transition cursor-pointer ${
+                                (myDailyFeedbacks.some(f => !f.acknowledgedAt) || monthlyChaEvals.some(ev => !ev.acknowledgedAt))
+                                    ? 'bg-red-600/90 hover:bg-red-600 border-red-300 shadow-[0_0_16px_rgba(239,68,68,0.85)] animate-pulse'
+                                    : 'bg-white/15 hover:bg-white/25 border-white/30'
+                            }`}
                             title="Toque para ver sua avaliação e feedbacks"
                         >
+                            {(myDailyFeedbacks.some(f => !f.acknowledgedAt) || monthlyChaEvals.some(ev => !ev.acknowledgedAt)) && (
+                                <span className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5">
+                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-300 opacity-90" />
+                                    <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-500 border-2 border-white" />
+                                </span>
+                            )}
                             <div className="flex items-center justify-end gap-1 leading-none">
                                 <span className="text-amber-300 text-xs">★</span>
                                 <span className="text-base font-black tabular-nums text-white">
@@ -5156,47 +5166,71 @@ const EmployeeSelfDashboard: React.FC<{
                     <span className="text-lg font-black text-slate-300 shrink-0">›</span>
                 </button>
 
-                {/* 4. Minhas Avaliações (CHA Mensal + Evolução) */}
-                <button
-                    type="button"
-                    onClick={() => setIsChaModalOpen(true)}
-                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left cursor-pointer"
-                >
-                    <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-9 h-9 rounded-xl bg-yellow-50 text-yellow-600 flex items-center justify-center shrink-0">
-                            <StarIcon className="h-5 w-5" />
-                        </span>
-                        <div className="min-w-0">
-                            <div className="font-bold text-sm text-slate-800 truncate">Minhas Avaliações (CHA)</div>
-                            <div className="text-[11px] text-slate-500 font-semibold truncate">
-                                {monthlyChaEvals.length > 0 ? (() => {
-                                    const latestCha = monthlyChaEvals[0];
-                                    const prevCha = monthlyChaEvals[1];
-                                    const diff = prevCha ? Number((latestCha.media - prevCha.media).toFixed(1)) : null;
-                                    return `${formatMonthShort(latestCha.month)}: ★ ${latestCha.media.toFixed(1)}/5${
-                                        diff !== null
-                                            ? diff > 0
-                                                ? ` • 📈 +${diff.toFixed(1)}`
-                                                : diff < 0
-                                                    ? ` • 📉 ${diff.toFixed(1)}`
-                                                    : ' • ➡️ Manteve'
-                                            : ''
-                                    }`;
-                                })() : latestEvalScore !== null
-                                    ? `Última nota: ${Number(latestEvalScore).toFixed(1)}`
-                                    : 'Evolução mensal • Conhecimento, Habilidade e Atitude'}
+                {/* 4. Minhas Avaliações (CHA Mensal + Feedbacks Pontuais — pulsa forte em vermelho quando houver novidade!) */}
+                {(() => {
+                    const unreadFeedbackCount = myDailyFeedbacks.filter(f => !f.acknowledgedAt).length;
+                    const hasUnreadCha = monthlyChaEvals.some(ev => !ev.acknowledgedAt);
+                    const hasUrgentEvalAlert = unreadFeedbackCount > 0 || hasUnreadCha;
+                    return (
+                        <button
+                            type="button"
+                            onClick={() => setIsChaModalOpen(true)}
+                            className={`w-full px-3.5 py-3 flex items-center justify-between gap-3 transition text-left cursor-pointer ${
+                                hasUrgentEvalAlert
+                                    ? 'bg-red-50 hover:bg-red-100/80 ring-2 ring-inset ring-red-500 animate-pulse'
+                                    : 'hover:bg-slate-50 active:bg-slate-100'
+                            }`}
+                        >
+                            <div className="flex items-center gap-3 min-w-0">
+                                <span className={`relative w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                    hasUrgentEvalAlert
+                                        ? 'bg-red-600 text-white shadow-md shadow-red-500/40'
+                                        : 'bg-yellow-50 text-yellow-600'
+                                }`}>
+                                    {hasUrgentEvalAlert && (
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-xl bg-red-500 opacity-50" />
+                                    )}
+                                    <StarIcon className="h-5 w-5 relative z-10" />
+                                </span>
+                                <div className="min-w-0">
+                                    <div className={`text-sm truncate ${hasUrgentEvalAlert ? 'font-black text-red-700' : 'font-bold text-slate-800'}`}>
+                                        Minhas Avaliações (CHA)
+                                    </div>
+                                    <div className={`text-[11px] font-semibold truncate ${hasUrgentEvalAlert ? 'text-red-600 font-bold' : 'text-slate-500'}`}>
+                                        {unreadFeedbackCount > 0
+                                            ? `🔴 ${unreadFeedbackCount} novo(s) feedback(s) do gestor — Toque para ver!`
+                                            : hasUnreadCha
+                                                ? '🔴 Nova avaliação mensal disponível — Toque para ler!'
+                                                : monthlyChaEvals.length > 0 ? (() => {
+                                                    const latestCha = monthlyChaEvals[0];
+                                                    const prevCha = monthlyChaEvals[1];
+                                                    const diff = prevCha ? Number((latestCha.media - prevCha.media).toFixed(1)) : null;
+                                                    return `${formatMonthShort(latestCha.month)}: ★ ${latestCha.media.toFixed(1)}/5${
+                                                        diff !== null
+                                                            ? diff > 0
+                                                                ? ` • 📈 +${diff.toFixed(1)}`
+                                                                : diff < 0
+                                                                    ? ` • 📉 ${diff.toFixed(1)}`
+                                                                    : ' • ➡️ Manteve'
+                                                            : ''
+                                                    }`;
+                                                })() : latestEvalScore !== null
+                                                    ? `Última nota: ${Number(latestEvalScore).toFixed(1)}`
+                                                    : 'Evolução mensal • Conhecimento, Habilidade e Atitude'}
+                                    </div>
+                                </div>
                             </div>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                        {(monthlyChaEvals.some(ev => !ev.acknowledgedAt) || myDailyFeedbacks.some(f => !f.acknowledgedAt)) && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black uppercase animate-pulse">
-                                🔔 Novo
-                            </span>
-                        )}
-                        <span className="text-lg font-black text-slate-300">›</span>
-                    </div>
-                </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                {hasUrgentEvalAlert && (
+                                    <span className="px-2.5 py-1 rounded-full bg-red-600 text-white text-[10px] font-black uppercase shadow-sm shadow-red-600/40">
+                                        🔴 VER
+                                    </span>
+                                )}
+                                <span className={`text-lg font-black ${hasUrgentEvalAlert ? 'text-red-500' : 'text-slate-300'}`}>›</span>
+                            </div>
+                        </button>
+                    );
+                })()}
             </div>
 
             {/* MINHAS MELHORIAS / 5S ENVIADAS (PONTOS NA ATITUDE) */}
