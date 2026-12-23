@@ -161,26 +161,28 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                             <>
                                 <button
                                     onClick={() => toggleMenu('trefila')}
-                                    className={`sidebar-item ${['trefilaInProgress', 'trefilaPending', 'trefilaCompleted', 'trefilaReports', 'trefilaFechamentoOP', 'trefilaWeighing', 'trefilaRings', 'trefilaBitolaCheck', 'maintenance'].includes(page) ? 'active' : ''} justify-between group`}
+                                    className={`sidebar-item ${['trefilaInProgress', 'trefilaPending', 'trefilaCompleted', 'trefilaReports', 'trefilaFechamentoOP', 'trefilaWeighing', 'trefilaRings', 'trefilaBitolaCheck', 'maintenance'].includes(page) ? 'active' : ''} ${pendingMaintenanceCount > 0 ? '!bg-orange-500/20 !border !border-orange-400/80 !text-orange-100 shadow-[0_0_14px_rgba(249,115,22,0.45)]' : ''} justify-between gap-2 group`}
                                     title={isCollapsed ? 'Produção – Trefila' : ''}
                                 >
-                                    <div className="flex items-center gap-3 overflow-hidden">
-                                        <div className="sidebar-item-icon shrink-0">
+                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                        <div className={`sidebar-item-icon shrink-0 ${pendingMaintenanceCount > 0 ? 'text-orange-400 animate-pulse' : ''}`}>
                                             <CogIcon className="w-full h-full" />
                                         </div>
                                         {!isCollapsed && (
-                                            <span className="sidebar-item-label whitespace-nowrap flex items-center gap-1.5">
+                                            <span className="sidebar-item-label truncate">
                                                 Produção – Trefila
-                                                {pendingMaintenanceCount > 0 && (
-                                                    <span className="px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[9px] font-black leading-none animate-pulse">
-                                                        {pendingMaintenanceCount}
-                                                    </span>
-                                                )}
                                             </span>
                                         )}
                                     </div>
                                     {!isCollapsed && (
-                                        <ChevronRightIcon className={`w-3 h-3 text-slate-500 transition-transform duration-200 ${expandedMenus.includes('trefila') ? 'rotate-90' : ''}`} />
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            {pendingMaintenanceCount > 0 && (
+                                                <span className="min-w-[22px] text-center px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-black leading-none shadow-sm ring-2 ring-orange-300/60 animate-pulse">
+                                                    {pendingMaintenanceCount}
+                                                </span>
+                                            )}
+                                            <ChevronRightIcon className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${pendingMaintenanceCount > 0 ? 'text-orange-300' : 'text-slate-500'} ${expandedMenus.includes('trefila') ? 'rotate-90' : ''}`} />
+                                        </div>
                                     )}
                                 </button>
 
@@ -237,10 +239,10 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                                             </button>
                                         )}
                                         {hasPermission('maintenance') && (
-                                            <button onClick={() => setPage('maintenance')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all flex items-center justify-between gap-2 ${page === 'maintenance' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
+                                            <button onClick={() => setPage('maintenance')} className={`text-left text-[12px] font-semibold py-1.5 px-2.5 rounded-md transition-all flex items-center justify-between gap-2 ${page === 'maintenance' ? 'text-[#00E5FF] bg-white/10' : pendingMaintenanceCount > 0 ? 'bg-orange-500/20 border border-orange-400/70 text-orange-100 hover:bg-orange-500/30' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
                                                 <span className="truncate">🔧 Manutenção (Trefila 1)</span>
                                                 {pendingMaintenanceCount > 0 && (
-                                                    <span className="px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-black leading-none animate-pulse shrink-0">
+                                                    <span className="min-w-[20px] text-center px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-black leading-none animate-pulse shrink-0">
                                                         {pendingMaintenanceCount}
                                                     </span>
                                                 )}
@@ -435,17 +437,24 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
 
                         <button
                             onClick={() => toggleMenu('people')}
-                            className={`sidebar-item ${['peopleManagement', 'continuousImprovement'].includes(page) ? 'active' : ''} justify-between group`}
+                            className={`sidebar-item ${['peopleManagement', 'continuousImprovement', 'epiRequests'].includes(page) ? 'active' : ''} ${pendingRequestsCount > 0 ? '!bg-amber-500/20 !border !border-amber-400/80 !text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.4)]' : ''} justify-between gap-2 group`}
                             title={isCollapsed ? 'Pessoas' : ''}
                         >
-                            <div className="flex items-center gap-3 overflow-hidden">
-                                <div className="sidebar-item-icon shrink-0">
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <div className={`sidebar-item-icon shrink-0 ${pendingRequestsCount > 0 ? 'text-amber-400 animate-pulse' : ''}`}>
                                     <UserGroupIcon className="w-full h-full" />
                                 </div>
-                                {!isCollapsed && <span className="sidebar-item-label whitespace-nowrap">Gestão</span>}
+                                {!isCollapsed && <span className="sidebar-item-label truncate">Gestão</span>}
                             </div>
                             {!isCollapsed && (
-                                <ChevronRightIcon className={`w-3 h-3 text-slate-500 transition-transform duration-200 ${expandedMenus.includes('people') ? 'rotate-90' : ''}`} />
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                    {pendingRequestsCount > 0 && (
+                                        <span className="min-w-[22px] text-center px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black leading-none animate-pulse">
+                                            {pendingRequestsCount}
+                                        </span>
+                                    )}
+                                    <ChevronRightIcon className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${pendingRequestsCount > 0 ? 'text-amber-300' : 'text-slate-500'} ${expandedMenus.includes('people') ? 'rotate-90' : ''}`} />
+                                </div>
                             )}
                         </button>
 

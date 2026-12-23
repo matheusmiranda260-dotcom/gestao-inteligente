@@ -4806,29 +4806,32 @@ const App: React.FC = () => {
                         <button
                             type="button"
                             onClick={() => setPage('maintenance')}
-                            className="w-full rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-left shadow-sm border bg-orange-50 border-orange-300 hover:bg-orange-100 text-orange-950 transition cursor-pointer"
+                            className="w-full rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-left shadow-lg shadow-orange-500/20 border-2 border-orange-500 bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 hover:from-orange-700 hover:to-amber-600 text-white transition cursor-pointer"
                         >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                                <span className="text-lg shrink-0 animate-bounce">🔧</span>
-                                <div className="min-w-0 text-xs sm:text-sm">
-                                    <span className="font-black uppercase">
-                                        Trefila 1: {pendingMaintenanceInfo.count}{' '}
-                                        {pendingMaintenanceInfo.count === 1 ? 'Manutenção Pendente Hoje' : 'Manutenções Pendentes Hoje'}
-                                    </span>
-                                    <span className="font-semibold ml-1.5 text-xs">
-                                        ({[
-                                            pendingMaintenanceInfo.dailyCount > 0 ? `Diárias: ${pendingMaintenanceInfo.dailyCount}` : '',
-                                            pendingMaintenanceInfo.weeklyCount > 0 ? `Semanais: ${pendingMaintenanceInfo.weeklyCount}` : '',
-                                            pendingMaintenanceInfo.otherCount > 0 ? `Mensal/Periód.: ${pendingMaintenanceInfo.otherCount}` : '',
-                                        ].filter(Boolean).join(' • ')})
-                                    </span>
-                                    <span className="hidden md:inline text-xs opacity-80 ml-2">
-                                        — 👷 Op: <strong>{pendingMaintenanceInfo.operatorCount}</strong> • 🛠️ Mec: <strong>{pendingMaintenanceInfo.mechanicCount}</strong>
-                                    </span>
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <span className="text-xl shrink-0 bg-white/20 rounded-lg p-1.5 animate-bounce">🔧</span>
+                                <div className="min-w-0 leading-snug">
+                                    <div className="text-xs sm:text-sm font-black uppercase tracking-wide flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                        <span>
+                                            ⚠️ TREFILA 1: {pendingMaintenanceInfo.count}{' '}
+                                            {pendingMaintenanceInfo.count === 1 ? 'MANUTENÇÃO PENDENTE HOJE' : 'MANUTENÇÕES PENDENTES HOJE'}
+                                        </span>
+                                    </div>
+                                    <div className="text-[11px] sm:text-xs font-bold text-orange-50/95 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                                        <span>
+                                            {[
+                                                pendingMaintenanceInfo.dailyCount > 0 ? `Diárias: ${pendingMaintenanceInfo.dailyCount}` : '',
+                                                pendingMaintenanceInfo.weeklyCount > 0 ? `Semanais: ${pendingMaintenanceInfo.weeklyCount}` : '',
+                                                pendingMaintenanceInfo.otherCount > 0 ? `Mensal/Periód.: ${pendingMaintenanceInfo.otherCount}` : '',
+                                            ].filter(Boolean).join(' • ')}
+                                        </span>
+                                        <span className="opacity-70">|</span>
+                                        <span>👷 Op: {pendingMaintenanceInfo.operatorCount} • 🛠️ Mec: {pendingMaintenanceInfo.mechanicCount}</span>
+                                    </div>
                                 </div>
                             </div>
-                            <span className="px-3 py-1 rounded-lg text-xs font-black uppercase shrink-0 bg-orange-600 text-white">
-                                Checklist ›
+                            <span className="px-3.5 py-1.5 rounded-lg text-xs font-black uppercase shrink-0 bg-white text-orange-700 shadow-sm">
+                                Abrir Checklist ›
                             </span>
                         </button>
                     </div>
