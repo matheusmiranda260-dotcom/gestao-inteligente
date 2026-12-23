@@ -219,8 +219,50 @@ const UserModal: React.FC<{
                                 ? '👁️ Perfil exclusivo para visualização na TV/Diretoria. Não permite editar, criar ou alterar dados.'
                                 : role === 'gestor' || role === 'admin'
                                 ? '👑 Acesso total liberado para todas as telas e configurações.'
-                                : '👷 Permite marcar manualmente quais telas o operador pode acessar.'}
+                                : '👷 Permite marcar manualmente quais telas o usuário pode acessar (e bloquear Usuários/Senhas).'}
                         </p>
+                        {role === 'user' && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setPermissions({
+                                        pcpBoard: true,
+                                        productionDashboard: true,
+                                        stock: true,
+                                        stockAdd: true,
+                                        stockTransfer: true,
+                                        trefila: true,
+                                        trefilaInProgress: true,
+                                        trefilaWeighing: true,
+                                        trefilaPending: true,
+                                        trefilaCompleted: true,
+                                        trefilaReports: true,
+                                        productionOrder: true,
+                                        trelica: true,
+                                        trelicaInProgress: true,
+                                        trelicaPending: true,
+                                        trelicaCompleted: true,
+                                        trelicaReports: true,
+                                        productionOrderTrelica: true,
+                                        finishedGoods: true,
+                                        malha: true,
+                                        malhaInProgress: true,
+                                        malhaPending: true,
+                                        malhaCompleted: true,
+                                        malhaReports: true,
+                                        productionOrderMalha: true,
+                                        epiRequests: true,
+                                        laboratory: true,
+                                        reports: true,
+                                        userManagement: false,
+                                    });
+                                }}
+                                className="mt-2 w-full py-2 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-300 text-[#0F3F5C] text-xs font-black text-left flex items-center justify-between cursor-pointer transition"
+                            >
+                                <span>⚡ Aplicar Modelo: Líder (OPs + Estoque + Lotes, SEM Usuários/Senhas)</span>
+                                <span className="text-[10px] bg-[#0F3F5C] text-white px-2 py-0.5 rounded uppercase">Aplicar</span>
+                            </button>
+                        )}
                     </div>
 
                     {/* Parametrização de Máquinas Permitidas para Visualização */}
@@ -451,6 +493,12 @@ const AccessHistoryModal: React.FC<{
     onClose: () => void;
 }> = ({ user, accessLogs, onClose }) => {
     const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
+    const [onlyAuditActions, setOnlyAuditActions] = useState(false);
+
+    const isImportantAction = (actionText: string): boolean => {
+        const t = (actionText || '').toLowerCase();
+        return !(t.startsWith('acessou ') || t.startsWith('login no sistema'));
+    };
 
     const userLogs = useMemo(() => {
         return accessLogs
@@ -638,6 +686,33 @@ const AccessHistoryModal: React.FC<{
                     </div>
                 )}
                 
+                {/* Filtro de Auditoria: Tudo vs Só Ações/Alterações */}
+                <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap shrink-0">
+                    <span className="text-[11px] font-black uppercase text-slate-500">
+                        📋 Auditoria de Atividades
+                    </span>
+                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                        <button
+                            type="button"
+                            onClick={() => setOnlyAuditActions(false)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-black cursor-pointer ${
+                                !onlyAuditActions ? 'bg-[#0F3F5C] text-white shadow-2xs' : 'text-slate-600'
+                            }`}
+                        >
+                            Tudo (Navegação + Ações)
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setOnlyAuditActions(true)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-black cursor-pointer ${
+                                onlyAuditActions ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600'
+                            }`}
+                        >
+                            ⚡ Só Alterações (OPs, Lotes, Estoque)
+                        </button>
+                    </div>
+                </div>
+
                 {/* Lista de Sessões com Linha do Tempo de Atividades */}
                 <div className="flex-grow overflow-y-auto p-4 space-y-3.5 bg-slate-100/70">
                     {userLogs.length > 0 ? (
@@ -670,12 +745,17 @@ const AccessHistoryModal: React.FC<{
                             
                             // Normalizar lista de ações
                             const rawActions = Array.isArray(log.actions) ? log.actions : [];
-                            const parsedActions = rawActions.map((item: any) => {
+                            const allParsedActions = rawActions.map((item: any) => {
                                 if (typeof item === 'string') {
                                     return { action: item, timestamp: log.loginAt };
                                 }
                                 return item;
                             });
+                            const parsedActions = onlyAuditActions
+                                ? allParsedActions.filter((a: any) => isImportantAction(a.action))
+                                : allParsedActions;
+
+                            if (onlyAuditActions && parsedActions.length === 0) return null;
 
                             const isExpanded = expandedLogId === log.id || parsedActions.length <= 3;
                             const hasMultipleActions = parsedActions.length > 3;

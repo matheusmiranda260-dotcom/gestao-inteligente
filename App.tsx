@@ -1545,14 +1545,29 @@ const App: React.FC = () => {
 
     const updateStockItem = async (id: string, updates: Partial<StockItem>) => {
         try {
+            const existing = stock.find(s => s.id === id);
             await updateItem<StockItem>('stock_items', id, updates);
+            const lotLabel = existing?.internalLot || updates.internalLot || id;
+            const statusPart = updates.status ? `Status: ${updates.status}` : '';
+            const qtyPart = updates.remainingQuantity !== undefined ? `Saldo: ${updates.remainingQuantity}kg` : '';
+            const details = [statusPart, qtyPart].filter(Boolean).join(' • ') || 'Dados do lote atualizados';
+            const verb = updates.status && ['Consumido', 'Encerrado', 'Transferido'].includes(updates.status)
+                ? `Encerrou/Finalizou lote #${lotLabel}`
+                : `Editou lote #${lotLabel}`;
+            logUserAction(verb, 'stock', details);
         } catch (error) {
             showNotification('Erro ao atualizar item do estoque.', 'error');
         }
     };
     const deleteStockItem = async (id: string) => {
         try {
+            const existing = stock.find(s => s.id === id);
             await deleteItem('stock_items', id);
+            logUserAction(
+                `Excluiu lote #${existing?.internalLot || id}`,
+                'stock',
+                existing ? `${existing.materialType} • ${existing.bitola}` : undefined
+            );
             showNotification('Lote removido com sucesso!', 'success');
         } catch (error) {
             showNotification('Erro ao remover lote.', 'error');
@@ -1630,6 +1645,11 @@ const App: React.FC = () => {
                 await updateItem<StockItem>('stock_items', update.id, update.changes);
             }
 
+            logUserAction(
+                `Transferiu ${transferredLotsInfo.length} lote(s) para ${destinationSector}`,
+                'stockTransfer',
+                transferredLotsInfo.map(l => `#${l.internalLot} (${l.transferredQuantity}kg)`).join(', ').slice(0, 160)
+            );
             showNotification('Transferência realizada com sucesso!', 'success');
             return savedTransfer;
         } catch (error) {
@@ -1901,6 +1921,11 @@ const App: React.FC = () => {
                 }
             }
 
+            logUserAction(
+                `Criou OP #${savedOrder.orderNumber} (${savedOrder.machine})`,
+                'productionOrder',
+                `${savedOrder.trelicaModel || savedOrder.malhaModel || savedOrder.targetBitola || ''} • Qtd: ${savedOrder.quantityToProduce || 0}`
+            );
             showNotification('Ordem de produção criada com sucesso!', 'success');
             return savedOrder;
         } catch (error: any) {
@@ -1913,8 +1938,16 @@ const App: React.FC = () => {
 
     const updateProductionOrder = async (orderId: string, updates: Partial<ProductionOrderData>) => {
         try {
+            const existing = productionOrders.find(o => o.id === orderId);
             const updatedOrder = await updateItem<ProductionOrderData>('production_orders', orderId, updates);
             setProductionOrders(prev => prev.map(o => o.id === orderId ? updatedOrder : o));
+            const opNum = updatedOrder?.orderNumber || existing?.orderNumber || orderId;
+            const isClosing = updates.status === 'completed' || updates.status === 'Finalizado';
+            logUserAction(
+                isClosing ? `Encerrou OP #${opNum}` : `Editou OP #${opNum}`,
+                page,
+                `${existing?.machine || ''}${updates.status ? ` • Status: ${updates.status}` : ''}`.trim()
+            );
             showNotification('Ordem de produção atualizada com sucesso!', 'success');
         } catch (error: any) {
             console.error('Erro ao atualizar ordem de produção:', error);
@@ -2003,6 +2036,11 @@ const App: React.FC = () => {
 
             // 5. Update local state
             setProductionOrders(prev => prev.filter(o => o.id !== orderId));
+            logUserAction(
+                `Excluiu OP #${orderToDelete.orderNumber} (${orderToDelete.machine})`,
+                page,
+                `Bitola/Modelo: ${orderToDelete.trelicaModel || orderToDelete.malhaModel || orderToDelete.targetBitola || '-'}`
+            );
 
             showNotification('Ordem de produção e registros relacionados removidos com sucesso.', 'success');
         } catch (error: any) {
@@ -2128,7 +2166,9 @@ const App: React.FC = () => {
 
     const pauseProductionOrder = async (orderId: string, reason?: string) => {
         try {
+            const ord = productionOrders.find(o => o.id === orderId);
             await executePauseOrder(orderId, reason);
+            logUserAction(`Pausou OP #${ord?.orderNumber || orderId}`, page, reason || 'Pausa manual');
             showNotification('Ordem de produção pausada com sucesso. A máquina está liberada.', 'success');
         } catch (error) {
             console.error('Erro ao pausar ordem:', error);
@@ -4503,8 +4543,13 @@ const App: React.FC = () => {
         }
     };
 
-    const isViewerUser = currentUser?.role === 'viewer' || (currentUser?.role !== 'admin' && currentUser?.role !== 'gestor' && currentUser?.username?.toLowerCase() !== 'admin' && currentUser?.username?.toLowerCase() !== 'gestor' && !currentUser?.username?.toLowerCase().includes('matheusmiranda'));
-    const isGestorUser = !isViewerUser;
+    const isViewerUser = currentUser?.role === 'viewer';
+    const isGestorUser =
+        currentUser?.role === 'admin' ||
+        currentUser?.role === 'gestor' ||
+        currentUser?.username?.toLowerCase() === 'admin' ||
+        currentUser?.username?.toLowerCase() === 'gestor' ||
+        Boolean(currentUser?.username?.toLowerCase().includes('matheusmiranda'));
 
     // Monitoramento em tempo real de Requisições (EPI, Peças e Ferramentas) para o Gestor
     useEffect(() => {
