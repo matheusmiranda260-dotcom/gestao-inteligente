@@ -390,7 +390,6 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                             </>
                         )}
 
-                        <MenuItem target="finishedGoods" label="Produto Acabado" icon={ArchiveIcon} />
                         <MenuItem target="trelicaStock" label="Estoque de Treliça" icon={ArchiveIcon} />
                     </div>
                 )}
@@ -453,9 +452,7 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                         <MenuItem target="reports" label="Relatórios" icon={ChartBarIcon} />
                         <MenuItem target="laboratory" label="Laboratório" icon={DocumentReportIcon} />
                         <MenuItem target="documents" label="Documentos" icon={DocumentTextIcon} />
-                        <MenuItem target="workInstructions" label="Instruções" icon={DocumentTextIcon} />
                         <MenuItem target="partsManager" label="Peças" icon={WrenchScrewdriverIcon} />
-                        <MenuItem target="electrodesStock" label="Eletrodos" icon={AdjustmentsIcon} />
                     </div>
                 )}
 
