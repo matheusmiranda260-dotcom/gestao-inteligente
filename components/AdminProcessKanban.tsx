@@ -85,6 +85,8 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     const [detailCard, setDetailCard] = useState<AdminProcessCard | null>(null);
     const [detailNoteInput, setDetailNoteInput] = useState('');
     const [showCutoffConfig, setShowCutoffConfig] = useState(false);
+    const [queueIndexByCell, setQueueIndexByCell] = useState<Record<string, number>>({});
+    const [queueModalCell, setQueueModalCell] = useState<{ laneName: string; phase: AdminProcessPhase } | null>(null);
 
     const userName = currentUser?.username || 'gestor';
 
@@ -687,199 +689,363 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                     Carregando quadro Processos ADM...
                 </div>
             ) : viewMode === 'lanes' ? (
-                /* MODO LINHAS POR MÁQUINA ENXUTO — Uma OP ao lado da outra, máquina fixa à esquerda */
-                <div className="space-y-2.5">
-                    {machineLanes.map((lane) => {
-                        const visibleStageIds = new Set(visibleStages.map((s) => s.id));
-                        const laneCards = filteredCards
-                            .filter((c) => getCardMachineLaneName(c) === lane.name && visibleStageIds.has(c.stage))
-                            .sort((a, b) => STAGE_INDEX_MAP[a.stage] - STAGE_INDEX_MAP[b.stage]);
-                        const activeCount = laneCards.filter((c) => c.stage !== 'concluido').length;
-                        const isOperating = laneCards.some((c) => c.stage === 'em_producao');
+                /* MODO LINHAS POR MÁQUINA COM 4 COLUNAS FIXAS DE FASE (COLORIDAS) + CONTROLE DE FILA */
+                (() => {
+                    const phaseColumns: {
+                        phase: AdminProcessPhase;
+                        title: string;
+                        subtitle: string;
+                        emoji: string;
+                        headerClass: string;
+                        cellBg: string;
+                        cardAccent: string;
+                        emptyText: string;
+                    }[] = [
+                        {
+                            phase: 'abertura',
+                            title: 'Abertura / Recebimento',
+                            subtitle: 'Etapas 1 a 3',
+                            emoji: '📩',
+                            headerClass: 'bg-sky-600 text-white',
+                            cellBg: 'bg-sky-50/45',
+                            cardAccent: 'border-l-4 border-l-sky-500',
+                            emptyText: 'Sem OP em abertura',
+                        },
+                        {
+                            phase: 'producao',
+                            title: 'Em Produção',
+                            subtitle: 'Etapa 4',
+                            emoji: '⚙️',
+                            headerClass: 'bg-violet-600 text-white',
+                            cellBg: 'bg-violet-50/45',
+                            cardAccent: 'border-l-4 border-l-violet-500',
+                            emptyText: 'Máquina livre',
+                        },
+                        {
+                            phase: 'fechamento',
+                            title: 'Fechamento ADM',
+                            subtitle: 'Etapas 5 a 9',
+                            emoji: '📊',
+                            headerClass: 'bg-amber-500 text-slate-950',
+                            cellBg: 'bg-amber-50/50',
+                            cardAccent: 'border-l-4 border-l-amber-500',
+                            emptyText: 'Sem fechamento',
+                        },
+                        {
+                            phase: 'concluido',
+                            title: 'Zeradas / Concluídas',
+                            subtitle: 'Etapa 10',
+                            emoji: '✅',
+                            headerClass: 'bg-emerald-600 text-white',
+                            cellBg: 'bg-emerald-50/40',
+                            cardAccent: 'border-l-4 border-l-emerald-500',
+                            emptyText: 'Nenhuma zerada',
+                        },
+                    ];
 
-                        return (
-                            <div
-                                key={lane.name}
-                                className="bg-white rounded-2xl border border-slate-200 shadow-sm flex items-stretch overflow-hidden"
-                            >
-                                {/* Bloco Fixo da Máquina à Esquerda */}
-                                <div
-                                    className={`w-[138px] sm:w-[175px] shrink-0 bg-gradient-to-br ${lane.gradient} text-white p-3 sm:p-3.5 flex flex-col justify-between gap-2`}
-                                >
-                                    <div className="flex items-start justify-between gap-1">
-                                        <div className="min-w-0">
-                                            <div className="text-sm sm:text-base font-black tracking-tight uppercase leading-tight">
-                                                {lane.name}
-                                            </div>
-                                            <div className="text-[11px] font-semibold text-white/85 mt-0.5">
-                                                {activeCount} {activeCount === 1 ? 'OP' : 'OPs'} •{' '}
-                                                {isOperating ? 'Operando' : activeCount > 0 ? 'Ativa' : 'Livre'}
-                                            </div>
+                    const activePhaseColumns =
+                        phaseFilter === 'all'
+                            ? phaseColumns
+                            : phaseColumns.filter((p) => p.phase === phaseFilter);
+
+                    const gridColsStyle = {
+                        gridTemplateColumns: `150px repeat(${activePhaseColumns.length}, minmax(220px, 1fr))`,
+                    };
+
+                    return (
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                            <div className="overflow-x-auto">
+                                <div className="min-w-[820px]">
+                                    {/* Cabeçalho Fixo das 4 Fases */}
+                                    <div className="grid border-b-2 border-slate-200" style={gridColsStyle}>
+                                        <div className="bg-[#0A2A3D] text-white px-3 py-2.5 flex items-center justify-between border-r border-slate-700">
+                                            <span className="text-[11px] font-black uppercase tracking-wider">🏭 Máquina</span>
                                         </div>
-                                        <span className="text-lg opacity-80 shrink-0">{lane.icon}</span>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => openNewModalForMachine(lane.sector, lane.name)}
-                                        className="w-full py-1 px-2 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[10px] font-black uppercase tracking-wide transition cursor-pointer text-center"
-                                    >
-                                        + Receber OP
-                                    </button>
-                                </div>
-
-                                {/* Cards em Linha Horizontal (uma OP ao lado da outra) */}
-                                <div className="flex-1 overflow-x-auto p-2.5 bg-slate-50/50">
-                                    {laneCards.length === 0 ? (
-                                        <div className="h-full min-h-[92px] flex items-center justify-between px-4 rounded-xl border border-dashed border-slate-200 bg-white/70 text-xs font-semibold text-slate-400">
-                                            <span>Nenhuma OP neste filtro para {lane.name}</span>
-                                            <button
-                                                type="button"
-                                                onClick={() => openNewModalForMachine(lane.sector, lane.name)}
-                                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black cursor-pointer"
-                                            >
-                                                + Adicionar
-                                            </button>
-                                        </div>
-                                    ) : (
-                                        <div className="flex items-stretch gap-2.5 min-w-max">
-                                            {laneCards.map((card) => {
-                                                const stageDef =
-                                                    ADMIN_PROCESS_STAGES.find((s) => s.id === card.stage) ||
-                                                    ADMIN_PROCESS_STAGES[0];
-                                                const waiting = formatTimeWaiting(card.stageEnteredAt);
-                                                const nextStage = getNextStage(card.stage);
-                                                const prevStage = getPrevStage(card.stage);
-                                                const nextDef = nextStage
-                                                    ? ADMIN_PROCESS_STAGES.find((s) => s.id === nextStage)
-                                                    : null;
-
-                                                return (
-                                                    <div
-                                                        key={card.id}
-                                                        className={`w-[255px] sm:w-[270px] shrink-0 bg-white rounded-xl border p-2.5 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-2 ${
-                                                            card.stage !== 'concluido' && waiting.severity === 'late'
-                                                                ? 'border-rose-300 ring-1 ring-rose-200'
-                                                                : card.stage !== 'concluido' && waiting.severity === 'warn'
-                                                                    ? 'border-amber-300'
-                                                                    : 'border-slate-200'
-                                                        }`}
-                                                    >
-                                                        <div>
-                                                            {/* Badge da Etapa + Tempo */}
-                                                            <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                                                                <span
-                                                                    className={`px-2 py-0.5 rounded-md text-[10px] font-black truncate ${stageDef.badgeBg}`}
-                                                                    title={`ETAPA ${stageDef.order}/10 - ${stageDef.label}`}
-                                                                >
-                                                                    ETAPA {stageDef.order}/10 - {stageDef.label}
-                                                                </span>
-                                                                {card.stage !== 'concluido' && (
-                                                                    <span
-                                                                        className={`text-[9px] font-black px-1.5 py-0.5 rounded shrink-0 ${
-                                                                            waiting.severity === 'late'
-                                                                                ? 'bg-rose-100 text-rose-700 animate-pulse'
-                                                                                : waiting.severity === 'warn'
-                                                                                    ? 'bg-amber-100 text-amber-800'
-                                                                                    : 'bg-slate-100 text-slate-500'
-                                                                        }`}
-                                                                    >
-                                                                        {waiting.text}
-                                                                    </span>
-                                                                )}
+                                        {activePhaseColumns.map((col) => {
+                                            const colCount = filteredCards.filter((c) => {
+                                                const st = ADMIN_PROCESS_STAGES.find((s) => s.id === c.stage);
+                                                return st?.phase === col.phase;
+                                            }).length;
+                                            return (
+                                                <div
+                                                    key={col.phase}
+                                                    className={`${col.headerClass} px-3 py-2 border-r border-white/20 flex items-center justify-between gap-2`}
+                                                >
+                                                    <div className="min-w-0 flex items-center gap-1.5">
+                                                        <span className="text-sm shrink-0">{col.emoji}</span>
+                                                        <div className="min-w-0">
+                                                            <div className="text-[11px] font-black uppercase tracking-wide truncate leading-tight">
+                                                                {col.title}
                                                             </div>
-
-                                                            {/* OP + Qtd + Produto */}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setDetailCard(card)}
-                                                                className="w-full text-left group cursor-pointer"
-                                                            >
-                                                                <div className="flex items-center justify-between gap-2">
-                                                                    <span className="text-sm font-black text-slate-900 group-hover:text-sky-700 truncate">
-                                                                        OP #{card.orderNumber}
-                                                                    </span>
-                                                                    {card.quantityLabel && (
-                                                                        <span className="text-[11px] font-extrabold text-slate-600 shrink-0">
-                                                                            {card.quantityLabel}
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-
-                                                                {card.sector === 'Trefila' && card.inputProductLabel ? (
-                                                                    <div className="mt-0.5 space-y-0.5 text-[10px] leading-tight">
-                                                                        <div className="text-slate-600 font-semibold truncate">
-                                                                            <span className="font-black">E:</span>{' '}
-                                                                            {card.inputProductCode ? `[${card.inputProductCode}] ` : ''}
-                                                                            {card.inputProductLabel}
-                                                                        </div>
-                                                                        <div className="text-sky-900 font-bold truncate">
-                                                                            <span className="font-black text-sky-600">S:</span>{' '}
-                                                                            {card.productCode ? `[${card.productCode}] ` : ''}
-                                                                            {card.productLabel}
-                                                                        </div>
-                                                                    </div>
-                                                                ) : (
-                                                                    <div className="text-[11px] font-semibold text-slate-500 truncate mt-0.5">
-                                                                        {card.productCode && (
-                                                                            <span className="font-black text-slate-700 mr-1">
-                                                                                [{card.productCode}]
-                                                                            </span>
-                                                                        )}
-                                                                        {card.productLabel}
-                                                                    </div>
-                                                                )}
-                                                            </button>
-                                                        </div>
-
-                                                        {/* Rodapé: Voltar, Histórico e Botão Principal de Avançar */}
-                                                        <div className="flex items-center gap-1.5 pt-1.5 border-t border-slate-100">
-                                                            {prevStage && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleMoveCard(card, prevStage)}
-                                                                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-black transition cursor-pointer"
-                                                                    title="Voltar etapa"
-                                                                >
-                                                                    ‹
-                                                                </button>
-                                                            )}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setDetailCard(card)}
-                                                                className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold transition cursor-pointer"
-                                                                title="Ver histórico e observações"
-                                                            >
-                                                                📜
-                                                            </button>
-                                                            {nextStage && nextDef ? (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleMoveCard(card, nextStage)}
-                                                                    className={`flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-black text-white shadow-sm transition cursor-pointer truncate ${
-                                                                        nextStage === 'concluido'
-                                                                            ? 'bg-emerald-600 hover:bg-emerald-500'
-                                                                            : 'bg-[#0F3F5C] hover:bg-[#145374]'
-                                                                    }`}
-                                                                    title={`Avançar para: ${nextDef.label}`}
-                                                                >
-                                                                    {nextDef.emoji} {nextDef.shortLabel} ›
-                                                                </button>
-                                                            ) : (
-                                                                <span className="flex-1 text-center text-[11px] font-black text-emerald-700 bg-emerald-50 py-1 rounded-lg">
-                                                                    ✅ OP Zerada
-                                                                </span>
-                                                            )}
+                                                            <div className="text-[9px] font-bold opacity-80 leading-none mt-0.5">
+                                                                {col.subtitle}
+                                                            </div>
                                                         </div>
                                                     </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
+                                                    <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-black/15 text-xs font-black flex items-center justify-center shrink-0">
+                                                        {colCount}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+
+                                    {/* Linhas Fixas por Máquina */}
+                                    <div className="divide-y divide-slate-200">
+                                        {machineLanes.map((lane) => {
+                                            const allLaneCards = filteredCards.filter(
+                                                (c) => getCardMachineLaneName(c) === lane.name
+                                            );
+                                            const activeCount = allLaneCards.filter((c) => c.stage !== 'concluido').length;
+                                            const isOperating = allLaneCards.some((c) => c.stage === 'em_producao');
+
+                                            return (
+                                                <div key={lane.name} className="grid items-stretch" style={gridColsStyle}>
+                                                    {/* Bloco Colorido Fixo da Máquina */}
+                                                    <div
+                                                        className={`bg-gradient-to-br ${lane.gradient} text-white p-3 flex flex-col justify-between gap-2 border-r border-slate-200`}
+                                                    >
+                                                        <div className="flex items-start justify-between gap-1">
+                                                            <div className="min-w-0">
+                                                                <div className="text-sm font-black tracking-tight uppercase leading-tight">
+                                                                    {lane.name}
+                                                                </div>
+                                                                <div className="text-[10px] font-semibold text-white/85 mt-0.5">
+                                                                    {activeCount} {activeCount === 1 ? 'OP' : 'OPs'} •{' '}
+                                                                    {isOperating ? 'Operando' : activeCount > 0 ? 'Ativa' : 'Livre'}
+                                                                </div>
+                                                            </div>
+                                                            <span className="text-base opacity-85 shrink-0">{lane.icon}</span>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openNewModalForMachine(lane.sector, lane.name)}
+                                                            className="w-full py-1 px-2 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[10px] font-black uppercase tracking-wide transition cursor-pointer text-center"
+                                                        >
+                                                            + Receber OP
+                                                        </button>
+                                                    </div>
+
+                                                    {/* Células das Fases na mesma linha */}
+                                                    {activePhaseColumns.map((col) => {
+                                                        const cellKey = `${lane.name}::${col.phase}`;
+                                                        const cellCards = allLaneCards
+                                                            .filter((c) => {
+                                                                const st = ADMIN_PROCESS_STAGES.find((s) => s.id === c.stage);
+                                                                return st?.phase === col.phase;
+                                                            })
+                                                            .sort((a, b) => STAGE_INDEX_MAP[a.stage] - STAGE_INDEX_MAP[b.stage]);
+
+                                                        const totalInCell = cellCards.length;
+                                                        const rawIdx = queueIndexByCell[cellKey] || 0;
+                                                        const safeIdx = totalInCell > 0 ? Math.min(rawIdx, totalInCell - 1) : 0;
+                                                        const card = cellCards[safeIdx];
+
+                                                        if (!card) {
+                                                            return (
+                                                                <div
+                                                                    key={col.phase}
+                                                                    className={`${col.cellBg} p-2.5 border-r border-slate-200/80 flex items-center justify-center min-h-[118px]`}
+                                                                >
+                                                                    <span className="text-[11px] font-semibold text-slate-300 select-none">
+                                                                        — {col.emptyText} —
+                                                                    </span>
+                                                                </div>
+                                                            );
+                                                        }
+
+                                                        const stageDef =
+                                                            ADMIN_PROCESS_STAGES.find((s) => s.id === card.stage) ||
+                                                            ADMIN_PROCESS_STAGES[0];
+                                                        const waiting = formatTimeWaiting(card.stageEnteredAt);
+                                                        const nextStage = getNextStage(card.stage);
+                                                        const prevStage = getPrevStage(card.stage);
+                                                        const nextDef = nextStage
+                                                            ? ADMIN_PROCESS_STAGES.find((s) => s.id === nextStage)
+                                                            : null;
+
+                                                        return (
+                                                            <div
+                                                                key={col.phase}
+                                                                className={`${col.cellBg} p-2 border-r border-slate-200/80 flex flex-col justify-between gap-1.5 min-h-[118px]`}
+                                                            >
+                                                                {/* Card Único Enxuto na Célula */}
+                                                                <div
+                                                                    className={`bg-white rounded-xl border ${col.cardAccent} p-2.5 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-1.5 flex-1 ${
+                                                                        card.stage !== 'concluido' && waiting.severity === 'late'
+                                                                            ? 'border-rose-300'
+                                                                            : card.stage !== 'concluido' && waiting.severity === 'warn'
+                                                                                ? 'border-amber-300'
+                                                                                : 'border-slate-200'
+                                                                    }`}
+                                                                >
+                                                                    <div>
+                                                                        {/* Etapa + Tempo */}
+                                                                        <div className="flex items-center justify-between gap-1 mb-1">
+                                                                            <span
+                                                                                className={`px-1.5 py-0.5 rounded text-[9px] font-black truncate ${stageDef.badgeBg}`}
+                                                                                title={`ETAPA ${stageDef.order}/10 - ${stageDef.label}`}
+                                                                            >
+                                                                                {stageDef.order}/10 • {stageDef.label}
+                                                                            </span>
+                                                                            {card.stage !== 'concluido' && (
+                                                                                <span
+                                                                                    className={`text-[9px] font-black px-1 py-0.5 rounded shrink-0 ${
+                                                                                        waiting.severity === 'late'
+                                                                                            ? 'bg-rose-100 text-rose-700 animate-pulse'
+                                                                                            : waiting.severity === 'warn'
+                                                                                                ? 'bg-amber-100 text-amber-800'
+                                                                                                : 'bg-slate-100 text-slate-500'
+                                                                                    }`}
+                                                                                >
+                                                                                    {waiting.text}
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+
+                                                                        {/* OP + Qtd + Produto */}
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setDetailCard(card)}
+                                                                            className="w-full text-left group cursor-pointer"
+                                                                        >
+                                                                            <div className="flex items-center justify-between gap-1">
+                                                                                <span className="text-xs sm:text-sm font-black text-slate-900 group-hover:text-sky-700 truncate">
+                                                                                    OP #{card.orderNumber}
+                                                                                </span>
+                                                                                {card.quantityLabel && (
+                                                                                    <span className="text-[10px] font-extrabold text-slate-600 shrink-0">
+                                                                                        {card.quantityLabel}
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+
+                                                                            {card.sector === 'Trefila' && card.inputProductLabel ? (
+                                                                                <div className="mt-0.5 text-[10px] leading-tight space-y-0.5">
+                                                                                    <div className="text-slate-600 font-semibold truncate">
+                                                                                        <strong>E:</strong> {card.inputProductCode ? `[${card.inputProductCode}] ` : ''}{card.inputProductLabel}
+                                                                                    </div>
+                                                                                    <div className="text-sky-900 font-bold truncate">
+                                                                                        <strong className="text-sky-600">S:</strong> {card.productCode ? `[${card.productCode}] ` : ''}{card.productLabel}
+                                                                                    </div>
+                                                                                </div>
+                                                                            ) : (
+                                                                                <div className="text-[10px] font-semibold text-slate-500 truncate mt-0.5">
+                                                                                    {card.productCode && (
+                                                                                        <span className="font-black text-slate-700 mr-1">
+                                                                                            [{card.productCode}]
+                                                                                        </span>
+                                                                                    )}
+                                                                                    {card.productLabel}
+                                                                                </div>
+                                                                            )}
+                                                                        </button>
+                                                                    </div>
+
+                                                                    {/* Botões de Ação */}
+                                                                    <div className="flex items-center gap-1 pt-1 border-t border-slate-100">
+                                                                        {prevStage && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleMoveCard(card, prevStage)}
+                                                                                className="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-black cursor-pointer"
+                                                                                title="Voltar etapa"
+                                                                            >
+                                                                                ‹
+                                                                            </button>
+                                                                        )}
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setDetailCard(card)}
+                                                                            className="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold cursor-pointer"
+                                                                            title="Histórico e detalhes"
+                                                                        >
+                                                                            📜
+                                                                        </button>
+                                                                        {nextStage && nextDef ? (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleMoveCard(card, nextStage)}
+                                                                                className={`flex-1 px-2 py-1 rounded-lg text-[10px] font-black text-white shadow-sm transition cursor-pointer truncate ${
+                                                                                    nextStage === 'concluido'
+                                                                                        ? 'bg-emerald-600 hover:bg-emerald-500'
+                                                                                        : 'bg-[#0F3F5C] hover:bg-[#145374]'
+                                                                                }`}
+                                                                                title={`Avançar para: ${nextDef.label}`}
+                                                                            >
+                                                                                {nextDef.emoji} {nextDef.shortLabel} ›
+                                                                            </button>
+                                                                        ) : (
+                                                                            <span className="flex-1 text-center text-[10px] font-black text-emerald-700 bg-emerald-50 py-1 rounded-lg">
+                                                                                ✅ Zerada
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+
+                                                                {/* Indicador de Fila quando há 2+ OPs na mesma máquina/fase */}
+                                                                {totalInCell > 1 && (
+                                                                    <div className="flex items-center justify-between gap-1 bg-slate-900 text-white rounded-lg px-2 py-1 text-[10px] font-black shadow-sm">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                setQueueModalCell({
+                                                                                    laneName: lane.name,
+                                                                                    phase: col.phase,
+                                                                                })
+                                                                            }
+                                                                            className="flex items-center gap-1 hover:text-cyan-300 transition cursor-pointer truncate"
+                                                                            title="Abrir todas as OPs da fila desta etapa"
+                                                                        >
+                                                                            <span>📚</span>
+                                                                            <span>
+                                                                                Fila: +{totalInCell - 1}{' '}
+                                                                                {totalInCell - 1 === 1 ? 'OP' : 'OPs'} ({safeIdx + 1}/{totalInCell})
+                                                                            </span>
+                                                                        </button>
+                                                                        <div className="flex items-center gap-0.5 shrink-0">
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() =>
+                                                                                    setQueueIndexByCell((prev) => ({
+                                                                                        ...prev,
+                                                                                        [cellKey]:
+                                                                                            (safeIdx - 1 + totalInCell) % totalInCell,
+                                                                                    }))
+                                                                                }
+                                                                                className="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 cursor-pointer"
+                                                                                title="OP anterior na fila"
+                                                                            >
+                                                                                ◀
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() =>
+                                                                                    setQueueIndexByCell((prev) => ({
+                                                                                        ...prev,
+                                                                                        [cellKey]: (safeIdx + 1) % totalInCell,
+                                                                                    }))
+                                                                                }
+                                                                                className="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 cursor-pointer"
+                                                                                title="Próxima OP na fila"
+                                                                            >
+                                                                                ▶
+                                                                            </button>
+                                                                        </div>
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
                             </div>
-                        );
-                    })}
-                </div>
+                        </div>
+                    );
+                })()
             ) : (
                 <div className="overflow-x-auto pb-4">
                     <div className="flex gap-3 min-w-max">
@@ -1451,6 +1617,142 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                     </div>
                 </div>
             )}
+
+            {/* Modal: Fila de OPs da Máquina na Fase */}
+            {queueModalCell && (() => {
+                const phaseTitles: Record<AdminProcessPhase, string> = {
+                    abertura: '📩 Abertura / Recebimento (Etapas 1–3)',
+                    producao: '⚙️ Em Produção (Etapa 4)',
+                    fechamento: '📊 Fechamento ADM (Etapas 5–9)',
+                    concluido: '✅ Zeradas / Concluídas (Etapa 10)',
+                };
+                const qCards = filteredCards
+                    .filter((c) => {
+                        const st = ADMIN_PROCESS_STAGES.find((s) => s.id === c.stage);
+                        return getCardMachineLaneName(c) === queueModalCell.laneName && st?.phase === queueModalCell.phase;
+                    })
+                    .sort((a, b) => STAGE_INDEX_MAP[a.stage] - STAGE_INDEX_MAP[b.stage]);
+
+                return (
+                    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden border border-slate-200">
+                            <div className="bg-[#0F3F5C] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+                                <div>
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-cyan-200">
+                                        {phaseTitles[queueModalCell.phase]}
+                                    </div>
+                                    <h2 className="text-base font-black !text-white">
+                                        📚 Fila — {queueModalCell.laneName} ({qCards.length}{' '}
+                                        {qCards.length === 1 ? 'OP' : 'OPs'})
+                                    </h2>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setQueueModalCell(null)}
+                                    className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
+                                >
+                                    ×
+                                </button>
+                            </div>
+                            <div className="p-4 overflow-y-auto space-y-2.5 flex-1 bg-slate-50">
+                                {qCards.length === 0 ? (
+                                    <div className="text-center py-8 text-xs font-bold text-slate-400">
+                                        Fila zerada nesta fase!
+                                    </div>
+                                ) : (
+                                    qCards.map((card, idx) => {
+                                        const st = ADMIN_PROCESS_STAGES.find((s) => s.id === card.stage) || ADMIN_PROCESS_STAGES[0];
+                                        const nextStage = getNextStage(card.stage);
+                                        const prevStage = getPrevStage(card.stage);
+                                        const nextDef = nextStage
+                                            ? ADMIN_PROCESS_STAGES.find((s) => s.id === nextStage)
+                                            : null;
+                                        const waiting = formatTimeWaiting(card.stageEnteredAt);
+
+                                        return (
+                                            <div
+                                                key={card.id}
+                                                className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm flex flex-col gap-2"
+                                            >
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-1.5 min-w-0">
+                                                        <span className="w-5 h-5 rounded-full bg-slate-900 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                                                            {idx + 1}
+                                                        </span>
+                                                        <span className={`px-2 py-0.5 rounded text-[10px] font-black truncate ${st.badgeBg}`}>
+                                                            {st.order}/10 • {st.label}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-[10px] font-bold text-slate-400 shrink-0">
+                                                        ⏱ {waiting.text}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="text-sm font-black text-slate-900">
+                                                        OP #{card.orderNumber}
+                                                    </span>
+                                                    {card.quantityLabel && (
+                                                        <span className="text-xs font-extrabold text-slate-600">
+                                                            {card.quantityLabel}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="text-xs font-semibold text-slate-600">
+                                                    {card.productCode ? `[${card.productCode}] ` : ''}
+                                                    {card.productLabel}
+                                                </div>
+                                                <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+                                                    {prevStage && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleMoveCard(card, prevStage)}
+                                                            className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-black cursor-pointer"
+                                                        >
+                                                            ‹
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setQueueModalCell(null);
+                                                            setDetailCard(card);
+                                                        }}
+                                                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+                                                    >
+                                                        📜 Detalhes
+                                                    </button>
+                                                    {nextStage && nextDef ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleMoveCard(card, nextStage)}
+                                                            className="flex-1 px-3 py-1.5 rounded-lg bg-[#0F3F5C] hover:bg-[#145374] text-white text-xs font-black cursor-pointer truncate"
+                                                        >
+                                                            {nextDef.emoji} Avançar p/ {nextDef.shortLabel} ›
+                                                        </button>
+                                                    ) : (
+                                                        <span className="flex-1 text-center text-xs font-black text-emerald-700">
+                                                            ✅ Zerada
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })
+                                )}
+                            </div>
+                            <div className="px-5 py-3 bg-white border-t border-slate-200 flex justify-end shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => setQueueModalCell(null)}
+                                    className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-black cursor-pointer"
+                                >
+                                    Fechar
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
         </div>
     );
 };
