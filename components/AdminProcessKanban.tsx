@@ -377,12 +377,19 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
             ],
         };
 
+        const nextAlerts = { ...(store.machineNoOpAlerts || {}) };
+        const assignedMachine = newCard.machineLabel || SECTOR_MACHINES[newSector][0];
+        if (nextAlerts[assignedMachine]) {
+            delete nextAlerts[assignedMachine];
+        }
+
         const nextStore: AdminProcessStore = {
             ...store,
             cards: {
                 ...store.cards,
                 [id]: newCard,
             },
+            machineNoOpAlerts: nextAlerts,
         };
         await persistStore(nextStore);
         setIsNewModalOpen(false);
@@ -466,6 +473,58 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         if (!newDate) return;
         await persistStore({ ...store, cutoffDate: newDate });
         showNotification(`Data de início atualizada para ${newDate.split('-').reverse().join('/')}.`, 'info');
+    };
+
+    const sortQueueCards = (cards: AdminProcessCard[]): AdminProcessCard[] => {
+        return [...cards].sort((a, b) => {
+            const pa = a.queuePriority ?? 999999;
+            const pb = b.queuePriority ?? 999999;
+            if (pa !== pb) return pa - pb;
+            const sa = STAGE_INDEX_MAP[a.stage] - STAGE_INDEX_MAP[b.stage];
+            if (sa !== 0) return sa;
+            return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        });
+    };
+
+    const handleReorderQueue = async (orderedCards: AdminProcessCard[], fromIdx: number, toIdx: number) => {
+        if (toIdx < 0 || toIdx >= orderedCards.length || fromIdx === toIdx) return;
+        const reordered = [...orderedCards];
+        const [moved] = reordered.splice(fromIdx, 1);
+        reordered.splice(toIdx, 0, moved);
+
+        const nextCards = { ...store.cards };
+        reordered.forEach((c, index) => {
+            nextCards[c.id] = {
+                ...(nextCards[c.id] || c),
+                queuePriority: index + 1,
+            };
+        });
+
+        await persistStore({ ...store, cards: nextCards });
+        showNotification(
+            toIdx === 0
+                ? `⭐ OP #${moved.orderNumber} definida como 1ª (Próxima) da fila!`
+                : `Sequência da fila atualizada!`,
+            'success'
+        );
+    };
+
+    const handleToggleNoOpAlert = async (machineName: string) => {
+        const currentAlerts = { ...(store.machineNoOpAlerts || {}) };
+        if (currentAlerts[machineName]) {
+            delete currentAlerts[machineName];
+            await persistStore({ ...store, machineNoOpAlerts: currentAlerts });
+            showNotification(`Alerta "Sem OP" removido de ${machineName}.`, 'info');
+        } else {
+            currentAlerts[machineName] = {
+                machineName,
+                message: 'Sem OP — Verificar com PCP (Samuel)',
+                triggeredAt: new Date().toISOString(),
+                triggeredBy: userName,
+            };
+            await persistStore({ ...store, machineNoOpAlerts: currentAlerts });
+            showNotification(`🚨 Alerta enviado ao Quadro PCP: ${machineName} sem OP (Verificar com PCP Samuel)!`, 'warning');
+        }
     };
 
     return (
@@ -798,43 +857,73 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                             );
                                             const activeCount = allLaneCards.filter((c) => c.stage !== 'concluido').length;
                                             const isOperating = allLaneCards.some((c) => c.stage === 'em_producao');
+                                            const hasNoOpAlert = Boolean(store.machineNoOpAlerts?.[lane.name]);
+                                            const needsOpWarning = !isOperating && activeCount === 0;
 
                                             return (
-                                                <div key={lane.name} className="grid items-stretch" style={gridColsStyle}>
+                                                <div key={lane.name} className={`grid items-stretch ${hasNoOpAlert ? 'ring-2 ring-inset ring-rose-500' : ''}`} style={gridColsStyle}>
                                                     {/* Bloco Colorido Fixo da Máquina */}
                                                     <div
-                                                        className={`bg-gradient-to-br ${lane.gradient} text-white p-3 flex flex-col justify-between gap-2 border-r border-slate-200`}
+                                                        className={`bg-gradient-to-br ${hasNoOpAlert ? 'from-rose-700 to-red-600' : lane.gradient} text-white p-3 flex flex-col justify-between gap-1.5 border-r border-slate-200`}
                                                     >
                                                         <div className="flex items-start justify-between gap-1">
                                                             <div className="min-w-0">
                                                                 <div className="text-sm font-black tracking-tight uppercase leading-tight">
                                                                     {lane.name}
                                                                 </div>
-                                                                <div className="text-[10px] font-semibold text-white/85 mt-0.5">
-                                                                    {activeCount} {activeCount === 1 ? 'OP' : 'OPs'} •{' '}
-                                                                    {isOperating ? 'Operando' : activeCount > 0 ? 'Ativa' : 'Livre'}
+                                                                <div className="text-[10px] font-semibold text-white/90 mt-0.5">
+                                                                    {hasNoOpAlert ? (
+                                                                        <span className="font-black text-amber-200 animate-pulse">
+                                                                            🚨 SEM OP (PCP)
+                                                                        </span>
+                                                                    ) : (
+                                                                        <>
+                                                                            {activeCount} {activeCount === 1 ? 'OP' : 'OPs'} •{' '}
+                                                                            {isOperating ? 'Operando' : activeCount > 0 ? 'Ativa' : 'Livre'}
+                                                                        </>
+                                                                    )}
                                                                 </div>
                                                             </div>
-                                                            <span className="text-base opacity-85 shrink-0">{lane.icon}</span>
+                                                            <span className="text-base opacity-85 shrink-0">{hasNoOpAlert ? '🚨' : lane.icon}</span>
                                                         </div>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => openNewModalForMachine(lane.sector, lane.name)}
-                                                            className="w-full py-1 px-2 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[10px] font-black uppercase tracking-wide transition cursor-pointer text-center"
-                                                        >
-                                                            + Receber OP
-                                                        </button>
+                                                        <div className="flex flex-col gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openNewModalForMachine(lane.sector, lane.name)}
+                                                                className="w-full py-1 px-2 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[10px] font-black uppercase tracking-wide transition cursor-pointer text-center"
+                                                            >
+                                                                + Receber OP
+                                                            </button>
+                                                            {(needsOpWarning || hasNoOpAlert) && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleToggleNoOpAlert(lane.name)}
+                                                                    className={`w-full py-1 px-2 rounded-lg text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center ${
+                                                                        hasNoOpAlert
+                                                                            ? 'bg-white text-rose-700 hover:bg-rose-50 shadow-sm'
+                                                                            : 'bg-rose-500/90 hover:bg-rose-500 text-white border border-rose-300/60'
+                                                                    }`}
+                                                                    title={
+                                                                        hasNoOpAlert
+                                                                            ? 'Clique para remover o alerta do Quadro PCP'
+                                                                            : 'Enviar alerta para o Quadro PCP avisando que esta máquina está sem OP (Verificar com Samuel)'
+                                                                    }
+                                                                >
+                                                                    {hasNoOpAlert ? '✓ Tirar Alerta PCP' : '🚨 Avisar Sem OP'}
+                                                                </button>
+                                                            )}
+                                                        </div>
                                                     </div>
 
                                                     {/* Células das Fases na mesma linha */}
                                                     {activePhaseColumns.map((col) => {
                                                         const cellKey = `${lane.name}::${col.phase}`;
-                                                        const cellCards = allLaneCards
-                                                            .filter((c) => {
+                                                        const cellCards = sortQueueCards(
+                                                            allLaneCards.filter((c) => {
                                                                 const st = ADMIN_PROCESS_STAGES.find((s) => s.id === c.stage);
                                                                 return st?.phase === col.phase;
                                                             })
-                                                            .sort((a, b) => STAGE_INDEX_MAP[a.stage] - STAGE_INDEX_MAP[b.stage]);
+                                                        );
 
                                                         const totalInCell = cellCards.length;
                                                         const rawIdx = queueIndexByCell[cellKey] || 0;
@@ -845,11 +934,17 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                             return (
                                                                 <div
                                                                     key={col.phase}
-                                                                    className={`${col.cellBg} p-2.5 border-r border-slate-200/80 flex items-center justify-center min-h-[118px]`}
+                                                                    className={`${col.cellBg} p-2.5 border-r border-slate-200/80 flex flex-col items-center justify-center gap-1.5 min-h-[118px]`}
                                                                 >
-                                                                    <span className="text-[11px] font-semibold text-slate-300 select-none">
-                                                                        — {col.emptyText} —
-                                                                    </span>
+                                                                    {hasNoOpAlert && (col.phase === 'abertura' || col.phase === 'producao') ? (
+                                                                        <div className="text-center px-2 py-1.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-800 text-[10px] font-black animate-pulse">
+                                                                            🚨 Sem OP — Verificar c/ PCP (Samuel)
+                                                                        </div>
+                                                                    ) : (
+                                                                        <span className="text-[11px] font-semibold text-slate-300 select-none">
+                                                                            — {col.emptyText} —
+                                                                        </span>
+                                                                    )}
                                                                 </div>
                                                             );
                                                         }
@@ -882,12 +977,19 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                     <div>
                                                                         {/* Etapa + Tempo */}
                                                                         <div className="flex items-center justify-between gap-1 mb-1">
-                                                                            <span
-                                                                                className={`px-1.5 py-0.5 rounded text-[9px] font-black truncate ${stageDef.badgeBg}`}
-                                                                                title={`ETAPA ${stageDef.order}/10 - ${stageDef.label}`}
-                                                                            >
-                                                                                {stageDef.order}/10 • {stageDef.label}
-                                                                            </span>
+                                                                            <div className="flex items-center gap-1 min-w-0">
+                                                                                {totalInCell > 1 && safeIdx === 0 && (
+                                                                                    <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[8px] font-black uppercase shrink-0">
+                                                                                        1ª PRÓX.
+                                                                                    </span>
+                                                                                )}
+                                                                                <span
+                                                                                    className={`px-1.5 py-0.5 rounded text-[9px] font-black truncate ${stageDef.badgeBg}`}
+                                                                                    title={`ETAPA ${stageDef.order}/10 - ${stageDef.label}`}
+                                                                                >
+                                                                                    {stageDef.order}/10 • {stageDef.label}
+                                                                                </span>
+                                                                            </div>
                                                                             {card.stage !== 'concluido' && (
                                                                                 <span
                                                                                     className={`text-[9px] font-black px-1 py-0.5 rounded shrink-0 ${
@@ -1626,12 +1728,12 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                     fechamento: '📊 Fechamento ADM (Etapas 5–9)',
                     concluido: '✅ Zeradas / Concluídas (Etapa 10)',
                 };
-                const qCards = filteredCards
-                    .filter((c) => {
+                const qCards = sortQueueCards(
+                    filteredCards.filter((c) => {
                         const st = ADMIN_PROCESS_STAGES.find((s) => s.id === c.stage);
                         return getCardMachineLaneName(c) === queueModalCell.laneName && st?.phase === queueModalCell.phase;
                     })
-                    .sort((a, b) => STAGE_INDEX_MAP[a.stage] - STAGE_INDEX_MAP[b.stage]);
+                );
 
                 return (
                     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1639,7 +1741,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                             <div className="bg-[#0F3F5C] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
                                 <div>
                                     <div className="text-[10px] font-black uppercase tracking-wider text-cyan-200">
-                                        {phaseTitles[queueModalCell.phase]}
+                                        {phaseTitles[queueModalCell.phase]} • Defina a sequência
                                     </div>
                                     <h2 className="text-base font-black !text-white">
                                         📚 Fila — {queueModalCell.laneName} ({qCards.length}{' '}
@@ -1672,20 +1774,62 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                         return (
                                             <div
                                                 key={card.id}
-                                                className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm flex flex-col gap-2"
+                                                className={`bg-white rounded-xl border p-3 shadow-sm flex flex-col gap-2 ${
+                                                    idx === 0 ? 'border-emerald-400 ring-2 ring-emerald-200/70' : 'border-slate-200'
+                                                }`}
                                             >
                                                 <div className="flex items-center justify-between gap-2">
                                                     <div className="flex items-center gap-1.5 min-w-0">
-                                                        <span className="w-5 h-5 rounded-full bg-slate-900 text-white text-[10px] font-black flex items-center justify-center shrink-0">
-                                                            {idx + 1}
+                                                        <span
+                                                            className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                                                                idx === 0
+                                                                    ? 'bg-emerald-600 text-white'
+                                                                    : 'bg-slate-800 text-white'
+                                                            }`}
+                                                        >
+                                                            {idx === 0 ? '⭐ 1ª (PRÓXIMA)' : `${idx + 1}ª`}
                                                         </span>
                                                         <span className={`px-2 py-0.5 rounded text-[10px] font-black truncate ${st.badgeBg}`}>
                                                             {st.order}/10 • {st.label}
                                                         </span>
                                                     </div>
-                                                    <span className="text-[10px] font-bold text-slate-400 shrink-0">
-                                                        ⏱ {waiting.text}
-                                                    </span>
+                                                    <div className="flex items-center gap-1 shrink-0">
+                                                        {qCards.length > 1 && (
+                                                            <>
+                                                                {idx > 0 && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleReorderQueue(qCards, idx, 0)}
+                                                                        className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[10px] font-black cursor-pointer"
+                                                                        title="Colocar como 1ª (Próxima da fila)"
+                                                                    >
+                                                                        ⭐ Próxima
+                                                                    </button>
+                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={idx === 0}
+                                                                    onClick={() => handleReorderQueue(qCards, idx, idx - 1)}
+                                                                    className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 text-[10px] font-black cursor-pointer"
+                                                                    title="Subir na sequência"
+                                                                >
+                                                                    ▲
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={idx === qCards.length - 1}
+                                                                    onClick={() => handleReorderQueue(qCards, idx, idx + 1)}
+                                                                    className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 text-[10px] font-black cursor-pointer"
+                                                                    title="Descer na sequência"
+                                                                >
+                                                                    ▼
+                                                                </button>
+                                                            </>
+                                                        )}
+                                                        <span className="text-[10px] font-bold text-slate-400 ml-1">
+                                                            ⏱ {waiting.text}
+                                                        </span>
+                                                    </div>
                                                 </div>
                                                 <div className="flex items-center justify-between gap-2">
                                                     <span className="text-sm font-black text-slate-900">

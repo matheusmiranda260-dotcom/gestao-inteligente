@@ -166,13 +166,22 @@ export interface AdminProcessCard {
     createdAt: string; // ISO
     createdBy: string;
     notes?: string;
+    queuePriority?: number; // Ordem de sequência na fila da máquina (menor = próxima a rodar)
     history: AdminStageHistoryEntry[];
     archived?: boolean; // hidden/dismissed manually
+}
+
+export interface MachineNoOpAlert {
+    machineName: string;
+    message: string;
+    triggeredAt: string; // ISO
+    triggeredBy: string;
 }
 
 export interface AdminProcessStore {
     cutoffDate: string; // YYYY-MM-DD (OPs antigas antes desta data não são puxadas automaticamente)
     cards: Record<string, AdminProcessCard>;
+    machineNoOpAlerts?: Record<string, MachineNoOpAlert>;
 }
 
 const LOCAL_STORAGE_KEY = 'msm_admin_process_kanban_v1';
@@ -189,6 +198,7 @@ export const getTodayDateStr = (): string => {
 export const getDefaultAdminProcessStore = (): AdminProcessStore => ({
     cutoffDate: getTodayDateStr(),
     cards: {},
+    machineNoOpAlerts: {},
 });
 
 export const loadAdminProcessStore = async (): Promise<AdminProcessStore> => {
@@ -201,6 +211,7 @@ export const loadAdminProcessStore = async (): Promise<AdminProcessStore> => {
                 localStore = {
                     cutoffDate: parsed.cutoffDate || getTodayDateStr(),
                     cards: parsed.cards || {},
+                    machineNoOpAlerts: parsed.machineNoOpAlerts || {},
                 };
             }
         }
@@ -218,6 +229,7 @@ export const loadAdminProcessStore = async (): Promise<AdminProcessStore> => {
             const merged: AdminProcessStore = {
                 cutoffDate: remote.cutoffDate || localStore.cutoffDate || getTodayDateStr(),
                 cards: remote.cards || {},
+                machineNoOpAlerts: remote.machineNoOpAlerts || {},
             };
             try {
                 localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));

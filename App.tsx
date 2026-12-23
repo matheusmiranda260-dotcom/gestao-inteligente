@@ -61,6 +61,7 @@ import {
     getMonthKeyFromDate,
     getPendingMaintenanceForDate,
 } from './services/maintenanceService';
+import { loadAdminProcessStore, type MachineNoOpAlert } from './services/adminProcessService';
 import { useAllRealtimeSubscriptions } from './hooks/useSupabaseRealtime';
 import { getDeviceId, getDeviceInfo, getFocusStatus, getPageFriendlyName, markUserInteraction } from './utils/deviceTracker';
 
@@ -163,6 +164,7 @@ const App: React.FC = () => {
         operatorCount: number;
         mechanicCount: number;
     }>({ count: 0, dailyCount: 0, weeklyCount: 0, otherCount: 0, operatorCount: 0, mechanicCount: 0 });
+    const [machineNoOpAlerts, setMachineNoOpAlerts] = useState<MachineNoOpAlert[]>([]);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isPcpFullscreen, setIsPcpFullscreen] = useState<boolean>(() => {
         return localStorage.getItem('pcp_fullscreen_mode') === 'true';
@@ -4599,11 +4601,12 @@ const App: React.FC = () => {
             try {
                 const todayStr = getLocalDateStr();
                 const currentMonthKey = getMonthKeyFromDate(todayStr);
-                const [all, allAtt, maintCfg, maintLogs] = await Promise.all([
+                const [all, allAtt, maintCfg, maintLogs, adminStore] = await Promise.all([
                     loadEpiRequests(),
                     loadAttitudeActions(),
                     fetchMaintenanceConfig(),
                     fetchMaintenanceMonth(currentMonthKey),
+                    loadAdminProcessStore(),
                 ]);
                 if (cancelled) return;
                 const pending = all.filter(r => r.status === 'pendente');
@@ -4660,6 +4663,9 @@ const App: React.FC = () => {
                     operatorCount,
                     mechanicCount,
                 });
+
+                const noOpList = Object.values(adminStore.machineNoOpAlerts || {});
+                setMachineNoOpAlerts(noOpList);
             } catch {
                 // ignore
             }
@@ -4686,6 +4692,13 @@ const App: React.FC = () => {
             .on(
                 'postgres_changes',
                 { event: '*', schema: 'public', table: 'pcp_shift_config', filter: `id=eq.maint_trefila_${todayMonthKey}` },
+                () => {
+                    syncPendingRequests();
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'pcp_shift_config', filter: 'id=eq.admin_process_kanban_v1' },
                 () => {
                     syncPendingRequests();
                 }
@@ -4757,6 +4770,19 @@ const App: React.FC = () => {
                         </div>
 
                         <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+                            {isGestorUser && machineNoOpAlerts.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setPage('adminProcesses')}
+                                    title={machineNoOpAlerts.map(a => `${a.machineName}: ${a.message}`).join(' | ')}
+                                    className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wide shadow-sm transition cursor-pointer bg-rose-600 hover:bg-rose-500 text-white animate-pulse"
+                                >
+                                    <span>🚨</span>
+                                    <span>
+                                        {machineNoOpAlerts.length} Sem OP
+                                    </span>
+                                </button>
+                            )}
                             {isGestorUser && pendingMaintenanceInfo.count > 0 && (
                                 <button
                                     type="button"
@@ -4811,6 +4837,37 @@ const App: React.FC = () => {
                         </div>
                     </header>
                 )}
+                {/* Faixa de Alerta no Dashboard / Quadro PCP quando houver Máquina Sem OP (Verificar com PCP Samuel) */}
+                {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && machineNoOpAlerts.length > 0 && (
+                    <div className="no-print px-4 pt-3">
+                        <button
+                            type="button"
+                            onClick={() => setPage('adminProcesses')}
+                            className="w-full rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-left shadow-lg shadow-rose-500/20 border-2 border-rose-600 bg-gradient-to-r from-rose-700 via-rose-600 to-red-600 hover:from-rose-800 hover:to-red-700 text-white transition cursor-pointer"
+                        >
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <span className="text-xl shrink-0 bg-white/20 rounded-lg p-1.5 animate-bounce">🚨</span>
+                                <div className="min-w-0 leading-snug">
+                                    <div className="text-xs sm:text-sm font-black uppercase tracking-wide">
+                                        ⚠️ ALERTA PCP (SAMUEL): {machineNoOpAlerts.map(a => a.machineName).join(', ')} SEM OP!
+                                    </div>
+                                    <div className="text-[11px] sm:text-xs font-bold text-rose-100 mt-0.5 flex flex-wrap items-center gap-x-2">
+                                        {machineNoOpAlerts.map((a, idx) => (
+                                            <span key={a.machineName}>
+                                                {idx > 0 ? ' • ' : ''}
+                                                <strong>{a.machineName}:</strong> {a.message}
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                            <span className="px-3.5 py-1.5 rounded-lg text-xs font-black uppercase shrink-0 bg-white text-rose-700 shadow-sm">
+                                Processos ADM ›
+                            </span>
+                        </button>
+                    </div>
+                )}
+
                 {/* Faixa de Alerta no Dashboard / Quadro PCP quando houver Manutenções Agendadas pendentes na Trefila 1 */}
                 {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && pendingMaintenanceInfo.count > 0 && (
                     <div className="no-print px-4 pt-3">
