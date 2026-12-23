@@ -4776,7 +4776,7 @@ const EmployeeSelfDashboard: React.FC<{
                 const totalMonthExtra = Number((monthFbPts + currentMonthBonus).toFixed(1));
                 return (
                     <div className="bg-gradient-to-r from-[#0F3F5C] to-[#1a5f8a] rounded-2xl p-3.5 text-white shadow-md flex items-center gap-3">
-                        <div className="h-13 w-13 rounded-full border-2 border-white/40 shadow overflow-hidden bg-white/10 shrink-0 flex items-center justify-center">
+                        <div className="h-12 w-12 rounded-full border-2 border-white/40 shadow overflow-hidden bg-white/10 shrink-0 flex items-center justify-center">
                             {employee.photoUrl
                                 ? <img src={employee.photoUrl} className="h-full w-full object-cover" />
                                 : <span className="text-xl font-black">{employee.name.charAt(0)}</span>}
