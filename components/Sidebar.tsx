@@ -405,8 +405,6 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                                 )}
                             </>
                         )}
-
-                        <MenuItem target="trelicaStock" label="Estoque de Treliça" icon={ArchiveIcon} />
                     </div>
                 )}
 
