@@ -22,11 +22,12 @@ interface SidebarProps {
     setPage: (page: Page) => void;
     currentUser: User | null;
     notificationCount?: number;
+    pendingRequestsCount?: number;
     isMobileMenuOpen?: boolean;
     onLogout?: () => void;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificationCount, isMobileMenuOpen, onLogout }) => {
+const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificationCount, pendingRequestsCount = 0, isMobileMenuOpen, onLogout }) => {
     const [isCollapsed, setIsCollapsed] = useState(false);
     const [expandedMenus, setExpandedMenus] = useState<string[]>(['stock']); // Default open
     const [assignedMachine, setAssignedMachine] = useState<string | null>(null);
@@ -428,8 +429,13 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                                     </button>
                                 )}
                                 {hasPermission('epiRequests') && (
-                                    <button onClick={() => setPage('epiRequests')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'epiRequests' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
-                                        🦺 Requisições EPI
+                                    <button onClick={() => setPage('epiRequests')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all flex items-center justify-between gap-2 ${page === 'epiRequests' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
+                                        <span className="truncate">🦺🔧 Requisições (EPI/Peças)</span>
+                                        {pendingRequestsCount > 0 && (
+                                            <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black leading-none animate-pulse shrink-0">
+                                                {pendingRequestsCount}
+                                            </span>
+                                        )}
                                     </button>
                                 )}
                             </div>

@@ -39,6 +39,7 @@ import MaintenanceManager from './components/MaintenanceManager';
 import QualitySGQManager from './components/QualitySGQManager';
 import StatisticalControlManager from './components/StatisticalControlManager';
 import EpiRequestsManager from './components/EpiRequestsManager';
+import { loadEpiRequests } from './services/epiRequestService';
 import ShiftMotivationPrompt from './components/ShiftMotivationPrompt';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
 import DowntimeConfigManager from './components/DowntimeConfigManager';
@@ -127,6 +128,15 @@ const App: React.FC = () => {
     });
 
     const [pendingKaizenCount, setPendingKaizenCount] = useState(0);
+    const [pendingRequestsInfo, setPendingRequestsInfo] = useState<{
+        count: number;
+        urgentCount: number;
+        epiCount: number;
+        partCount: number;
+        latestItem?: string;
+        latestRequester?: string;
+    }>({ count: 0, urgentCount: 0, epiCount: 0, partCount: 0 });
+    const prevPendingReqCountRef = useRef<number | null>(null);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isPcpFullscreen, setIsPcpFullscreen] = useState<boolean>(() => {
         return localStorage.getItem('pcp_fullscreen_mode') === 'true';
@@ -4495,6 +4505,64 @@ const App: React.FC = () => {
 
     const isViewerUser = currentUser?.role === 'viewer' || (currentUser?.role !== 'admin' && currentUser?.role !== 'gestor' && currentUser?.username?.toLowerCase() !== 'admin' && currentUser?.username?.toLowerCase() !== 'gestor' && !currentUser?.username?.toLowerCase().includes('matheusmiranda'));
     const isGestorUser = !isViewerUser;
+
+    // Monitoramento em tempo real de Requisições (EPI, Peças e Ferramentas) para o Gestor
+    useEffect(() => {
+        if (!currentUser || !isGestorUser) return;
+
+        let cancelled = false;
+        const syncPendingRequests = async () => {
+            try {
+                const all = await loadEpiRequests();
+                if (cancelled) return;
+                const pending = all.filter(r => r.status === 'pendente');
+                const urgentCount = pending.filter(r => r.priority === 'Urgente').length;
+                const partCount = pending.filter(r => r.requestType === 'peca_ferramenta').length;
+                const epiCount = pending.length - partCount;
+                const latest = pending[0];
+
+                if (prevPendingReqCountRef.current !== null && pending.length > prevPendingReqCountRef.current && latest) {
+                    const icon = latest.requestType === 'peca_ferramenta' ? '🔧' : '🦺';
+                    showNotification(
+                        `${icon} Nova requisição: ${latest.employeeName} pediu ${latest.quantity}x ${latest.item}!`,
+                        'info'
+                    );
+                }
+                prevPendingReqCountRef.current = pending.length;
+
+                setPendingRequestsInfo({
+                    count: pending.length,
+                    urgentCount,
+                    epiCount,
+                    partCount,
+                    latestItem: latest ? `${latest.quantity}x ${latest.item}` : undefined,
+                    latestRequester: latest?.employeeName,
+                });
+            } catch {
+                // ignore
+            }
+        };
+
+        syncPendingRequests();
+        const interval = setInterval(syncPendingRequests, 25000);
+        const channel = supabase
+            .channel('gestor-epi-parts-requests-watch')
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'pcp_shift_config', filter: 'id=eq.epi_requests_v1' },
+                () => {
+                    syncPendingRequests();
+                }
+            )
+            .subscribe();
+
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+            supabase.removeChannel(channel);
+        };
+    }, [currentUser?.id, isGestorUser]);
+
     const isPcpFocus = (page === 'pcpBoard' && (isPcpFullscreen || isViewerUser));
 
     return (
@@ -4503,7 +4571,15 @@ const App: React.FC = () => {
             {currentUser && page !== 'login' && !isPcpFocus && (
                 <>
                     <div className={`sidebar-overlay ${isMobileMenuOpen ? 'active' : ''}`} onClick={() => setIsMobileMenuOpen(false)} />
-                    <Sidebar page={page} setPage={(p) => { setPage(p); setIsMobileMenuOpen(false); }} currentUser={currentUser} notificationCount={pendingKaizenCount} isMobileMenuOpen={isMobileMenuOpen} onLogout={handleLogout} />
+                    <Sidebar
+                        page={page}
+                        setPage={(p) => { setPage(p); setIsMobileMenuOpen(false); }}
+                        currentUser={currentUser}
+                        notificationCount={pendingKaizenCount}
+                        pendingRequestsCount={isGestorUser ? pendingRequestsInfo.count : 0}
+                        isMobileMenuOpen={isMobileMenuOpen}
+                        onLogout={handleLogout}
+                    />
                 </>
             )}
             <main className={`main-content ${isPcpFocus ? '!p-0 !m-0 !w-full !max-w-full overflow-hidden' : ''}`}>
@@ -4523,7 +4599,7 @@ const App: React.FC = () => {
                                                     page === 'maintenance' ? 'Manutenção Preventiva' :
                                                         page === 'qualitySgq' ? 'ISO 9001 / SGQ' :
                                                             page === 'statisticalControl' ? 'Controle Estatístico (QLP)' :
-                                                                page === 'epiRequests' ? 'Requisições de EPI' :
+                                                                page === 'epiRequests' ? 'Requisições (EPI / Peças)' :
                                                                     page === 'productionDashboard' ? 'Painel de Controle' :
                                                             page.charAt(0).toUpperCase() + page.slice(1).replace(/([A-Z])/g, ' $1')}
                             </span>
@@ -4539,7 +4615,24 @@ const App: React.FC = () => {
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-3 sm:gap-6 shrink-0">
+                        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+                            {isGestorUser && pendingRequestsInfo.count > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setPage('epiRequests')}
+                                    title={`${pendingRequestsInfo.count} requisição(ões) pendente(s): ${pendingRequestsInfo.epiCount} EPI(s), ${pendingRequestsInfo.partCount} Peça(s)/Ferramenta(s)`}
+                                    className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wide shadow-sm transition cursor-pointer animate-pulse ${
+                                        pendingRequestsInfo.urgentCount > 0
+                                            ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                    }`}
+                                >
+                                    <span>{pendingRequestsInfo.urgentCount > 0 ? '🚨' : '🔔'}</span>
+                                    <span>
+                                        {pendingRequestsInfo.count} {pendingRequestsInfo.count === 1 ? 'Requisição' : 'Requisições'}
+                                    </span>
+                                </button>
+                            )}
                             <div className="hidden sm:flex flex-col items-end">
                                 <span className="text-sm font-bold text-slate-800">{currentUser?.username}</span>
                                 <span className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">{currentUser?.role}</span>
@@ -4547,6 +4640,47 @@ const App: React.FC = () => {
                             <button onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"><svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg></button>
                         </div>
                     </header>
+                )}
+                {/* Faixa de Alerta no Dashboard / Quadro PCP quando houver requisições pendentes */}
+                {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && pendingRequestsInfo.count > 0 && (
+                    <div className="no-print px-4 pt-3">
+                        <button
+                            type="button"
+                            onClick={() => setPage('epiRequests')}
+                            className={`w-full rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-left shadow-sm border transition cursor-pointer ${
+                                pendingRequestsInfo.urgentCount > 0
+                                    ? 'bg-rose-50 border-rose-300 hover:bg-rose-100 text-rose-950'
+                                    : 'bg-amber-50 border-amber-300 hover:bg-amber-100 text-amber-950'
+                            }`}
+                        >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="text-lg shrink-0 animate-bounce">
+                                    {pendingRequestsInfo.urgentCount > 0 ? '🚨' : '🔔'}
+                                </span>
+                                <div className="min-w-0 text-xs sm:text-sm">
+                                    <span className="font-black uppercase">
+                                        {pendingRequestsInfo.count}{' '}
+                                        {pendingRequestsInfo.count === 1 ? 'Requisição Pendente' : 'Requisições Pendentes'}
+                                    </span>
+                                    <span className="font-semibold ml-1.5">
+                                        ({pendingRequestsInfo.epiCount > 0 ? `🦺 ${pendingRequestsInfo.epiCount} EPI` : ''}
+                                        {pendingRequestsInfo.epiCount > 0 && pendingRequestsInfo.partCount > 0 ? ' • ' : ''}
+                                        {pendingRequestsInfo.partCount > 0 ? `🔧 ${pendingRequestsInfo.partCount} Peça/Ferram.` : ''})
+                                    </span>
+                                    {pendingRequestsInfo.latestRequester && (
+                                        <span className="hidden md:inline text-xs opacity-80 ml-2">
+                                            — Último: <strong>{pendingRequestsInfo.latestRequester}</strong> ({pendingRequestsInfo.latestItem})
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                            <span className={`px-3 py-1 rounded-lg text-xs font-black uppercase shrink-0 ${
+                                pendingRequestsInfo.urgentCount > 0 ? 'bg-rose-600 text-white' : 'bg-amber-500 text-slate-950'
+                            }`}>
+                                Atender ›
+                            </span>
+                        </button>
+                    </div>
                 )}
                 <div className={currentUser && page !== 'login' && !isPcpFocus ? 'p-4' : ''}>
                     {renderPage()}
