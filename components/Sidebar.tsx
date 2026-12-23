@@ -53,15 +53,15 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
     };
 
     React.useEffect(() => {
-        if (['stock', 'stockAdd', 'stockTransfer'].includes(page)) {
+        if (['stock', 'stockAdd', 'stockTransfer', 'stockLabels'].includes(page)) {
             setExpandedMenus(prev => prev.includes('stock') ? prev : [...prev, 'stock']);
-        } else if (['trefilaInProgress', 'trefilaPending', 'trefilaCompleted', 'trefilaReports', 'trefilaWeighing', 'trefilaRings', 'trefilaBitolaCheck'].includes(page)) {
+        } else if (['trefilaInProgress', 'trefilaPending', 'trefilaCompleted', 'trefilaReports', 'trefilaFechamentoOP', 'trefilaWeighing', 'trefilaRings', 'trefilaBitolaCheck'].includes(page)) {
             setExpandedMenus(prev => prev.includes('trefila') ? prev : [...prev, 'trefila']);
-        } else if (['trelicaInProgress', 'trelicaPending', 'trelicaCompleted', 'trelicaReports'].includes(page)) {
+        } else if (['trelicaInProgress', 'trelicaPending', 'trelicaCompleted', 'trelicaReports', 'trelicaFinalReport'].includes(page)) {
             setExpandedMenus(prev => prev.includes('trelica') ? prev : [...prev, 'trelica']);
         } else if (['malhaInProgress', 'malhaPending', 'malhaCompleted', 'malhaReports'].includes(page)) {
             setExpandedMenus(prev => prev.includes('malha') ? prev : [...prev, 'malha']);
-        } else if (['peopleManagement', 'continuousImprovement'].includes(page)) {
+        } else if (['peopleManagement', 'continuousImprovement', 'epiRequests'].includes(page)) {
             setExpandedMenus(prev => prev.includes('people') ? prev : [...prev, 'people']);
         }
     }, [page]);
@@ -117,7 +117,7 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
     };
 
     const hasVisaoGeral = hasPermission('pcpBoard') || hasPermission('productionDashboard');
-    const hasProducao = hasPermission('trefilaInProgress') || hasPermission('trefilaWeighing') || hasPermission('trefilaPending') || hasPermission('trefilaCompleted') || hasPermission('trefilaReports') || hasPermission('trefilaRings') || hasPermission('trefilaBitolaCheck') || hasPermission('trelicaInProgress') || hasPermission('trelicaPending') || hasPermission('trelicaCompleted') || hasPermission('trelicaReports') || hasPermission('malhaInProgress') || hasPermission('malhaPending') || hasPermission('malhaCompleted') || hasPermission('malhaReports') || hasPermission('productsManagement');
+    const hasProducao = hasPermission('trefilaInProgress') || hasPermission('trefilaWeighing') || hasPermission('trefilaPending') || hasPermission('trefilaCompleted') || hasPermission('trefilaReports') || hasPermission('trefilaRings') || hasPermission('trefilaBitolaCheck') || hasPermission('trelicaInProgress') || hasPermission('trelicaPending') || hasPermission('trelicaCompleted') || hasPermission('trelicaReports') || hasPermission('malhaInProgress') || hasPermission('malhaPending') || hasPermission('malhaCompleted') || hasPermission('malhaReports') || hasPermission('laboratory') || hasPermission('productsManagement');
     const hasEstoque = hasPermission('stock') || hasPermission('stockAdd') || hasPermission('stockTransfer') || hasPermission('finishedGoods') || hasPermission('trelicaStock');
     const hasPessoas = hasPermission('peopleManagement') || hasPermission('continuousImprovement') || hasPermission('epiRequests');
     const hasGestao = hasPermission('qualitySgq') || hasPermission('statisticalControl') || hasPermission('maintenance') || hasPermission('reports') || hasPermission('laboratory') || hasPermission('documents') || hasPermission('workInstructions') || hasPermission('partsManager') || hasPermission('electrodesStock');
@@ -348,6 +348,7 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                             </>
                         )}
 
+                        <MenuItem target="laboratory" label="Laboratório (Drako)" icon={DocumentReportIcon} />
                         <MenuItem target="productsManagement" label="Fichas Técnicas" icon={AdjustmentsIcon} />
                     </div>
                 )}
@@ -464,7 +465,6 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                         <MenuItem target="qualitySgq" label="ISO 9001 / SGQ" icon={ClipboardListIcon} />
                         <MenuItem target="statisticalControl" label="Controle Estatístico" icon={ChartBarIcon} />
                         <MenuItem target="maintenance" label="Manutenção" icon={WrenchScrewdriverIcon} />
-                        <MenuItem target="laboratory" label="Laboratório" icon={DocumentReportIcon} />
                         <MenuItem target="documents" label="Documentos" icon={DocumentTextIcon} />
                         <MenuItem target="partsManager" label="Peças" icon={WrenchScrewdriverIcon} />
                     </div>
