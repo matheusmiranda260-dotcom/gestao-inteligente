@@ -211,6 +211,11 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                                                 📑 Relatórios de Turno
                                             </button>
                                         )}
+                                        {(hasPermission('trefilaReports') || hasPermission('trefilaCompleted')) && (
+                                            <button onClick={() => setPage('trefilaFechamentoOP')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'trefilaFechamentoOP' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
+                                                📊 Fechamento OP (Rendimento)
+                                            </button>
+                                        )}
                                         {hasPermission('trefilaRings') && (
                                             <button onClick={() => setPage('trefilaRings')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'trefilaRings' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
                                                 💍 Simulação & Anéis
@@ -275,6 +280,11 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                                         {hasPermission('trelicaReports') && (
                                             <button onClick={() => setPage('trelicaReports')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'trelicaReports' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
                                                 📑 Relatórios de Turno
+                                            </button>
+                                        )}
+                                        {(hasPermission('trelicaReports') || hasPermission('trelicaCompleted')) && (
+                                            <button onClick={() => setPage('trelicaFinalReport')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'trelicaFinalReport' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
+                                                📊 Relatório Final Treliça
                                             </button>
                                         )}
                                     </div>
@@ -381,9 +391,14 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                                         )}
 
                                         {hasPermission('stock') && (
-                                            <button onClick={() => setPage('stock')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'stock' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
-                                                ⚙️ Gestão de Lotes
-                                            </button>
+                                            <>
+                                                <button onClick={() => setPage('stock')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'stock' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
+                                                    ⚙️ Gestão de Lotes
+                                                </button>
+                                                <button onClick={() => setPage('stockLabels')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'stockLabels' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
+                                                    🏷️ Gerar Etiquetas
+                                                </button>
+                                            </>
                                         )}
                                     </div>
                                 )}
@@ -449,7 +464,6 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                         <MenuItem target="qualitySgq" label="ISO 9001 / SGQ" icon={ClipboardListIcon} />
                         <MenuItem target="statisticalControl" label="Controle Estatístico" icon={ChartBarIcon} />
                         <MenuItem target="maintenance" label="Manutenção" icon={WrenchScrewdriverIcon} />
-                        <MenuItem target="reports" label="Relatórios" icon={ChartBarIcon} />
                         <MenuItem target="laboratory" label="Laboratório" icon={DocumentReportIcon} />
                         <MenuItem target="documents" label="Documentos" icon={DocumentTextIcon} />
                         <MenuItem target="partsManager" label="Peças" icon={WrenchScrewdriverIcon} />

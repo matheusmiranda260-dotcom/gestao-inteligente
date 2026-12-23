@@ -4,6 +4,7 @@ import { MaterialOptions, FioMaquinaBitolaOptions, TrefilaBitolaOptions, CA60Bit
 import { ArrowLeftIcon, TruckIcon, CalculatorIcon, CheckCircleIcon, ExclamationIcon, ClipboardListIcon } from './icons';
 import TransfersHistoryModal from './TransfersHistoryModal';
 import TransferReport from './TransferReport';
+import ReportsRequisicaoTransferencia from './ReportsRequisicaoTransferencia';
 
 interface StockTransferProps {
     stock: StockItem[];
@@ -14,6 +15,7 @@ interface StockTransferProps {
 }
 
 const StockTransfer: React.FC<StockTransferProps> = ({ stock, transfers, setPage, createTransfer, gauges }) => {
+    const [transferMode, setTransferMode] = useState<'system' | 'manual'>('system');
     const [destinationSector, setDestinationSector] = useState('Coluna');
 
     interface TransferRequest {
@@ -245,22 +247,68 @@ const StockTransfer: React.FC<StockTransferProps> = ({ stock, transfers, setPage
     const totalTargetWeight = requests.reduce((acc, req) => acc + req.targetWeight, 0);
     const totalSelectedWeight = suggestedLots.filter(s => s.selected).reduce((acc, s) => acc + (s.suggestQty > 0 ? s.suggestQty : s.lot.remainingQuantity), 0);
 
+    if (transferMode === 'manual') {
+        return (
+            <div className="min-h-screen bg-slate-50 flex flex-col">
+                <div className="no-print bg-white border-b border-slate-200 px-4 md:px-8 py-3 flex items-center justify-between gap-3 flex-wrap shadow-xs">
+                    <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl">
+                        <button
+                            type="button"
+                            onClick={() => setTransferMode('system')}
+                            className="px-4 py-2 rounded-lg text-xs font-black text-slate-600 hover:text-slate-900 cursor-pointer"
+                        >
+                            🔄 Transferência do Sistema (FIFO)
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setTransferMode('manual')}
+                            className="px-4 py-2 rounded-lg text-xs font-black bg-[#0F3F5C] text-white shadow-xs cursor-pointer"
+                        >
+                            📝 Transferência Manual (Ficha)
+                        </button>
+                    </div>
+                </div>
+                <div className="flex-1">
+                    <ReportsRequisicaoTransferencia setPage={setPage} />
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="min-h-screen bg-slate-50 p-4 md:p-8 space-y-6">
-            <div className="flex justify-between items-center mb-6 pt-4">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6 pt-4">
                 <div className="flex items-center gap-4">
                     <div>
                         <h1 className="text-3xl font-bold text-slate-800">Transferência Inteligente</h1>
                         <p className="text-slate-500 text-sm">Transferência FIFO multi-material.</p>
                     </div>
                 </div>
-                <button
-                    onClick={() => setTransferHistoryOpen(true)}
-                    className="flex items-center gap-2 bg-white text-slate-700 font-semibold py-2 px-4 rounded-lg shadow-sm border border-slate-200 hover:bg-slate-50 transition-colors"
-                >
-                    <ClipboardListIcon className="h-5 w-5 text-slate-500" />
-                    Transferências Feitas
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-xs">
+                        <button
+                            type="button"
+                            onClick={() => setTransferMode('system')}
+                            className="px-3 py-1.5 rounded-lg text-xs font-black bg-[#0F3F5C] text-white cursor-pointer"
+                        >
+                            🔄 Sistema (FIFO)
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setTransferMode('manual')}
+                            className="px-3 py-1.5 rounded-lg text-xs font-black text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        >
+                            📝 Manual (Ficha)
+                        </button>
+                    </div>
+                    <button
+                        onClick={() => setTransferHistoryOpen(true)}
+                        className="flex items-center gap-2 bg-white text-slate-700 font-semibold py-2 px-4 rounded-lg shadow-sm border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                        <ClipboardListIcon className="h-5 w-5 text-slate-500" />
+                        Transferências Feitas
+                    </button>
+                </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

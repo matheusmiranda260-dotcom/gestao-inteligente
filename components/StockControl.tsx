@@ -3658,6 +3658,14 @@ const StockControl: React.FC<{
                     </div>
                 </div>
                 <div className="flex items-center gap-3 no-print">
+                    <button
+                        onClick={() => setPage('stockLabels')}
+                        className="bg-amber-50 text-amber-800 font-bold py-2 px-4 rounded-xl shadow border border-amber-200 flex items-center gap-2 hover:bg-amber-100 transition whitespace-nowrap"
+                        title="Gerar e imprimir etiquetas de lotes"
+                    >
+                        <span>🏷️</span>
+                        <span>Gerar Etiquetas</span>
+                    </button>
                     <button 
                         onClick={() => setIsPrintModalOpen(true)} 
                         className="bg-white text-slate-700 font-bold py-2 px-4 rounded-xl shadow border border-slate-200 flex items-center gap-2 hover:bg-slate-50 transition whitespace-nowrap"

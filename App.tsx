@@ -9,6 +9,9 @@ import ProductionOrder from './components/ProductionOrder';
 import ProductionOrderTrelica from './components/ProductionOrderTrelica';
 import ProductionOrderMalha from './components/ProductionOrderMalha';
 import Reports from './components/Reports';
+import ReportsFechamentoOP from './components/ReportsFechamentoOP';
+import ReportsFinalTrelica from './components/ReportsFinalTrelica';
+import LabelGenerator from './components/LabelGenerator';
 import UserManagement from './components/UserManagement';
 import Notification from './components/Notification';
 import Sidebar from './components/Sidebar';
@@ -4460,6 +4463,9 @@ const App: React.FC = () => {
             case 'stockAdd': return <StockControl stock={stock} conferences={conferences} transfers={transfers} setPage={setPage} addConference={addConference} deleteStockItem={deleteStockItem} updateStockItem={(item) => updateStockItem(item.id, item)} createTransfer={createTransfer} editConference={editConference} deleteConference={deleteConference} productionOrders={productionOrders} initialView="add" gauges={gauges} currentUser={currentUser} />;
 
             case 'stockTransfer': return <StockTransfer stock={stock} transfers={transfers} setPage={setPage} createTransfer={createTransfer} gauges={gauges} />;
+            case 'stockLabels': return <LabelGenerator stock={stock} gauges={gauges} />;
+            case 'trefilaFechamentoOP': return <ReportsFechamentoOP stock={stock} setPage={setPage} />;
+            case 'trelicaFinalReport': return <ReportsFinalTrelica stock={stock} setPage={setPage} gauges={gauges} />;
             case 'trefila': return <MachineControl machineType="Trefila" {...mcProps} initialView="dashboard" initialModal={null} />;
             case 'trefilaInProgress': return <MachineControl machineType="Trefila" {...mcProps} initialView="in_progress" initialModal={null} />;
             case 'trefilaPending': return <MachineControl machineType="Trefila" {...mcProps} initialView="pending" initialModal={null} />;
@@ -4678,7 +4684,10 @@ const App: React.FC = () => {
                                                         page === 'qualitySgq' ? 'ISO 9001 / SGQ' :
                                                             page === 'statisticalControl' ? 'Controle Estatístico (QLP)' :
                                                                 page === 'epiRequests' ? 'Requisições (EPI / Peças)' :
-                                                                    page === 'productionDashboard' ? 'Painel de Controle' :
+                                                                    page === 'stockLabels' ? 'Gerar Etiquetas de Lotes' :
+                                                                        page === 'trefilaFechamentoOP' ? 'Fechamento de OP (Rendimento)' :
+                                                                            page === 'trelicaFinalReport' ? 'Relatório Final - Treliça' :
+                                                                                page === 'productionDashboard' ? 'Painel de Controle' :
                                                             page.charAt(0).toUpperCase() + page.slice(1).replace(/([A-Z])/g, ' $1')}
                             </span>
                         </div>
