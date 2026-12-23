@@ -1,4 +1,4 @@
-import type { ShiftReport, UserAccessLog } from '../types';
+import type { ProductionOrderData, ShiftReport, UserAccessLog } from '../types';
 
 export type EngagementLevel = 'excelente' | 'bom' | 'ruim_2h' | 'ruim_3h' | 'sem_acesso';
 
@@ -209,17 +209,25 @@ export interface PersonalBestRecord {
     unit: 'kg' | 'pçs';
     dateKey: string;
     dateLabel: string; // DD/MM/AA
-    detail?: string;   // bitola ou modelo
+    modelLabel?: string; // Ex: "ET12 LEVE" ou "MALHA Q61 3,00X2,00" ou "CA-60 Ø 4,20mm"
+    sizeLabel?: string;  // Ex: "12m", "6m", "6,00X2,45"
+    detail?: string;
 }
 
 export const computeEmployeeBestRecords = (
     employeeName: string,
     linkedUsername: string | undefined,
-    shiftReports: ShiftReport[]
+    shiftReports: ShiftReport[],
+    productionOrders: ProductionOrderData[] = []
 ): PersonalBestRecord[] => {
     const fullLower = String(employeeName || '').trim().toLowerCase();
     const firstLower = fullLower.split(' ')[0] || '';
     const userLower = String(linkedUsername || '').trim().toLowerCase();
+
+    const opById = new Map<string, ProductionOrderData>();
+    productionOrders.forEach(op => {
+        if (op.id) opById.set(op.id, op);
+    });
 
     const matchesOperator = (op?: string): boolean => {
         const clean = String(op || '').trim().toLowerCase();
@@ -232,7 +240,13 @@ export const computeEmployeeBestRecords = (
 
     const dayTotals = new Map<
         string,
-        { category: 'Trefila' | 'Treliça' | 'Malha'; dateKey: string; value: number; detail?: string }
+        {
+            category: 'Trefila' | 'Treliça' | 'Malha';
+            dateKey: string;
+            value: number;
+            modelLabel?: string;
+            sizeLabel?: string;
+        }
     >();
 
     shiftReports.forEach(sr => {
@@ -254,24 +268,52 @@ export const computeEmployeeBestRecords = (
 
         if (value <= 0) return;
 
+        const linkedOp = sr.productionOrderId ? opById.get(sr.productionOrderId) : undefined;
+
+        let modelLabel: string | undefined;
+        let sizeLabel: string | undefined;
+
+        if (category === 'Trefila') {
+            const bitola = sr.targetBitola || linkedOp?.targetBitola;
+            modelLabel = bitola ? `CA-60 Ø ${bitola}${String(bitola).includes('mm') ? '' : 'mm'}` : linkedOp?.productDescription;
+        } else if (category === 'Treliça') {
+            modelLabel = sr.trelicaModel || linkedOp?.trelicaModel || linkedOp?.productDescription;
+            const rawSize = sr.tamanho || linkedOp?.tamanho;
+            if (rawSize) {
+                const s = String(rawSize).trim();
+                sizeLabel = /m$/i.test(s) ? s : `${s}m`;
+            }
+        } else {
+            modelLabel = linkedOp?.malhaModel || linkedOp?.productDescription || sr.trelicaModel;
+            const rawSize = sr.tamanho || linkedOp?.tamanho;
+            if (rawSize) {
+                sizeLabel = String(rawSize).trim();
+            }
+        }
+
         const key = `${category}|${rawDate}`;
         const existing = dayTotals.get(key);
-        const detail = sr.trelicaModel || (sr.targetBitola ? `Ø ${sr.targetBitola}` : undefined);
         if (existing) {
             existing.value += value;
+            if (!existing.modelLabel && modelLabel) existing.modelLabel = modelLabel;
+            if (!existing.sizeLabel && sizeLabel) existing.sizeLabel = sizeLabel;
         } else {
-            dayTotals.set(key, { category, dateKey: rawDate, value, detail });
+            dayTotals.set(key, { category, dateKey: rawDate, value, modelLabel, sizeLabel });
         }
     });
 
-    const bestByCat = new Map<'Trefila' | 'Treliça' | 'Malha', { dateKey: string; value: number; detail?: string }>();
+    const bestByCat = new Map<
+        'Trefila' | 'Treliça' | 'Malha',
+        { dateKey: string; value: number; modelLabel?: string; sizeLabel?: string }
+    >();
     dayTotals.forEach(entry => {
         const cur = bestByCat.get(entry.category);
         if (!cur || entry.value > cur.value) {
             bestByCat.set(entry.category, {
                 dateKey: entry.dateKey,
                 value: Math.round(entry.value),
-                detail: entry.detail,
+                modelLabel: entry.modelLabel,
+                sizeLabel: entry.sizeLabel,
             });
         }
     });
@@ -287,6 +329,7 @@ export const computeEmployeeBestRecords = (
         const best = bestByCat.get(cat);
         if (best) {
             const [yy, mm, dd] = best.dateKey.split('-');
+            const detailParts = [best.modelLabel, best.sizeLabel].filter(Boolean);
             records.push({
                 category: cat,
                 emoji,
@@ -294,7 +337,9 @@ export const computeEmployeeBestRecords = (
                 unit,
                 dateKey: best.dateKey,
                 dateLabel: `${dd}/${mm}/${yy.slice(-2)}`,
-                detail: best.detail,
+                modelLabel: best.modelLabel,
+                sizeLabel: best.sizeLabel,
+                detail: detailParts.join(' • ') || undefined,
             });
         }
     });

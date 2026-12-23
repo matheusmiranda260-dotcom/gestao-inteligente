@@ -1500,22 +1500,36 @@ export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps>
                                 {bestRecords.map(rec => (
                                     <div
                                         key={rec.category}
-                                        className="bg-white rounded-xl border border-amber-200 px-3 py-2 flex items-center justify-between gap-2"
+                                        className="bg-white rounded-xl border border-amber-200 px-3 py-2.5 space-y-1.5"
                                     >
-                                        <div className="flex items-center gap-2 min-w-0">
-                                            <span className="text-lg shrink-0">{rec.emoji}</span>
-                                            <div className="min-w-0">
-                                                <div className="text-xs font-black text-slate-900 truncate">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <span className="text-base shrink-0">{rec.emoji}</span>
+                                                <span className="text-xs font-black uppercase text-slate-900">
                                                     {rec.category}
-                                                </div>
-                                                <div className="text-[10px] text-slate-500 font-semibold truncate">
-                                                    Em {rec.dateLabel}{rec.detail ? ` • ${rec.detail}` : ''}
-                                                </div>
+                                                </span>
+                                                <span className="text-[10px] text-slate-400 font-bold">
+                                                    • {rec.dateLabel}
+                                                </span>
                                             </div>
+                                            <span className="text-base font-black text-amber-700 tabular-nums shrink-0">
+                                                {rec.value.toLocaleString('pt-BR')} <span className="text-[11px] font-bold">{rec.unit}</span>
+                                            </span>
                                         </div>
-                                        <span className="text-base font-black text-amber-700 tabular-nums shrink-0">
-                                            {rec.value.toLocaleString('pt-BR')} <span className="text-[11px] font-bold">{rec.unit}</span>
-                                        </span>
+                                        {(rec.modelLabel || rec.sizeLabel) && (
+                                            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                                                {rec.modelLabel && (
+                                                    <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-black leading-snug whitespace-normal break-words">
+                                                        {rec.modelLabel}
+                                                    </span>
+                                                )}
+                                                {rec.sizeLabel && (
+                                                    <span className="px-2 py-0.5 rounded-md bg-[#0F3F5C] text-white text-[11px] font-black shrink-0">
+                                                        📏 {rec.sizeLabel}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                 ))}
                             </div>
