@@ -314,6 +314,7 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
     const [measuredGaugeInput, setMeasuredGaugeInput] = useState<string>('');
     const [isSavingLotWeight, setIsSavingLotWeight] = useState(false);
     const [showWhatsAppAlertsModal, setShowWhatsAppAlertsModal] = useState(false);
+    const [expandedMobileMachine, setExpandedMobileMachine] = useState<string | null>(null);
     const [mobileDayIndex, setMobileDayIndex] = useState<number>(() => {
         const d = new Date().getDay(); // 1=Seg .. 5=Sex
         return d >= 1 && d <= 5 ? d - 1 : 0;
@@ -5671,7 +5672,7 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                         })}
                     </div>
 
-                    {/* Lista de Cards das Máquinas para o Dia Selecionado */}
+                    {/* Lista Compacta em Linhas (Toca na máquina para ver todos os detalhes) */}
                     {(() => {
                         const selectedDay = weekDays[mobileDayIndex] || weekDays[0];
                         const selectedDayStr = formatDateString(selectedDay);
@@ -5679,212 +5680,259 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                         const holidaySelName = holidaysMap.get(selectedDayStr) || '';
 
                         return (
-                            <div className="p-3 space-y-3 pb-8">
+                            <div className="p-2.5 space-y-2 pb-10">
                                 {isHolidaySel && (
-                                    <div className="bg-rose-50 border border-rose-200 text-rose-700 rounded-xl px-3 py-2 text-xs font-black flex items-center gap-2">
+                                    <div className="bg-rose-50 border border-rose-200 text-rose-700 rounded-xl px-3 py-1.5 text-xs font-black flex items-center gap-2">
                                         <span>🌴</span>
                                         <span>Feriado / Folga: {holidaySelName}</span>
                                     </div>
                                 )}
 
-                                {availableMachines.filter(mach => selectedMachinesFilter.includes(mach.name)).map((mach) => {
-                                    const machOps = scheduledOrders
-                                        .filter(op => op.scheduledMachine === mach.name || op.machine === mach.name)
-                                        .sort((a, b) => {
-                                            const aIsLive = a.status === 'in_progress' || a.status === 'Em Produção';
-                                            const bIsLive = b.status === 'in_progress' || b.status === 'Em Produção';
-                                            if (aIsLive && !bIsLive) return -1;
-                                            if (!aIsLive && bIsLive) return 1;
-                                            return (a.plannedStartDate || '').localeCompare(b.plannedStartDate || '');
+                                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm divide-y divide-slate-100 overflow-hidden">
+                                    {availableMachines.filter(mach => selectedMachinesFilter.includes(mach.name)).map((mach) => {
+                                        const machOps = scheduledOrders
+                                            .filter(op => op.scheduledMachine === mach.name || op.machine === mach.name)
+                                            .sort((a, b) => {
+                                                const aIsLive = a.status === 'in_progress' || a.status === 'Em Produção';
+                                                const bIsLive = b.status === 'in_progress' || b.status === 'Em Produção';
+                                                if (aIsLive && !bIsLive) return -1;
+                                                if (!aIsLive && bIsLive) return 1;
+                                                return (a.plannedStartDate || '').localeCompare(b.plannedStartDate || '');
+                                            });
+
+                                        const dayOps = machOps.filter(op => {
+                                            const isLiveOp = op.status === 'in_progress' || op.status === 'Em Produção';
+                                            const st = op.plannedStartDate || '';
+                                            const en = op.plannedEndDate || st;
+                                            if (st && en && selectedDayStr >= st && selectedDayStr <= en) return true;
+                                            const statsCheck = getOpDayStats(op, selectedDay, mach.name);
+                                            if (statsCheck.produced > 0 && statsCheck.status !== 'planned') return true;
+                                            return isLiveOp && selectedDayStr === formatDateString(liveNow);
                                         });
 
-                                    const dayOps = machOps.filter(op => {
-                                        const isLiveOp = op.status === 'in_progress' || op.status === 'Em Produção';
-                                        const st = op.plannedStartDate || '';
-                                        const en = op.plannedEndDate || st;
-                                        if (st && en && selectedDayStr >= st && selectedDayStr <= en) return true;
-                                        const statsCheck = getOpDayStats(op, selectedDay, mach.name);
-                                        if (statsCheck.produced > 0 && statsCheck.status !== 'planned') return true;
-                                        return isLiveOp && selectedDayStr === formatDateString(liveNow);
-                                    });
+                                        const displayOps = dayOps.length > 0 ? dayOps : machOps.slice(0, 1);
+                                        const primaryOp = displayOps[0] || null;
+                                        const primaryStats = primaryOp ? getOpDayStats(primaryOp, selectedDay, mach.name) : null;
+                                        const isTrefilaMach = mach.name.startsWith('Trefila');
+                                        const unitLabel = primaryStats?.unit || (isTrefilaMach ? 'kg' : 'pçs');
 
-                                    const displayOps = dayOps.length > 0 ? dayOps : machOps.slice(0, 1);
-                                    const liveOp = getMachineOperator(mach.name);
-                                    const liveSt = machineLiveStatus.find(m => m.machine === mach.name);
+                                        // Soma da produção do dia nas OPs exibidas
+                                        const totalDayProduced = displayOps.reduce((acc, op) => {
+                                            const st = getOpDayStats(op, selectedDay, mach.name);
+                                            return acc + (st.status === 'planned' ? 0 : (Number(st.produced) || 0));
+                                        }, 0);
+                                        const isOnlyPlanned = primaryStats?.status === 'planned' && totalDayProduced === 0;
+                                        const plannedValue = primaryStats?.produced || 0;
 
-                                    const liveBadge = liveSt?.state === 'stopped'
-                                        ? { label: `PARADA${liveSt.reason ? ` • ${liveSt.reason}` : ''}`, cls: 'bg-rose-100 text-rose-700 border-rose-300' }
-                                        : liveSt?.state === 'prep'
-                                            ? { label: 'SETUP / PREPARAÇÃO', cls: 'bg-amber-100 text-amber-800 border-amber-300' }
-                                            : liveOp
-                                                ? { label: `EM PRODUÇÃO • ${liveOp.displayName || liveOp.name}`, cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' }
-                                                : { label: 'TURNO ENCERRADO', cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+                                        const liveOp = getMachineOperator(mach.name);
+                                        const liveSt = machineLiveStatus.find(m => m.machine === mach.name);
+                                        const isExpanded = expandedMobileMachine === mach.name;
 
-                                    return (
-                                        <div
-                                            key={mach.name}
-                                            className={`bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden border-l-4 ${mach.color}`}
-                                        >
-                                            {/* Topo do Card da Máquina */}
-                                            <div className="px-3.5 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
-                                                <div className="min-w-0">
-                                                    <div className="flex items-center gap-2">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => !isViewer && handleOpenMachineShiftModal(mach.name)}
-                                                            className="text-base font-black text-blue-950 tracking-wide flex items-center gap-1"
-                                                        >
-                                                            <span>{mach.name}</span>
-                                                            {!isViewer && <span className="text-xs text-blue-600">⚙️</span>}
-                                                        </button>
+                                        const statusMeta = liveSt?.state === 'stopped'
+                                            ? {
+                                                short: `Parada${liveSt.reason ? ` • ${liveSt.reason}` : ''}`,
+                                                dot: 'bg-rose-500 animate-ping',
+                                                dotSolid: 'bg-rose-500',
+                                                textCls: 'text-rose-600',
+                                                rowBg: 'bg-rose-50/40',
+                                            }
+                                            : liveSt?.state === 'prep'
+                                                ? {
+                                                    short: 'Preparação / Setup',
+                                                    dot: 'bg-amber-400 animate-pulse',
+                                                    dotSolid: 'bg-amber-500',
+                                                    textCls: 'text-amber-700',
+                                                    rowBg: 'bg-amber-50/30',
+                                                }
+                                                : liveOp
+                                                    ? {
+                                                        short: `Em Produção • ${(liveOp.displayName || liveOp.name || '').split(' ')[0]}`,
+                                                        dot: 'bg-emerald-400 animate-ping',
+                                                        dotSolid: 'bg-emerald-500',
+                                                        textCls: 'text-emerald-700',
+                                                        rowBg: '',
+                                                    }
+                                                    : {
+                                                        short: 'Turno Encerrado',
+                                                        dot: '',
+                                                        dotSolid: 'bg-slate-300',
+                                                        textCls: 'text-slate-400',
+                                                        rowBg: '',
+                                                    };
+
+                                        return (
+                                            <div key={mach.name} className={`border-l-4 ${mach.color}`}>
+                                                {/* LINHA COMPACTA (1 LINHA POR MÁQUINA) */}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setExpandedMobileMachine(isExpanded ? null : mach.name)}
+                                                    className={`w-full px-3 py-3 flex items-center justify-between gap-2 text-left transition active:bg-slate-100 cursor-pointer ${statusMeta.rowBg}`}
+                                                >
+                                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                                        <span className="relative flex h-2.5 w-2.5 shrink-0">
+                                                            {statusMeta.dot && (
+                                                                <span className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${statusMeta.dot}`} />
+                                                            )}
+                                                            <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${statusMeta.dotSolid}`} />
+                                                        </span>
+                                                        <div className="min-w-0">
+                                                            <div className="text-sm font-black text-slate-900 leading-tight truncate">
+                                                                {mach.name}
+                                                            </div>
+                                                            <div className={`text-[11px] font-bold truncate mt-0.5 ${statusMeta.textCls}`}>
+                                                                {statusMeta.short}
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                    <div className={`inline-flex items-center gap-1.5 mt-1 px-2 py-0.5 rounded-full border text-[10px] font-black uppercase max-w-full truncate ${liveBadge.cls}`}>
-                                                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${liveSt?.state === 'stopped' ? 'bg-rose-500 animate-ping' : liveOp ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-                                                        <span className="truncate">{liveBadge.label}</span>
-                                                    </div>
-                                                </div>
 
-                                                {!isViewer && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleOpenCreateModal(mach.name)}
-                                                        className="w-9 h-9 rounded-xl bg-blue-900 text-white flex items-center justify-center shadow-sm active:scale-95 shrink-0"
-                                                        title={`Criar OP para ${mach.name}`}
-                                                    >
-                                                        <PlusIcon className="w-4 h-4" />
-                                                    </button>
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        <div className="text-right">
+                                                            <div className={`text-base font-black tabular-nums leading-none ${
+                                                                totalDayProduced > 0
+                                                                    ? 'text-[#0F3F5C]'
+                                                                    : isOnlyPlanned
+                                                                        ? 'text-amber-600'
+                                                                        : 'text-slate-400'
+                                                            }`}>
+                                                                {totalDayProduced > 0
+                                                                    ? `${Math.round(totalDayProduced).toLocaleString('pt-BR')} ${unitLabel}`
+                                                                    : isOnlyPlanned && plannedValue > 0
+                                                                        ? `~${Math.round(plannedValue).toLocaleString('pt-BR')} ${unitLabel}`
+                                                                        : `0 ${unitLabel}`}
+                                                            </div>
+                                                            <div className="text-[9px] font-bold uppercase text-slate-400 mt-0.5">
+                                                                {totalDayProduced > 0 ? 'produzido' : isOnlyPlanned ? 'planejado' : 'sem prod.'}
+                                                            </div>
+                                                        </div>
+                                                        <span className="text-xs font-black text-slate-400 w-4 text-center">
+                                                            {isExpanded ? '▲' : '▼'}
+                                                        </span>
+                                                    </div>
+                                                </button>
+
+                                                {/* DETALHES EXPANDIDOS AO TOCAR */}
+                                                {isExpanded && (
+                                                    <div className="px-3 pb-3 pt-2 bg-slate-50/90 border-t border-slate-100 space-y-2.5">
+                                                        {!isViewer && (
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleOpenMachineShiftModal(mach.name)}
+                                                                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-[11px] font-black flex items-center gap-1"
+                                                                >
+                                                                    ⚙️ Config. Turno
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleOpenCreateModal(mach.name)}
+                                                                    className="px-2.5 py-1.5 rounded-lg bg-[#0F3F5C] text-white text-[11px] font-black flex items-center gap-1"
+                                                                >
+                                                                    <PlusIcon className="w-3.5 h-3.5" />
+                                                                    <span>Nova OP</span>
+                                                                </button>
+                                                            </div>
+                                                        )}
+
+                                                        {displayOps.length === 0 ? (
+                                                            <div className="p-3 text-center text-xs font-bold text-slate-400 bg-white rounded-xl border border-slate-200">
+                                                                Nenhuma OP programada para esta máquina.
+                                                            </div>
+                                                        ) : (
+                                                            displayOps.map((op) => {
+                                                                const dayStats = getOpDayStats(op, selectedDay, mach.name);
+                                                                const isTrefilaOp = mach.name.startsWith('Trefila');
+                                                                const targetTotal = isTrefilaOp
+                                                                    ? (Number(op.totalWeight) || 0)
+                                                                    : (Number(op.quantityToProduce) || 0);
+                                                                const producedTotal = isTrefilaOp
+                                                                    ? (Number(op.actualProducedWeight || op.totalProducedWeight) || 0)
+                                                                    : (Number(op.actualProducedQuantity) || 0);
+                                                                const pct = targetTotal > 0 ? Math.min(100, Math.round((producedTotal / targetTotal) * 100)) : 0;
+                                                                const opTitle = op.productDescription || op.trelicaModel || op.malhaModel || (isTrefilaOp ? `CA-60 ${op.targetBitola || ''}mm` : 'Ordem de Produção');
+                                                                const isPlanned = dayStats.status === 'planned';
+
+                                                                return (
+                                                                    <div key={op.id} className="bg-white rounded-xl border border-slate-200 p-3 space-y-2.5 shadow-2xs">
+                                                                        <div>
+                                                                            <div className="flex items-center justify-between gap-2">
+                                                                                <span className="text-[11px] font-black text-blue-900 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md">
+                                                                                    OP #{op.orderNumber}
+                                                                                </span>
+                                                                                <span className="text-[11px] font-mono font-bold text-slate-500">
+                                                                                    {producedTotal.toLocaleString('pt-BR')} / {targetTotal.toLocaleString('pt-BR')} {dayStats.unit} ({pct}%)
+                                                                                </span>
+                                                                            </div>
+                                                                            <p className="text-xs font-bold text-slate-700 mt-1 leading-snug">
+                                                                                {opTitle}
+                                                                            </p>
+                                                                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1.5">
+                                                                                <div
+                                                                                    className={`h-full rounded-full ${pct >= 100 ? 'bg-emerald-500' : 'bg-blue-600'}`}
+                                                                                    style={{ width: `${pct}%` }}
+                                                                                />
+                                                                            </div>
+                                                                        </div>
+
+                                                                        {!isPlanned && (
+                                                                            <div className="grid grid-cols-4 gap-1.5 text-center">
+                                                                                <div className="bg-slate-50 border border-slate-100 rounded-lg py-1.5 px-1">
+                                                                                    <div className="text-[8px] font-black uppercase text-slate-400">Efetivo</div>
+                                                                                    <div className="text-[11px] font-mono font-black text-emerald-700">{dayStats.effectiveFormatted || '0m'}</div>
+                                                                                </div>
+                                                                                <div className="bg-slate-50 border border-slate-100 rounded-lg py-1.5 px-1">
+                                                                                    <div className="text-[8px] font-black uppercase text-slate-400">Parado</div>
+                                                                                    <div className="text-[11px] font-mono font-black text-rose-600">{dayStats.downtimeFormatted || '0m'}</div>
+                                                                                </div>
+                                                                                <div className="bg-slate-50 border border-slate-100 rounded-lg py-1.5 px-1">
+                                                                                    <div className="text-[8px] font-black uppercase text-slate-400">Ritmo</div>
+                                                                                    <div className="text-[11px] font-mono font-black text-slate-800">
+                                                                                        {dayStats.ratePerHour > 0 ? `${Math.round(dayStats.ratePerHour)}` : '—'}
+                                                                                    </div>
+                                                                                </div>
+                                                                                <div className="bg-slate-50 border border-slate-100 rounded-lg py-1.5 px-1">
+                                                                                    <div className="text-[8px] font-black uppercase text-slate-400">Veloc.</div>
+                                                                                    <div className="text-[11px] font-mono font-black text-slate-800">
+                                                                                        {dayStats.speedFormatted || '—'}
+                                                                                    </div>
+                                                                                </div>
+                                                                            </div>
+                                                                        )}
+
+                                                                        <div className="grid grid-cols-2 gap-2">
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setOfficialReportModalData({
+                                                                                    op,
+                                                                                    dateStr: selectedDayStr,
+                                                                                    machine: mach.name,
+                                                                                    initialProduced: dayStats.produced,
+                                                                                    initialOperator: dayStats.operatorName,
+                                                                                    initialDayStats: dayStats
+                                                                                })}
+                                                                                className="py-1.5 px-2.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 font-black text-[11px] flex items-center justify-center gap-1"
+                                                                            >
+                                                                                📄 Relatório
+                                                                            </button>
+                                                                            {!isViewer && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => setDrawerOP(op)}
+                                                                                    className="py-1.5 px-2.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 font-black text-[11px] flex items-center justify-center gap-1"
+                                                                                >
+                                                                                    ⚙️ Detalhes OP
+                                                                                </button>
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                );
+                                                            })
+                                                        )}
+                                                    </div>
                                                 )}
                                             </div>
-
-                                            {/* OPs da Máquina no Dia Selecionado */}
-                                            {displayOps.length === 0 ? (
-                                                <div className="p-4 text-center text-xs font-bold text-slate-400">
-                                                    Nenhuma OP programada para esta máquina.
-                                                </div>
-                                            ) : (
-                                                <div className="divide-y divide-slate-100">
-                                                    {displayOps.map((op) => {
-                                                        const dayStats = getOpDayStats(op, selectedDay, mach.name);
-                                                        const isTrefilaOp = mach.name.startsWith('Trefila');
-                                                        const targetTotal = isTrefilaOp
-                                                            ? (Number(op.totalWeight) || 0)
-                                                            : (Number(op.quantityToProduce) || 0);
-                                                        const producedTotal = isTrefilaOp
-                                                            ? (Number(op.actualProducedWeight || op.totalProducedWeight) || 0)
-                                                            : (Number(op.actualProducedQuantity) || 0);
-                                                        const pct = targetTotal > 0 ? Math.min(100, Math.round((producedTotal / targetTotal) * 100)) : 0;
-                                                        const opTitle = op.productDescription || op.trelicaModel || op.malhaModel || (isTrefilaOp ? `CA-60 ${op.targetBitola || ''}mm` : 'Ordem de Produção');
-                                                        const isPlanned = dayStats.status === 'planned';
-                                                        const isLiveCard = dayStats.status === 'live';
-
-                                                        return (
-                                                            <div key={op.id} className="p-3.5 space-y-3">
-                                                                {/* Identificação da OP + Progresso Geral */}
-                                                                <div>
-                                                                    <div className="flex items-center justify-between gap-2">
-                                                                        <span className="text-xs font-black text-blue-900 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-lg">
-                                                                            #{op.orderNumber}#
-                                                                        </span>
-                                                                        <span className="text-[11px] font-mono font-bold text-slate-500">
-                                                                            {producedTotal.toLocaleString('pt-BR')} / {targetTotal.toLocaleString('pt-BR')} {dayStats.unit} ({pct}%)
-                                                                        </span>
-                                                                    </div>
-                                                                    <p className="text-xs font-bold text-slate-700 mt-1 leading-snug">
-                                                                        {opTitle}
-                                                                    </p>
-                                                                    <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1.5">
-                                                                        <div
-                                                                            className={`h-full rounded-full ${pct >= 100 ? 'bg-emerald-500' : 'bg-blue-600'}`}
-                                                                            style={{ width: `${pct}%` }}
-                                                                        />
-                                                                    </div>
-                                                                </div>
-
-                                                                {/* Bloco de Produção e Estatísticas do Dia */}
-                                                                <div className={`rounded-xl p-3 border ${isLiveCard
-                                                                    ? 'bg-gradient-to-br from-blue-600 to-blue-700 text-white border-blue-500 shadow-md'
-                                                                    : isPlanned
-                                                                        ? 'bg-amber-50/70 text-amber-900 border-amber-200 border-dashed'
-                                                                        : 'bg-emerald-50/70 text-emerald-950 border-emerald-200'
-                                                                    }`}>
-                                                                    <div className="flex items-center justify-between">
-                                                                        <div>
-                                                                            <div className={`text-[10px] font-black uppercase tracking-wider ${isLiveCard ? 'text-blue-100' : isPlanned ? 'text-amber-600' : 'text-emerald-700'}`}>
-                                                                                {isLiveCard ? '🟢 Produzido Hoje (Ao Vivo)' : isPlanned ? '📅 Meta Planejada' : '✅ Produzido no Dia'}
-                                                                            </div>
-                                                                            <div className="text-2xl font-black tracking-tight mt-0.5">
-                                                                                {isPlanned ? '~' : ''}{Math.round(dayStats.produced || 0).toLocaleString('pt-BR')} <span className="text-sm font-bold">{dayStats.unit}</span>
-                                                                            </div>
-                                                                        </div>
-                                                                        {dayStats.operatorName && (
-                                                                            <span className={`text-[10px] font-bold px-2 py-1 rounded-lg ${isLiveCard ? 'bg-white/15 text-white' : 'bg-white/80 text-slate-700 border border-slate-200'}`}>
-                                                                                👤 {dayStats.operatorName}
-                                                                            </span>
-                                                                        )}
-                                                                    </div>
-
-                                                                    {!isPlanned && (
-                                                                        <div className={`grid grid-cols-2 gap-2 mt-2.5 pt-2.5 border-t ${isLiveCard ? 'border-white/20' : 'border-emerald-200/80'}`}>
-                                                                            <div className={`rounded-lg px-2.5 py-1.5 ${isLiveCard ? 'bg-white/10' : 'bg-white/80'}`}>
-                                                                                <div className={`text-[9px] font-black uppercase ${isLiveCard ? 'text-blue-100' : 'text-slate-400'}`}>Tempo Efetivo</div>
-                                                                                <div className="text-xs font-mono font-black">{dayStats.effectiveFormatted || '0m'}</div>
-                                                                            </div>
-                                                                            <div className={`rounded-lg px-2.5 py-1.5 ${isLiveCard ? 'bg-white/10' : 'bg-white/80'}`}>
-                                                                                <div className={`text-[9px] font-black uppercase ${isLiveCard ? 'text-blue-100' : 'text-slate-400'}`}>Tempo Parado</div>
-                                                                                <div className="text-xs font-mono font-black">{dayStats.downtimeFormatted || '0m'}</div>
-                                                                            </div>
-                                                                            <div className={`rounded-lg px-2.5 py-1.5 ${isLiveCard ? 'bg-white/10' : 'bg-white/80'}`}>
-                                                                                <div className={`text-[9px] font-black uppercase ${isLiveCard ? 'text-blue-100' : 'text-slate-400'}`}>Ritmo</div>
-                                                                                <div className="text-xs font-mono font-black">
-                                                                                    {dayStats.ratePerHour > 0 ? `${Math.round(dayStats.ratePerHour).toLocaleString('pt-BR')} ${dayStats.rateUnit}` : '—'}
-                                                                                </div>
-                                                                            </div>
-                                                                            <div className={`rounded-lg px-2.5 py-1.5 ${isLiveCard ? 'bg-white/10' : 'bg-white/80'}`}>
-                                                                                <div className={`text-[9px] font-black uppercase ${isLiveCard ? 'text-blue-100' : 'text-slate-400'}`}>Velocidade</div>
-                                                                                <div className="text-xs font-mono font-black">
-                                                                                    {dayStats.speedFormatted ? `${dayStats.speedFormatted} ${dayStats.speedUnit}` : '—'}
-                                                                                </div>
-                                                                            </div>
-                                                                        </div>
-                                                                    )}
-                                                                </div>
-
-                                                                {/* Botões de Ação Rápida */}
-                                                                <div className="grid grid-cols-2 gap-2">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => setOfficialReportModalData({
-                                                                            op,
-                                                                            dateStr: selectedDayStr,
-                                                                            machine: mach.name,
-                                                                            initialProduced: dayStats.produced,
-                                                                            initialOperator: dayStats.operatorName,
-                                                                            initialDayStats: dayStats
-                                                                        })}
-                                                                        className="py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-black text-xs flex items-center justify-center gap-1.5 active:scale-95"
-                                                                    >
-                                                                        <span>📄</span>
-                                                                        <span>Relatório</span>
-                                                                    </button>
-                                                                    {!isViewer && (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setDrawerOP(op)}
-                                                                            className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 font-black text-xs flex items-center justify-center gap-1.5 active:scale-95"
-                                                                        >
-                                                                            <span>⚙️</span>
-                                                                            <span>Detalhes OP</span>
-                                                                        </button>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            )}
-                                        </div>
-                                    );
-                                })}
+                                        );
+                                    })}
+                                </div>
 
                                 {/* Estação Laboratório DRAKO (Mobile) */}
                                 <PCPLabDrakoRow
