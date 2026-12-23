@@ -81,23 +81,51 @@ export const getDeviceInfo = (): string => {
     }
 };
 
-// Gerenciamento de engajamento do usuário (Ativo, Em 2º Plano, Ocioso)
+// Gerenciamento de engajamento do usuário (Ativo, Ocioso, Em 2º Plano)
+const IDLE_THRESHOLD_MS = 2 * 60 * 1000; // 2 minutos sem interação = Ocioso
 let lastUserInteractionTime = Date.now();
+let windowHasFocus = typeof document !== 'undefined' ? document.hasFocus() : true;
+
+export const markUserInteraction = (): void => {
+    lastUserInteractionTime = Date.now();
+};
+
+export const getIdleSeconds = (): number =>
+    Math.max(0, Math.floor((Date.now() - lastUserInteractionTime) / 1000));
 
 if (typeof window !== 'undefined') {
     const updateInteraction = () => {
         lastUserInteractionTime = Date.now();
     };
 
-    ['mousemove', 'keydown', 'click', 'scroll', 'touchstart', 'focus', 'wheel'].forEach(event => {
+    ['mousemove', 'keydown', 'click', 'pointerdown', 'scroll', 'touchstart', 'touchmove', 'wheel'].forEach(event => {
         window.addEventListener(event, updateInteraction, { passive: true });
+    });
+
+    window.addEventListener('focus', () => {
+        windowHasFocus = true;
+        lastUserInteractionTime = Date.now();
+    });
+
+    window.addEventListener('blur', () => {
+        windowHasFocus = false;
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            windowHasFocus = document.hasFocus();
+            lastUserInteractionTime = Date.now();
+        } else {
+            windowHasFocus = false;
+        }
     });
 }
 
-export const getFocusStatus = (): 'active' | 'background' => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        return 'background';
-    }
+export const getFocusStatus = (): 'active' | 'background' | 'idle' => {
+    if (typeof document === 'undefined') return 'active';
+    if (document.visibilityState === 'hidden') return 'background';
+    if (!windowHasFocus && !document.hasFocus()) return 'background';
+    if (Date.now() - lastUserInteractionTime >= IDLE_THRESHOLD_MS) return 'idle';
     return 'active';
 };
 
@@ -118,6 +146,10 @@ export const getPageFriendlyName = (page: string): string => {
         trefilaReports: 'Relatórios Trefila',
         trefilaParts: 'Peças Trefila',
         trefilaRings: 'Setup de Anéis Trefila',
+        epiRequests: 'Requisições de EPI',
+        maintenance: 'Manutenção Preventiva',
+        qualitySgq: 'ISO 9001 / SGQ',
+        statisticalControl: 'Controle Estatístico (QLP)',
         productionOrder: 'Criar OP Trefila',
         trelica: 'Dashboard Treliça',
         trelicaInProgress: 'Painel Treliça em Operação',

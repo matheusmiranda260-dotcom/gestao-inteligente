@@ -48,7 +48,7 @@ import { fetchTable, insertItem, updateItem, deleteItem, deleteItemByColumn, upd
 import { DEFAULT_GLOBAL_SHIFT_CONFIG, DEFAULT_MACHINE_SHIFTS, checkMachineShiftStatus, resolveMachineShiftConfig } from './services/shiftConfigService';
 import { notifyMachineStopped, notifyMachineResumed } from './services/whatsappAlertService';
 import { useAllRealtimeSubscriptions } from './hooks/useSupabaseRealtime';
-import { getDeviceId, getDeviceInfo, getFocusStatus, getPageFriendlyName } from './utils/deviceTracker';
+import { getDeviceId, getDeviceInfo, getFocusStatus, getPageFriendlyName, markUserInteraction } from './utils/deviceTracker';
 
 const SESSION_VERSION = 1;
 
@@ -507,6 +507,30 @@ const App: React.FC = () => {
                 };
                 await supabase.from('user_access_logs').insert(newLog);
                 setAccessLogs(prev => [mapToCamelCase(newLog) as UserAccessLog, ...prev.filter(l => l.id !== sessionLogId)]);
+
+                // Incrementa contador de acessos também quando reabre sessão salva no celular/navegador
+                try {
+                    const { data: freshUser } = await supabase
+                        .from('app_users')
+                        .select('login_count')
+                        .eq('id', user.id)
+                        .maybeSingle();
+                    const nextCount = (freshUser?.login_count || user.loginCount || 0) + 1;
+                    await supabase
+                        .from('app_users')
+                        .update({
+                            login_count: nextCount,
+                            last_login_at: nowIso,
+                            is_online: true,
+                            last_seen_at: nowIso,
+                            current_page: pageFriendly,
+                            focus_status: focus,
+                        })
+                        .eq('id', user.id);
+                    return;
+                } catch {
+                    // fallback abaixo
+                }
             } else {
                 await supabase
                     .from('user_access_logs')
@@ -651,9 +675,56 @@ const App: React.FC = () => {
         logUserAction(`Acessou ${pageLabel}`, page);
     }, [page]);
 
-    // Heartbeat contínuo de presença e engajamento em tempo real (a cada 10s)
+    // Heartbeat contínuo de presença e engajamento em tempo real (a cada 8s)
     useEffect(() => {
         if (!currentUser || !currentUser.id || currentUser.id === 'local-admin-gestor') return;
+
+        const sendKeepaliveStatus = (status: 'active' | 'background' | 'idle') => {
+            const supabaseUrl = (supabase as any).supabaseUrl;
+            const supabaseKey = (supabase as any).supabaseKey;
+            if (!supabaseUrl || !supabaseKey) return;
+            const sessionLogId = sessionStorage.getItem('msm_tab_session_log_id') || localStorage.getItem('msm_session_log_id');
+            const nowIso = new Date().toISOString();
+            const pageFriendly = getPageFriendlyName(page);
+
+            if (sessionLogId) {
+                try {
+                    fetch(`${supabaseUrl}/rest/v1/user_access_logs?id=eq.${sessionLogId}`, {
+                        method: 'PATCH',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'apikey': supabaseKey,
+                            'Authorization': `Bearer ${supabaseKey}`
+                        },
+                        body: JSON.stringify({
+                            last_activity_at: nowIso,
+                            is_active: true,
+                            current_page: pageFriendly,
+                            focus_status: status
+                        }),
+                        keepalive: true
+                    });
+                } catch { }
+            }
+
+            try {
+                fetch(`${supabaseUrl}/rest/v1/app_users?id=eq.${currentUser.id}`, {
+                    method: 'PATCH',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'apikey': supabaseKey,
+                        'Authorization': `Bearer ${supabaseKey}`
+                    },
+                    body: JSON.stringify({
+                        is_online: true,
+                        last_seen_at: nowIso,
+                        current_page: pageFriendly,
+                        focus_status: status
+                    }),
+                    keepalive: true
+                });
+            } catch { }
+        };
 
         const sendHeartbeat = (customFocus?: 'active' | 'background' | 'idle') => {
             const curSessionId = sessionStorage.getItem('msm_tab_session_log_id') || localStorage.getItem('msm_session_log_id');
@@ -662,28 +733,33 @@ const App: React.FC = () => {
             }
         };
 
-        // Envia imediatamente
-        sendHeartbeat('active');
+        // Envia imediatamente com o estado real atual
+        sendHeartbeat(getFocusStatus());
 
-        // Heartbeat rápido a cada 10 segundos
+        // Heartbeat preciso a cada 8 segundos
         const interval = setInterval(() => {
             sendHeartbeat();
-        }, 10000);
+        }, 8000);
 
-        // Detectar alteração de visibilidade (quando minimiza ou troca de aba)
+        // Detectar alteração de visibilidade (minimizar celular ou trocar de aba)
         const handleVisibility = () => {
-            const focus = document.visibilityState === 'hidden' ? 'background' : 'active';
-            sendHeartbeat(focus);
+            if (document.visibilityState === 'hidden') {
+                // keepalive garante entrega no Android/iOS antes de congelar a aba
+                sendKeepaliveStatus('background');
+            } else {
+                markUserInteraction();
+                sendHeartbeat('active');
+            }
         };
 
         const handleWindowFocus = () => {
+            markUserInteraction();
             sendHeartbeat('active');
         };
 
         const handleWindowBlur = () => {
-            if (document.visibilityState === 'hidden') {
-                sendHeartbeat('background');
-            }
+            // Trocou de janela no PC ou abriu outro app no celular
+            sendKeepaliveStatus('background');
         };
 
         document.addEventListener('visibilitychange', handleVisibility);

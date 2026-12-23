@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import type { Page, User, Employee, UserAccessLog } from '../types';
 import { ArrowLeftIcon, PencilIcon, TrashIcon, WarningIcon } from './icons';
 import { getCustomDeviceName, setCustomDeviceName, getDeviceInfo } from '../utils/deviceTracker';
+import { fetchTable } from '../services/supabaseService';
 
 export const AVAILABLE_MACHINES = [
     { id: 'Trefila 1', name: 'Trefila 1', short: 'TR 1', type: 'Trefila', icon: '⚡' },
@@ -824,6 +825,21 @@ const AccessHistoryModal: React.FC<{
 };
 
 
+const formatRelativeAgo = (dateStr?: string | null, nowMs?: number): string => {
+    if (!dateStr) return 'Sem registro';
+    const ts = new Date(dateStr).getTime();
+    if (isNaN(ts)) return 'Sem registro';
+    const diffSec = Math.max(0, Math.round(((nowMs || Date.now()) - ts) / 1000));
+    if (diffSec < 15) return 'agora';
+    if (diffSec < 60) return `há ${diffSec}s`;
+    const mins = Math.floor(diffSec / 60);
+    if (mins < 60) return `há ${mins}m`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `há ${hours}h ${mins % 60}m`;
+    const days = Math.floor(hours / 24);
+    return `há ${days}d`;
+};
+
 const UserManagement: React.FC<UserManagementProps> = ({ users, employees, addUser, updateUser, deleteUser, setPage, accessLogs }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -831,23 +847,52 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, employees, addUs
     const [viewingHistoryUser, setViewingHistoryUser] = useState<User | null>(null);
     const [tick, setTick] = useState<number>(() => Date.now());
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [liveUsers, setLiveUsers] = useState<User[]>(users);
+    const [liveLogs, setLiveLogs] = useState<UserAccessLog[]>(accessLogs);
+    const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'idle_bg' | 'offline'>('all');
 
     // Modal para identificar e dar nome ao computador atual
     const [isDeviceModalOpen, setIsDeviceModalOpen] = useState(false);
     const [deviceCustomName, setDeviceCustomName] = useState(() => getCustomDeviceName());
 
-    // Ticker contínuo a cada 2 segundos para reavaliar status Online/Em 2º Plano/Offline instantaneamente
     useEffect(() => {
-        const interval = setInterval(() => {
+        setLiveUsers(users);
+    }, [users]);
+
+    useEffect(() => {
+        setLiveLogs(accessLogs);
+    }, [accessLogs]);
+
+    const syncLivePresence = useCallback(async (showSpinner = false) => {
+        if (showSpinner) setIsRefreshing(true);
+        try {
+            const [freshUsers, freshLogs] = await Promise.all([
+                fetchTable<User>('app_users'),
+                fetchTable<UserAccessLog>('user_access_logs'),
+            ]);
+            if (Array.isArray(freshUsers) && freshUsers.length > 0) setLiveUsers(freshUsers);
+            if (Array.isArray(freshLogs)) setLiveLogs(freshLogs);
+        } catch (e) {
+            console.warn('[UserManagement] Falha ao sincronizar presença ao vivo:', e);
+        } finally {
             setTick(Date.now());
-        }, 2000);
-        return () => clearInterval(interval);
+            if (showSpinner) setTimeout(() => setIsRefreshing(false), 400);
+        }
     }, []);
 
+    // Ticker de 2s para relógio local + sync real com Supabase a cada 10s
+    useEffect(() => {
+        syncLivePresence(false);
+        const tickInterval = setInterval(() => setTick(Date.now()), 2000);
+        const syncInterval = setInterval(() => syncLivePresence(false), 10000);
+        return () => {
+            clearInterval(tickInterval);
+            clearInterval(syncInterval);
+        };
+    }, [syncLivePresence]);
+
     const handleForceRefresh = () => {
-        setIsRefreshing(true);
-        setTick(Date.now());
-        setTimeout(() => setIsRefreshing(false), 600);
+        syncLivePresence(true);
     };
 
     const handleSaveDeviceName = (e: React.FormEvent) => {
@@ -857,8 +902,138 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, employees, addUs
         setTick(Date.now());
     };
 
-    // Permite gerenciar todos os usuários, mas o admin principal (id: 'admin') pode ter proteção extra se quiser
-    const manageableUsers = users.filter(u => u.username !== 'admin');
+    const manageableUsers = useMemo(
+        () => liveUsers.filter(u => u.username !== 'admin'),
+        [liveUsers]
+    );
+
+    // Pré-computa presença precisa, foco (Vendo / Ocioso / 2º Plano / Offline) e contagem real de acessos
+    const enrichedUsers = useMemo(() => {
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        const todayStartMs = todayStart.getTime();
+        const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+
+        return manageableUsers
+            .map(user => {
+                const allUserLogs = liveLogs
+                    .filter(
+                        log =>
+                            log.userId === user.id ||
+                            (log.username && user.username && log.username.toLowerCase() === user.username.toLowerCase())
+                    )
+                    .sort((a, b) => new Date(b.loginAt || 0).getTime() - new Date(a.loginAt || 0).getTime());
+
+                const userActiveLogs = allUserLogs.filter(log => {
+                    if (log.isActive === false || log.logoutAt || !log.lastActivityAt) return false;
+                    const actTime = new Date(log.lastActivityAt).getTime();
+                    if (isNaN(actTime)) return false;
+                    const diff = tick - actTime;
+                    const timeout = log.focusStatus === 'background' ? 75000 : 30000;
+                    return diff >= -5000 && diff < timeout;
+                });
+
+                const deviceMap = new Map<string, UserAccessLog>();
+                userActiveLogs.forEach(log => {
+                    const key = log.deviceId || log.deviceInfo || 'single_device_' + log.id;
+                    const existing = deviceMap.get(key);
+                    if (!existing || new Date(log.lastActivityAt!).getTime() > new Date(existing.lastActivityAt!).getTime()) {
+                        deviceMap.set(key, log);
+                    }
+                });
+                const distinctActiveLogs = Array.from(deviceMap.values());
+
+                const userLastSeenTime = user.lastSeenAt ? new Date(user.lastSeenAt).getTime() : 0;
+                const userTimeout = user.focusStatus === 'background' ? 75000 : 30000;
+                const isUserPulseFresh =
+                    Boolean(user.isOnline) &&
+                    !isNaN(userLastSeenTime) &&
+                    tick - userLastSeenTime >= -5000 &&
+                    tick - userLastSeenTime < userTimeout;
+
+                const isRealtimeOnline = distinctActiveLogs.length > 0 || isUserPulseFresh;
+                const primaryActiveLog = distinctActiveLogs[0] || userActiveLogs[0];
+
+                let focusState: 'active' | 'idle' | 'background' | 'offline' = 'offline';
+                if (isRealtimeOnline) {
+                    const rawFocus = primaryActiveLog?.focusStatus || user.focusStatus || 'active';
+                    if (rawFocus === 'background') focusState = 'background';
+                    else if (rawFocus === 'idle') focusState = 'idle';
+                    else focusState = 'active';
+                }
+
+                const accessesToday = allUserLogs.filter(l => {
+                    const t = new Date(l.loginAt || 0).getTime();
+                    return !isNaN(t) && t >= todayStartMs;
+                }).length;
+
+                const accesses7d = allUserLogs.filter(l => {
+                    const t = new Date(l.loginAt || 0).getTime();
+                    return !isNaN(t) && t >= sevenDaysAgoMs;
+                }).length;
+
+                const totalAccesses = Math.max(user.loginCount || 0, allUserLogs.length);
+
+                const todayDurationSec = allUserLogs
+                    .filter(l => {
+                        const t = new Date(l.loginAt || 0).getTime();
+                        return !isNaN(t) && t >= todayStartMs;
+                    })
+                    .reduce((acc, l) => {
+                        if (l.isActive && !l.logoutAt && l.loginAt) {
+                            return acc + Math.max(0, Math.round((tick - new Date(l.loginAt).getTime()) / 1000));
+                        }
+                        return acc + (l.durationSeconds || 0);
+                    }, 0);
+
+                const latestSeenIso =
+                    primaryActiveLog?.lastActivityAt ||
+                    user.lastSeenAt ||
+                    allUserLogs[0]?.lastActivityAt ||
+                    user.lastLoginAt ||
+                    null;
+
+                const sortRank =
+                    focusState === 'active' ? 0 : focusState === 'idle' ? 1 : focusState === 'background' ? 2 : 3;
+
+                return {
+                    user,
+                    allUserLogs,
+                    distinctActiveLogs,
+                    primaryActiveLog,
+                    isRealtimeOnline,
+                    isUserPulseFresh,
+                    focusState,
+                    accessesToday,
+                    accesses7d,
+                    totalAccesses,
+                    todayDurationSec,
+                    latestSeenIso,
+                    sortRank,
+                };
+            })
+            .sort((a, b) => {
+                if (a.sortRank !== b.sortRank) return a.sortRank - b.sortRank;
+                const tA = a.latestSeenIso ? new Date(a.latestSeenIso).getTime() : 0;
+                const tB = b.latestSeenIso ? new Date(b.latestSeenIso).getTime() : 0;
+                return tB - tA;
+            });
+    }, [manageableUsers, liveLogs, tick]);
+
+    const presenceSummary = useMemo(() => {
+        const activeNow = enrichedUsers.filter(e => e.focusState === 'active').length;
+        const idleNow = enrichedUsers.filter(e => e.focusState === 'idle').length;
+        const bgNow = enrichedUsers.filter(e => e.focusState === 'background').length;
+        const totalToday = enrichedUsers.reduce((acc, e) => acc + e.accessesToday, 0);
+        return { activeNow, idleNow, bgNow, totalToday };
+    }, [enrichedUsers]);
+
+    const filteredEnrichedUsers = useMemo(() => {
+        if (statusFilter === 'active') return enrichedUsers.filter(e => e.focusState === 'active');
+        if (statusFilter === 'idle_bg') return enrichedUsers.filter(e => e.focusState === 'idle' || e.focusState === 'background');
+        if (statusFilter === 'offline') return enrichedUsers.filter(e => e.focusState === 'offline');
+        return enrichedUsers;
+    }, [enrichedUsers, statusFilter]);
 
     const handleAddUser = (data: { username: string; password: string; permissions: Partial<Record<Page, boolean>>; role: string; employeeId?: string; allowedMachines?: string[] }) => {
         addUser(data);
@@ -883,7 +1058,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, employees, addUs
         <div className="p-4 sm:p-6 md:p-8">
             {isModalOpen && <UserModal employees={employees} onClose={() => setIsModalOpen(false)} onSubmit={handleAddUser} />}
             {editingUser && <UserModal user={editingUser} employees={employees} onClose={() => setEditingUser(null)} onSubmit={handleEditUser} />}
-            {viewingHistoryUser && <AccessHistoryModal user={viewingHistoryUser} accessLogs={accessLogs} onClose={() => setViewingHistoryUser(null)} />}
+            {viewingHistoryUser && <AccessHistoryModal user={viewingHistoryUser} accessLogs={liveLogs} onClose={() => setViewingHistoryUser(null)} />}
             
             {/* Modal para Identificar / Nomear este Computador */}
             {isDeviceModalOpen && (
@@ -985,98 +1160,165 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, employees, addUs
                 </div>
             </header>
 
-            <div className="bg-white p-6 rounded-xl shadow-sm">
-                <h2 className="text-xl font-semibold text-slate-700 mb-4">Lista de Usuários</h2>
+            {/* CARDS DE PRESENÇA EM TEMPO REAL */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+                <button
+                    type="button"
+                    onClick={() => setStatusFilter(statusFilter === 'active' ? 'all' : 'active')}
+                    className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
+                        statusFilter === 'active'
+                            ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-200'
+                            : 'bg-white border-slate-200 hover:border-emerald-300'
+                    }`}
+                >
+                    <div className="text-[10px] font-black uppercase text-emerald-700">🟢 Vendo Agora</div>
+                    <div className="text-2xl font-black text-emerald-600 tabular-nums mt-0.5">
+                        {presenceSummary.activeNow}
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-semibold">Tela em foco e interagindo</div>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => setStatusFilter(statusFilter === 'idle_bg' ? 'all' : 'idle_bg')}
+                    className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
+                        statusFilter === 'idle_bg'
+                            ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-200'
+                            : 'bg-white border-slate-200 hover:border-amber-300'
+                    }`}
+                >
+                    <div className="text-[10px] font-black uppercase text-amber-700">🟡 2º Plano / Ocioso</div>
+                    <div className="text-2xl font-black text-amber-600 tabular-nums mt-0.5">
+                        {presenceSummary.bgNow + presenceSummary.idleNow}
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-semibold">
+                        {presenceSummary.bgNow} em 2º plano • {presenceSummary.idleNow} ocioso(s)
+                    </div>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => setStatusFilter(statusFilter === 'offline' ? 'all' : 'offline')}
+                    className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
+                        statusFilter === 'offline'
+                            ? 'bg-slate-100 border-slate-400 ring-2 ring-slate-200'
+                            : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                >
+                    <div className="text-[10px] font-black uppercase text-slate-500">⚪ Offline</div>
+                    <div className="text-2xl font-black text-slate-600 tabular-nums mt-0.5">
+                        {manageableUsers.length - presenceSummary.activeNow - presenceSummary.idleNow - presenceSummary.bgNow}
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-semibold">Desconectados no momento</div>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
+                        statusFilter === 'all'
+                            ? 'bg-sky-50 border-sky-400 ring-2 ring-sky-200'
+                            : 'bg-white border-slate-200 hover:border-sky-300'
+                    }`}
+                >
+                    <div className="text-[10px] font-black uppercase text-[#0F3F5C]">📊 Acessos Hoje</div>
+                    <div className="text-2xl font-black text-[#0F3F5C] tabular-nums mt-0.5">
+                        {presenceSummary.totalToday}
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-semibold">Sessões iniciadas hoje</div>
+                </button>
+            </div>
+
+            <div className="bg-white p-4 sm:p-6 rounded-xl shadow-sm">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
+                    <h2 className="text-xl font-semibold text-slate-700">
+                        Lista de Usuários ({filteredEnrichedUsers.length})
+                    </h2>
+                    {statusFilter !== 'all' && (
+                        <button
+                            type="button"
+                            onClick={() => setStatusFilter('all')}
+                            className="text-xs font-bold text-[#0F3F5C] bg-sky-50 border border-sky-200 px-3 py-1 rounded-lg cursor-pointer"
+                        >
+                            Mostrar Todos ✕
+                        </button>
+                    )}
+                </div>
                 <div className="overflow-x-auto">
                     <table className="w-full text-sm text-left text-slate-500">
                         <thead className="text-xs text-slate-700 uppercase bg-slate-50">
                             <tr>
-                                <th scope="col" className="px-6 py-3">Nome de Usuário</th>
-                                <th scope="col" className="px-6 py-3">Função</th>
-                                <th scope="col" className="px-6 py-3">Máquinas Visíveis</th>
-                                <th scope="col" className="px-6 py-3 min-w-[240px]">Status & Computador</th>
-                                <th scope="col" className="px-6 py-3">Acessos</th>
-                                <th scope="col" className="px-6 py-3">Último Acesso</th>
-                                <th scope="col" className="px-6 py-3">Permissões</th>
-                                <th scope="col" className="px-6 py-3 text-center">Ações</th>
+                                <th scope="col" className="px-4 py-3">Usuário</th>
+                                <th scope="col" className="px-4 py-3">Função</th>
+                                <th scope="col" className="px-4 py-3">Máquinas</th>
+                                <th scope="col" className="px-4 py-3 min-w-[250px]">Presença ao Vivo & Tela</th>
+                                <th scope="col" className="px-4 py-3 min-w-[140px]">Acessos (Hoje / Total)</th>
+                                <th scope="col" className="px-4 py-3">Última Atividade</th>
+                                <th scope="col" className="px-4 py-3">Permissões</th>
+                                <th scope="col" className="px-4 py-3 text-center">Ações</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {manageableUsers.map(user => {
-                                const formattedLastAccess = user.lastLoginAt
-                                    ? new Date(user.lastLoginAt).toLocaleString('pt-BR', {
+                            {filteredEnrichedUsers.map(item => {
+                                const {
+                                    user,
+                                    allUserLogs,
+                                    distinctActiveLogs,
+                                    primaryActiveLog,
+                                    isRealtimeOnline,
+                                    isUserPulseFresh,
+                                    focusState,
+                                    accessesToday,
+                                    accesses7d,
+                                    totalAccesses,
+                                    todayDurationSec,
+                                    latestSeenIso,
+                                } = item;
+
+                                const formattedLastAccess = latestSeenIso
+                                    ? new Date(latestSeenIso).toLocaleString('pt-BR', {
                                         day: '2-digit',
                                         month: '2-digit',
-                                        year: 'numeric',
                                         hour: '2-digit',
                                         minute: '2-digit'
                                     })
                                     : 'Sem registro';
 
-                                const allUserLogs = accessLogs
-                                    .filter(log => log.userId === user.id || (log.username && user.username && log.username.toLowerCase() === user.username.toLowerCase()))
-                                    .sort((a, b) => new Date(b.loginAt || 0).getTime() - new Date(a.loginAt || 0).getTime());
-
-                                const userActiveLogs = allUserLogs.filter(log => {
-                                    if (log.isActive === false || log.logoutAt || !log.lastActivityAt) return false;
-                                    const actTime = new Date(log.lastActivityAt).getTime();
-                                    if (isNaN(actTime)) return false;
-                                    const diff = tick - actTime;
-                                    // Abas em 2º plano são throttled pelo navegador para pulsar a cada 60s; 90s previne falsa desconexão
-                                    const timeout = log.focusStatus === 'background' ? 90000 : 45000;
-                                    return diff >= -5000 && diff < timeout;
-                                });
-
-                                // Deduplica estritamente por dispositivo físico
-                                const deviceMap = new Map<string, UserAccessLog>();
-                                userActiveLogs.forEach(log => {
-                                    const key = log.deviceId || log.deviceInfo || 'single_device_' + log.id;
-                                    const existing = deviceMap.get(key);
-                                    if (!existing || new Date(log.lastActivityAt!).getTime() > new Date(existing.lastActivityAt!).getTime()) {
-                                        deviceMap.set(key, log);
-                                    }
-                                });
-                                const distinctActiveLogs = Array.from(deviceMap.values());
-
-                                const userLastSeenTime = user.lastSeenAt ? new Date(user.lastSeenAt).getTime() : 0;
-                                const userTimeout = user.focusStatus === 'background' ? 90000 : 45000;
-                                const isUserPulseFresh = user.isOnline && !isNaN(userLastSeenTime) && (tick - userLastSeenTime >= -5000) && (tick - userLastSeenTime < userTimeout);
-
-                                const isRealtimeOnline = distinctActiveLogs.length > 0 || isUserPulseFresh;
-
-                                const distinctDevicesCount = distinctActiveLogs.length > 0 
-                                    ? distinctActiveLogs.length 
+                                const distinctDevicesCount = distinctActiveLogs.length > 0
+                                    ? distinctActiveLogs.length
                                     : (isRealtimeOnline ? 1 : 0);
 
                                 const userAllowed = user.allowedMachines;
                                 const isCustomMachines = Array.isArray(userAllowed) && userAllowed.length > 0 && userAllowed.length < AVAILABLE_MACHINES.length;
-                                const primaryActiveLog = distinctActiveLogs[0] || userActiveLogs[0];
-                                const currentFocus = (primaryActiveLog?.focusStatus === 'background' || (!primaryActiveLog && user.focusStatus === 'background')) 
-                                    ? 'background' 
-                                    : 'active';
                                 const currentPageName = primaryActiveLog?.currentPage || (isRealtimeOnline ? user.currentPage : '') || '';
-                                
                                 const latestActivityDate = primaryActiveLog?.lastActivityAt || (isUserPulseFresh ? user.lastSeenAt : null);
                                 const secondsAgo = latestActivityDate ? Math.max(0, Math.round((tick - new Date(latestActivityDate).getTime()) / 1000)) : null;
                                 const latestLogDevice = distinctActiveLogs[0]?.deviceInfo || allUserLogs.find(l => l.deviceInfo)?.deviceInfo;
 
+                                const focusMeta =
+                                    focusState === 'active'
+                                        ? { label: 'Vendo Agora', dot: 'bg-emerald-500', ping: 'bg-emerald-400', text: 'text-emerald-700', badge: 'bg-emerald-50 border-emerald-200' }
+                                        : focusState === 'idle'
+                                            ? { label: 'Tela Aberta (Ocioso)', dot: 'bg-orange-500', ping: 'bg-orange-400', text: 'text-orange-700', badge: 'bg-orange-50 border-orange-200' }
+                                            : { label: 'Em 2º Plano (Minimizado)', dot: 'bg-amber-500', ping: 'bg-amber-400', text: 'text-amber-700', badge: 'bg-amber-50 border-amber-200' };
+
                                 return (
                                     <tr key={user.id} className="bg-white border-b hover:bg-slate-50 transition-colors">
-                                        <td className="px-6 py-4 font-medium text-slate-900">{user.username}</td>
-                                        <td className="px-6 py-4">
+                                        <td className="px-4 py-3.5 font-bold text-slate-900">{user.username}</td>
+                                        <td className="px-4 py-3.5">
                                              {user.role === 'admin' ? (
-                                                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">👑 Administrador</span>
+                                                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">👑 Admin</span>
                                             ) : user.role === 'gestor' ? (
                                                 <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">👔 Gestor</span>
                                             ) : user.role === 'viewer' ? (
-                                                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-sky-100 text-sky-800 border border-sky-200">👁️ Somente PCP</span>
+                                                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-sky-100 text-sky-800 border border-sky-200">👁️ PCP</span>
                                             ) : (
                                                 <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">👷 Operador</span>
                                             )}
                                         </td>
-                                        <td className="px-6 py-4">
+                                        <td className="px-4 py-3.5">
                                             {isCustomMachines ? (
-                                                <div className="flex flex-wrap gap-1 max-w-[220px]">
+                                                <div className="flex flex-wrap gap-1 max-w-[200px]">
                                                     {userAllowed!.map(m => (
                                                         <span key={m} className="text-[10px] bg-blue-50 text-blue-700 font-bold px-1.5 py-0.5 rounded border border-blue-200 shadow-2xs">
                                                              {m.replace('Trefila ', 'TR ').replace('Treliça ', 'TL ').replace('Malha ', 'ML ')}
@@ -1089,63 +1331,62 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, employees, addUs
                                                 </span>
                                             )}
                                         </td>
-                                        <td className="px-6 py-4">
+                                        <td className="px-4 py-3.5">
                                             {isRealtimeOnline ? (
                                                 <div className="space-y-1.5">
                                                     <div className="flex items-center gap-1.5 flex-wrap">
                                                         <span className="relative flex h-2.5 w-2.5 shrink-0">
-                                                            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                                                                currentFocus === 'active' ? 'bg-emerald-400' : 'bg-amber-400'
-                                                            }`}></span>
-                                                            <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-                                                                currentFocus === 'active' ? 'bg-emerald-500' : 'bg-amber-500'
-                                                            }`}></span>
+                                                            {focusState === 'active' && (
+                                                                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${focusMeta.ping}`}></span>
+                                                            )}
+                                                            <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${focusMeta.dot}`}></span>
                                                         </span>
-                                                        <span className={`font-bold text-xs ${
-                                                            currentFocus === 'active' ? 'text-emerald-700' : 'text-amber-700'
-                                                        }`}>
-                                                            {currentFocus === 'active' ? 'Online (Ativo)' : 'Em 2º Plano'}
+                                                        <span className={`font-black text-xs px-2 py-0.5 rounded-full border ${focusMeta.badge} ${focusMeta.text}`}>
+                                                            {focusMeta.label}
                                                         </span>
                                                         {secondsAgo !== null && (
-                                                            <span className="text-[10px] text-slate-400 font-medium">
+                                                            <span className="text-[10px] text-slate-400 font-semibold">
                                                                 ({secondsAgo < 10 ? 'agora' : `há ${secondsAgo}s`})
                                                             </span>
                                                         )}
                                                     </div>
 
                                                     {currentPageName && (
-                                                        <div className="text-[10px] text-slate-600 font-semibold flex items-center gap-1 truncate max-w-[210px]" title={`Visualizando: ${currentPageName}`}>
+                                                        <div className="text-[11px] text-slate-700 font-bold flex items-center gap-1 truncate max-w-[230px]" title={`Visualizando: ${currentPageName}`}>
                                                             <span>📍</span>
                                                             <span className="truncate">{currentPageName}</span>
                                                         </div>
                                                     )}
 
-                                                    {/* Computadores / Dispositivos Conectados */}
                                                     {distinctDevicesCount > 1 ? (
                                                         <div className="pt-0.5 space-y-1">
                                                             <div className="inline-flex items-center gap-1 text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded shadow-2xs">
-                                                                ⚡ {distinctDevicesCount} PCs Conectados:
+                                                                ⚡ {distinctDevicesCount} Dispositivos:
                                                             </div>
-                                                            <div className="space-y-1 max-w-[230px]">
+                                                            <div className="space-y-1 max-w-[240px]">
                                                                 {distinctActiveLogs.map((dLog, idx) => (
                                                                     <div key={dLog.id || idx} className="text-[10px] bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded flex items-center justify-between gap-1 shadow-2xs">
                                                                         <span className="truncate flex items-center gap-1 font-semibold text-slate-800" title={dLog.deviceInfo || `Dispositivo ${idx + 1}`}>
                                                                             <span>{dLog.deviceInfo?.includes('Mobile') ? '📱' : '💻'}</span>
-                                                                            <span className="truncate max-w-[130px]">{dLog.deviceInfo || `PC ${idx + 1}`}</span>
+                                                                            <span className="truncate max-w-[130px]">{dLog.deviceInfo || `Disp. ${idx + 1}`}</span>
                                                                         </span>
                                                                         <span className={`text-[9px] font-black px-1 rounded shrink-0 ${
-                                                                            dLog.focusStatus === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                                                                            dLog.focusStatus === 'active'
+                                                                                ? 'bg-emerald-100 text-emerald-800'
+                                                                                : dLog.focusStatus === 'idle'
+                                                                                    ? 'bg-orange-100 text-orange-800'
+                                                                                    : 'bg-amber-100 text-amber-800'
                                                                         }`}>
-                                                                            {dLog.focusStatus === 'active' ? 'Ativo' : '2º Plano'}
+                                                                            {dLog.focusStatus === 'active' ? 'Vendo' : dLog.focusStatus === 'idle' ? 'Ocioso' : '2º Plano'}
                                                                         </span>
                                                                     </div>
                                                                 ))}
                                                             </div>
                                                         </div>
                                                     ) : primaryActiveLog?.deviceInfo ? (
-                                                        <div 
-                                                            className="text-[10px] font-bold text-slate-700 bg-slate-100 border border-slate-200/90 px-1.5 py-0.5 rounded flex items-center gap-1 max-w-[210px] truncate shadow-2xs" 
-                                                            title={`Computador/Dispositivo conectado: ${primaryActiveLog.deviceInfo}`}
+                                                        <div
+                                                            className="text-[10px] font-bold text-slate-700 bg-slate-100 border border-slate-200/90 px-1.5 py-0.5 rounded flex items-center gap-1 max-w-[230px] truncate shadow-2xs"
+                                                            title={`Dispositivo conectado: ${primaryActiveLog.deviceInfo}`}
                                                         >
                                                             <span>{primaryActiveLog.deviceInfo.includes('Mobile') ? '📱' : '💻'}</span>
                                                             <span className="truncate">{primaryActiveLog.deviceInfo}</span>
@@ -1154,31 +1395,57 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, employees, addUs
                                                 </div>
                                             ) : (
                                                 <div className="space-y-0.5">
-                                                    <span className="flex items-center gap-1.5 text-slate-400 font-semibold text-xs">
+                                                    <div className="flex items-center gap-1.5">
                                                         <span className="h-2.5 w-2.5 rounded-full bg-slate-300"></span>
-                                                        Offline
-                                                    </span>
+                                                        <span className="text-slate-500 font-bold text-xs">Offline</span>
+                                                        {latestSeenIso && (
+                                                            <span className="text-[10px] text-slate-400 font-medium">
+                                                                ({formatRelativeAgo(latestSeenIso, tick)})
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                     {latestLogDevice && (
-                                                        <div className="text-[10px] text-slate-400 font-medium flex items-center gap-1 truncate max-w-[200px]" title={`Último computador utilizado: ${latestLogDevice}`}>
-                                                            <span>💻</span>
+                                                        <div className="text-[10px] text-slate-400 font-medium flex items-center gap-1 truncate max-w-[210px]" title={`Último dispositivo: ${latestLogDevice}`}>
+                                                            <span>{latestLogDevice.includes('Mobile') ? '📱' : '💻'}</span>
                                                             <span className="truncate">{latestLogDevice}</span>
                                                         </div>
                                                     )}
                                                 </div>
                                             )}
                                         </td>
-                                        <td className="px-6 py-4 font-bold text-slate-700">{user.loginCount || 0}</td>
-                                        <td className="px-6 py-4 text-xs font-semibold text-slate-500">{formattedLastAccess}</td>
-                                        <td className="px-6 py-4 font-medium text-slate-600">{Object.values(user.permissions || {}).filter(Boolean).length} / {manageablePages.length}</td>
-                                        <td className="px-6 py-4">
+                                        <td className="px-4 py-3.5">
+                                            <div className="space-y-0.5">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums ${
+                                                        accessesToday > 0 ? 'bg-sky-100 text-[#0F3F5C]' : 'bg-slate-100 text-slate-400'
+                                                    }`}>
+                                                        {accessesToday} hoje
+                                                    </span>
+                                                    <span className="text-xs font-black text-slate-700 tabular-nums">
+                                                        {totalAccesses} total
+                                                    </span>
+                                                </div>
+                                                <div className="text-[10px] text-slate-400 font-semibold">
+                                                    {accesses7d} nos últimos 7d{todayDurationSec > 0 ? ` • ⏱️ ${formatDuration(todayDurationSec)} hoje` : ''}
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-4 py-3.5 text-xs font-semibold text-slate-500">
+                                            <div>{formattedLastAccess}</div>
+                                            {latestSeenIso && (
+                                                <div className="text-[10px] text-slate-400">{formatRelativeAgo(latestSeenIso, tick)}</div>
+                                            )}
+                                        </td>
+                                        <td className="px-4 py-3.5 font-medium text-slate-600">{Object.values(user.permissions || {}).filter(Boolean).length} / {manageablePages.length}</td>
+                                        <td className="px-4 py-3.5">
                                             <div className="flex items-center justify-center space-x-3">
-                                                <button onClick={() => setViewingHistoryUser(user)} className="p-1 text-indigo-600 hover:text-indigo-800 transition-colors" title="Histórico de Acessos">
+                                                <button onClick={() => setViewingHistoryUser(user)} className="p-1 text-indigo-600 hover:text-indigo-800 transition-colors cursor-pointer" title="Histórico de Acessos">
                                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="h-5 w-5"><path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
                                                 </button>
-                                                <button onClick={() => setEditingUser(user)} className="p-1 text-slate-600 hover:text-slate-800 transition-colors" title="Editar Usuário">
+                                                <button onClick={() => setEditingUser(user)} className="p-1 text-slate-600 hover:text-slate-800 transition-colors cursor-pointer" title="Editar Usuário">
                                                     <PencilIcon className="h-5 w-5" />
                                                 </button>
-                                                <button onClick={() => setDeletingUser(user)} className="p-1 text-red-600 hover:text-red-800 transition-colors" title="Excluir Usuário">
+                                                <button onClick={() => setDeletingUser(user)} className="p-1 text-red-600 hover:text-red-800 transition-colors cursor-pointer" title="Excluir Usuário">
                                                     <TrashIcon className="h-5 w-5" />
                                                 </button>
                                             </div>
@@ -1188,10 +1455,9 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, employees, addUs
                             })}
                         </tbody>
                     </table>
-                    {manageableUsers.length === 0 && (
+                    {filteredEnrichedUsers.length === 0 && (
                         <div className="text-center text-slate-500 py-10">
-                            <p>Nenhum usuário cadastrado ainda.</p>
-                            <p className="text-sm">Clique em "Adicionar Usuário" para começar.</p>
+                            <p>Nenhum usuário encontrado neste filtro.</p>
                         </div>
                     )}
                 </div>
