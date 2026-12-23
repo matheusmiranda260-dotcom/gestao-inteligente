@@ -250,6 +250,74 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
             empShifts.reduce((acc, sr) => acc + (Number(sr.totalProducedQuantity || sr.totalPcs) || 0), 0)
         );
 
+        // Detalhamento Dia a Dia (acessos + horários + turnos/produção por data)
+        const dailyMap = new Map<
+            string,
+            {
+                dateKey: string;
+                dateLabel: string;
+                accesses: number;
+                firstTime: string;
+                lastTime: string;
+                shifts: number;
+                kg: number;
+                pcs: number;
+            }
+        >();
+
+        const fmtHm = (iso?: string) => {
+            if (!iso) return '';
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return '';
+            return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        };
+
+        const ensureDay = (dateKey: string) => {
+            let entry = dailyMap.get(dateKey);
+            if (!entry) {
+                const [, mm, dd] = dateKey.split('-');
+                entry = {
+                    dateKey,
+                    dateLabel: `${dd}/${mm}`,
+                    accesses: 0,
+                    firstTime: '',
+                    lastTime: '',
+                    shifts: 0,
+                    kg: 0,
+                    pcs: 0,
+                };
+                dailyMap.set(dateKey, entry);
+            }
+            return entry;
+        };
+
+        empLogs.forEach(log => {
+            const dk = String(log.loginAt || '').slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) return;
+            const entry = ensureDay(dk);
+            entry.accesses += 1;
+            const hm = fmtHm(log.loginAt);
+            if (hm) {
+                if (!entry.firstTime || hm < entry.firstTime) entry.firstTime = hm;
+                if (!entry.lastTime || hm > entry.lastTime) entry.lastTime = hm;
+            }
+        });
+
+        empShifts.forEach(sr => {
+            const dk = String(sr.date || sr.shiftStartTime || sr.startTime || '').slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) return;
+            const entry = ensureDay(dk);
+            entry.shifts += 1;
+            entry.kg += Math.round(Number(sr.totalProducedWeight || sr.totalWeight) || 0);
+            entry.pcs += Math.round(Number(sr.totalProducedQuantity || sr.totalPcs) || 0);
+        });
+
+        const dailyBreakdown = Array.from(dailyMap.values()).sort((a, b) =>
+            a.dateKey.localeCompare(b.dateKey)
+        );
+        const todayKey = new Date().toISOString().slice(0, 10);
+        const todayAccesses = dailyMap.get(todayKey)?.accesses || 0;
+
         // Nota sugerida para Resultados & Uso do App (0 a 5)
         let rawAppScore = 2.0;
         if (appActiveDays >= 15) rawAppScore += 1.5;
@@ -281,6 +349,8 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
             totalKg,
             totalPcs,
             suggestedResults,
+            dailyBreakdown,
+            todayAccesses,
         };
     };
 
@@ -764,7 +834,7 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                                             )}
                                             {xray.appActiveDays > 0 && (
                                                 <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[#0F3F5C] text-[10px] font-bold">
-                                                    📱 {xray.appActiveDays}d • {xray.appTotalAccesses}x
+                                                    📱 {xray.todayAccesses > 0 ? `Hoje: ${xray.todayAccesses}x • ` : ''}{xray.appActiveDays}d ({xray.appTotalAccesses}x)
                                                 </span>
                                             )}
                                             {empPendingActs > 0 && (
@@ -1038,6 +1108,43 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                                                 </div>
                                             </div>
                                         </div>
+
+                                        {/* Detalhamento Dia a Dia de Engajamento no App */}
+                                        {xray.dailyBreakdown.length > 0 && (
+                                            <div className="pt-1.5 border-t border-sky-200/80 space-y-1">
+                                                <div className="text-[9px] font-black uppercase text-[#0F3F5C]">
+                                                    📅 Engajamento Dia a Dia ({xray.dailyBreakdown.length} dia(s))
+                                                </div>
+                                                <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                                                    {xray.dailyBreakdown.map(day => (
+                                                        <div
+                                                            key={day.dateKey}
+                                                            className="bg-white border border-sky-100 rounded-lg px-2 py-1 flex items-center justify-between gap-2 text-[10px]"
+                                                        >
+                                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                                <span className="font-mono font-black text-[#0F3F5C] shrink-0">
+                                                                    {day.dateLabel}
+                                                                </span>
+                                                                <span className="px-1.5 py-0.2 rounded bg-sky-100 text-[#0F3F5C] font-black shrink-0">
+                                                                    {day.accesses}x app
+                                                                </span>
+                                                                {day.firstTime && (
+                                                                    <span className="text-slate-400 font-mono truncate">
+                                                                        {day.firstTime}
+                                                                        {day.lastTime && day.lastTime !== day.firstTime ? `–${day.lastTime}` : ''}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <div className="font-bold text-emerald-700 shrink-0">
+                                                                {day.shifts > 0
+                                                                    ? `${day.shifts}t${day.kg > 0 ? ` • ${day.kg}kg` : ''}${day.pcs > 0 ? ` • ${day.pcs}pçs` : ''}`
+                                                                    : '—'}
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 );
                             })()}
