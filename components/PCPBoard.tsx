@@ -5443,8 +5443,8 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                 } ${isPcpFullscreen ? 'h-full flex-1' : 'min-h-[calc(100vh-88px)] md:h-[calc(100vh-112px)]'
                 }`}>
 
-                {/* Cabeçalho de Controle e Ações (Identidade Ita Aços: Azul Royal + Faixa Laranja + Branco) */}
-                <div className="py-2 px-2.5 sm:px-3.5 border-b border-blue-900/40 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-[#0C2B68] via-[#103E8C] to-[#0A2454] relative text-white shadow-md">
+                {/* Cabeçalho de Controle e Ações Desktop (oculto no celular para economizar espaço) */}
+                <div className="hidden md:flex py-2 px-2.5 sm:px-3.5 border-b border-blue-900/40 flex-col md:flex-row items-stretch md:items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-[#0C2B68] via-[#103E8C] to-[#0A2454] relative text-white shadow-md">
                     {/* Faixa decorativa superior Laranja Ita Aços */}
                     <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-orange-500 via-amber-400 to-orange-600" />
 
@@ -5615,12 +5615,6 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                             )}
                         </button>
 
-                        <WhatsAppAlertsModal
-                            isOpen={showWhatsAppAlertsModal}
-                            onClose={() => setShowWhatsAppAlertsModal(false)}
-                            showNotification={showNotification}
-                        />
-
                         {/* Botão Sair / Voltar do Sistema (Para modo Visualizador ou Foco Total) */}
                         {onLogout && (
                             <button
@@ -5636,40 +5630,89 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                     </div>
                 </div>
 
-                {/* VISÃO MOBILE DEDICADA (Celular < 768px): Abas de Dia + Cards de Máquinas em 100% da largura */}
+                <WhatsAppAlertsModal
+                    isOpen={showWhatsAppAlertsModal}
+                    onClose={() => setShowWhatsAppAlertsModal(false)}
+                    showNotification={showNotification}
+                />
+
+                {/* VISÃO MOBILE DEDICADA (Celular < 768px): Cabeçalho Ultra-Enxuto + 1 linha por máquina */}
                 <div className="md:hidden flex-1 flex flex-col bg-[#F1F5F9] overflow-y-auto">
-                    {/* Seletor de Dia da Semana (Seg a Sex) */}
-                    <div className="sticky top-0 z-20 bg-[#092354] border-b-2 border-orange-500 px-2 py-1.5 grid grid-cols-5 gap-1 shadow-md">
-                        {weekDays.map((day, idx) => {
-                            const dStr = formatDateString(day);
-                            const isTodayDay = dStr === formatDateString(new Date());
-                            const isHolidayDay = holidaysMap.has(dStr);
-                            const isSelected = mobileDayIndex === idx;
-                            const shortNames = ['SEG', 'TER', 'QUA', 'QUI', 'SEX'];
-                            return (
+                    {/* Cabeçalho Compacto Mobile: Semana + Dias em ~68px */}
+                    <div className="sticky top-0 z-20 bg-gradient-to-r from-[#0C2B68] via-[#103E8C] to-[#0A2454] border-b-2 border-orange-500 px-2 pt-1.5 pb-1.5 space-y-1.5 shadow-md">
+                        {/* Linha 1: Navegação de Semana + Botão Alertas */}
+                        <div className="flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1 bg-blue-950/70 px-1 py-0.5 rounded-lg border border-blue-400/25 flex-1 justify-between">
                                 <button
-                                    key={idx}
                                     type="button"
-                                    onClick={() => setMobileDayIndex(idx)}
-                                    className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all relative ${isSelected
-                                        ? 'bg-gradient-to-b from-orange-500 to-amber-500 text-white shadow-md scale-[1.02]'
-                                        : isTodayDay
-                                            ? 'bg-blue-800/80 text-amber-200 border border-amber-400/50'
-                                            : isHolidayDay
-                                                ? 'bg-rose-950/70 text-rose-200'
-                                                : 'bg-blue-950/60 text-blue-200'
-                                        }`}
+                                    onClick={() => changeWeek(-1)}
+                                    className="p-1 text-blue-200 active:scale-90"
+                                    title="Semana Anterior"
                                 >
-                                    <span className="text-[10px] font-black tracking-wider">{shortNames[idx]}</span>
-                                    <span className="text-[11px] font-mono font-bold">{formatFriendlyDate(day)}</span>
-                                    {isTodayDay && (
-                                        <span className={`text-[7px] font-black uppercase px-1 rounded-full mt-0.5 ${isSelected ? 'bg-white text-orange-600' : 'bg-orange-500 text-white'}`}>
-                                            HOJE
-                                        </span>
+                                    <ArrowLeftIcon className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={resetToToday}
+                                    className="text-[11px] font-black text-white tracking-wide flex items-center gap-1.5 px-1"
+                                    title="Voltar para Semana Atual"
+                                >
+                                    <span>{formatFriendlyDate(weekDays[0])} a {formatFriendlyDate(weekDays[4])}</span>
+                                    {!isCurrentWeek && (
+                                        <span className="text-[9px] bg-orange-500 text-white px-1.5 py-0.2 rounded-full uppercase">Hoje</span>
                                     )}
                                 </button>
-                            );
-                        })}
+                                <button
+                                    type="button"
+                                    onClick={() => changeWeek(1)}
+                                    className="p-1 text-blue-200 active:scale-90"
+                                    title="Próxima Semana"
+                                >
+                                    <ChevronRightIcon className="w-3.5 h-3.5" />
+                                </button>
+                            </div>
+
+                            {!isViewer && (currentUser?.role === 'gestor' || currentUser?.role === 'admin') && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowWhatsAppAlertsModal(true)}
+                                    className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black shrink-0 active:scale-95"
+                                    title="Configurar Alertas"
+                                >
+                                    🔔
+                                </button>
+                            )}
+                        </div>
+
+                        {/* Linha 2: Dias da Semana (Seg a Sex) super enxutos */}
+                        <div className="grid grid-cols-5 gap-1">
+                            {weekDays.map((day, idx) => {
+                                const dStr = formatDateString(day);
+                                const isTodayDay = dStr === formatDateString(new Date());
+                                const isHolidayDay = holidaysMap.has(dStr);
+                                const isSelected = mobileDayIndex === idx;
+                                const shortNames = ['SEG', 'TER', 'QUA', 'QUI', 'SEX'];
+                                const dayNum = String(day.getDate()).padStart(2, '0');
+                                return (
+                                    <button
+                                        key={idx}
+                                        type="button"
+                                        onClick={() => setMobileDayIndex(idx)}
+                                        className={`py-1 px-1 rounded-lg text-center transition-all flex items-center justify-center gap-1 ${isSelected
+                                            ? 'bg-orange-500 text-white shadow-sm'
+                                            : isTodayDay
+                                                ? 'bg-blue-800/80 text-amber-200 border border-amber-400/50'
+                                                : isHolidayDay
+                                                    ? 'bg-rose-950/70 text-rose-200'
+                                                    : 'bg-blue-950/50 text-blue-200'
+                                            }`}
+                                    >
+                                        <span className="text-[9px] font-black">{shortNames[idx]}</span>
+                                        <span className="text-[10px] font-mono font-bold">{dayNum}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
 
                     {/* Lista Compacta em Linhas (Toca na máquina para ver todos os detalhes) */}
