@@ -236,6 +236,9 @@ const resizeImage = (file: File, maxWidth = 1200, quality = 0.7): Promise<File> 
 };
 
 // Funções utilitárias para evitar bugs de fuso horário (timezone shift) no JavaScript
+const toLocalIsoDate = (dt: Date): string =>
+    `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+
 const formatDbDate = (dateStr: string | null | undefined): string => {
     if (!dateStr) return '-';
     const parts = dateStr.split('T')[0].split('-');
@@ -442,8 +445,8 @@ const DashboardRH: React.FC<{
             const end = new Date(start);
             end.setDate(start.getDate() + daysRemaining - 1);
 
-            const startDateStr = start.toISOString().split('T')[0];
-            const endDateStr = end.toISOString().split('T')[0];
+            const startDateStr = toLocalIsoDate(start);
+            const endDateStr = toLocalIsoDate(end);
 
             await insertItem('employee_vacations', {
                 employeeId: employee.id,
@@ -1024,6 +1027,7 @@ const EmployeeDetailModal: React.FC<{
     };
 
     const [vacationTargetDays, setVacationTargetDays] = useState<number | null>(null);
+    const [editingVacationId, setEditingVacationId] = useState<string | null>(null);
     const vacationFormRef = useRef<HTMLDivElement | null>(null);
 
     const handleAddVacation = async () => {
@@ -1032,28 +1036,71 @@ const EmployeeDetailModal: React.FC<{
             return;
         }
         if (!newVacation.startDate || !newVacation.endDate) {
-            alert('Informe a Data Início e a Data Fim do gozo.');
+            alert('Informe a Data Início e a Data Fim do gozo no formato DD/MM/AAAA.');
             return;
         }
+        const days = getDurationDays(newVacation.startDate, newVacation.endDate);
+        if (days <= 0) {
+            alert('A Data Fim deve ser igual ou posterior à Data Início.');
+            return;
+        }
+        if (days > 30) {
+            if (!confirm(`Atenção: o período informado tem ${days} dias (acima de 30 dias CLT). Deseja salvar mesmo assim?`)) {
+                return;
+            }
+        }
         try {
-            await insertItem('employee_vacations', {
-                employeeId: employee.id,
-                period: newVacation.period,
-                startDate: newVacation.startDate,
-                endDate: newVacation.endDate,
-                status: newVacation.status || 'Agendada'
-            } as any);
-            alert('Férias registradas com sucesso!');
+            if (editingVacationId) {
+                await updateItem('employee_vacations', editingVacationId, {
+                    period: newVacation.period,
+                    startDate: newVacation.startDate,
+                    endDate: newVacation.endDate,
+                    status: newVacation.status || 'Agendada',
+                } as any);
+                alert('Férias atualizadas com sucesso!');
+                setEditingVacationId(null);
+            } else {
+                await insertItem('employee_vacations', {
+                    employeeId: employee.id,
+                    period: newVacation.period,
+                    startDate: newVacation.startDate,
+                    endDate: newVacation.endDate,
+                    status: newVacation.status || 'Agendada'
+                } as any);
+                alert('Férias registradas com sucesso!');
+            }
             setNewVacation({ period: periodsOptions[0] || '', startDate: '', endDate: '', status: 'Agendada' });
             setVacationTargetDays(null);
             loadDetails();
             onSave();
-        } catch (e) { alert('Erro ao registrar férias'); }
+        } catch (e) {
+            console.error(e);
+            alert('Erro ao salvar férias.');
+        }
+    };
+
+    const handleStartEditVacation = (vac: EmployeeVacation) => {
+        setEditingVacationId(vac.id);
+        setVacationTargetDays(null);
+        setNewVacation({
+            period: vac.period || periodsOptions[0] || '',
+            startDate: vac.startDate ? vac.startDate.split('T')[0] : '',
+            endDate: vac.endDate ? vac.endDate.split('T')[0] : '',
+            status: vac.status || 'Agendada',
+        });
+        vacationFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+
+    const handleCancelEditVacation = () => {
+        setEditingVacationId(null);
+        setVacationTargetDays(null);
+        setNewVacation({ period: periodsOptions[0] || '', startDate: '', endDate: '', status: 'Agendada' });
     };
 
     const handleDeleteVacation = async (id: string) => {
         if (!confirm('Excluir registro?')) return;
         await deleteItem('employee_vacations', id);
+        if (editingVacationId === id) handleCancelEditVacation();
         loadDetails();
         onSave();
     };
@@ -1086,8 +1133,8 @@ const EmployeeDetailModal: React.FC<{
             const end = new Date(start);
             end.setDate(start.getDate() + sellDays - 1);
 
-            const startDateStr = start.toISOString().split('T')[0];
-            const endDateStr = end.toISOString().split('T')[0];
+            const startDateStr = toLocalIsoDate(start);
+            const endDateStr = toLocalIsoDate(end);
 
             await insertItem('employee_vacations', {
                 employeeId: employee.id,
@@ -1121,8 +1168,8 @@ const EmployeeDetailModal: React.FC<{
             const end = new Date(start);
             end.setDate(start.getDate() + balance - 1);
 
-            const startDateStr = start.toISOString().split('T')[0];
-            const endDateStr = end.toISOString().split('T')[0];
+            const startDateStr = toLocalIsoDate(start);
+            const endDateStr = toLocalIsoDate(end);
 
             await insertItem('employee_vacations', {
                 employeeId: employee.id,
@@ -3048,8 +3095,20 @@ const EmployeeDetailModal: React.FC<{
                                 )}
 
                                 {!readOnly && (
-                                    <div ref={vacationFormRef} className="mb-4 bg-blue-50/50 border border-blue-100 p-4 rounded-xl space-y-3">
-                                        {vacationTargetDays !== null && (
+                                    <div ref={vacationFormRef} className={`mb-4 border p-4 rounded-xl space-y-3 ${editingVacationId ? 'bg-emerald-50/70 border-emerald-300' : 'bg-blue-50/50 border-blue-100'}`}>
+                                        {editingVacationId && (
+                                            <div className="flex items-center justify-between text-xs font-black text-emerald-900">
+                                                <span>✏️ Editando registro de férias</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleCancelEditVacation}
+                                                    className="text-slate-600 hover:text-slate-900 underline cursor-pointer"
+                                                >
+                                                    Cancelar edição
+                                                </button>
+                                            </div>
+                                        )}
+                                        {vacationTargetDays !== null && !editingVacationId && (
                                             <div className="flex items-center justify-between bg-blue-100/80 border border-blue-200 text-blue-900 px-3 py-2 rounded-lg text-xs font-bold">
                                                 <span>
                                                     📅 Agendando saldo restante de <strong>{vacationTargetDays} dias</strong> do Período <strong>{newVacation.period}</strong> — informe a Data Início que a Data Fim será calculada automaticamente!
@@ -3068,7 +3127,7 @@ const EmployeeDetailModal: React.FC<{
                                                 <label className="text-xs font-bold text-slate-500 uppercase">Período Aquisitivo</label>
                                                 <select className="w-full mt-1 p-2 border rounded-lg bg-white" value={newVacation.period} onChange={e => setNewVacation({ ...newVacation, period: e.target.value })}>
                                                     <option value="">Selecione</option>
-                                                    {periodsOptions.map(p => (
+                                                    {Array.from(new Set([...periodsOptions, ...(newVacation.period ? [newVacation.period] : [])])).map(p => (
                                                         <option key={p} value={p}>{p}</option>
                                                     ))}
                                                 </select>
@@ -3078,7 +3137,7 @@ const EmployeeDetailModal: React.FC<{
                                                     label="Início do Gozo"
                                                     value={newVacation.startDate}
                                                     onChange={v => {
-                                                        if (vacationTargetDays && v && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+                                                        if (vacationTargetDays && !editingVacationId && v && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
                                                             const [y, m, d] = v.split('-').map(Number);
                                                             const endDt = new Date(y, m - 1, d + vacationTargetDays - 1);
                                                             const endStr = `${endDt.getFullYear()}-${String(endDt.getMonth() + 1).padStart(2, '0')}-${String(endDt.getDate()).padStart(2, '0')}`;
@@ -3092,6 +3151,14 @@ const EmployeeDetailModal: React.FC<{
                                             </div>
                                             <div>
                                                 <MobileFriendlyDateInput label="Fim do Gozo" value={newVacation.endDate} onChange={v => setNewVacation({ ...newVacation, endDate: v })} disabled={readOnly} />
+                                                {newVacation.startDate && newVacation.endDate && (() => {
+                                                    const previewDays = getDurationDays(newVacation.startDate, newVacation.endDate);
+                                                    return (
+                                                        <div className={`text-[10px] font-black mt-1 ${previewDays > 0 ? 'text-[#0F3F5C]' : 'text-rose-600'}`}>
+                                                            {previewDays > 0 ? `📅 Duração: ${previewDays} ${previewDays === 1 ? 'dia' : 'dias'}` : '⚠️ Data Fim menor que Data Início'}
+                                                        </div>
+                                                    );
+                                                })()}
                                             </div>
                                             <div>
                                                 <label className="text-xs font-bold text-slate-500 uppercase">Status</label>
@@ -3104,7 +3171,13 @@ const EmployeeDetailModal: React.FC<{
                                                 </select>
                                             </div>
                                             <div className="flex flex-col justify-end">
-                                                <button onClick={handleAddVacation} className="bg-blue-600 text-white font-bold py-2.5 px-4 rounded-lg hover:bg-blue-700 transition">Registrar Férias</button>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleAddVacation}
+                                                    className={`text-white font-bold py-2.5 px-4 rounded-lg transition cursor-pointer ${editingVacationId ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+                                                >
+                                                    {editingVacationId ? 'Salvar Alteração' : 'Registrar Férias'}
+                                                </button>
                                             </div>
                                         </div>
                                     </div>
@@ -3121,18 +3194,20 @@ const EmployeeDetailModal: React.FC<{
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {vacations.map(vac => {
+                                            {[...vacations]
+                                                .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')))
+                                                .map(vac => {
                                                 const durationDays = getDurationDays(vac.startDate, vac.endDate);
                                                 return (
-                                                    <tr key={vac.id} className="border-b hover:bg-slate-50">
-                                                        <td className="p-3 font-semibold text-slate-700">{vac.period}</td>
+                                                    <tr key={vac.id} className={`border-b hover:bg-slate-50 ${editingVacationId === vac.id ? 'bg-emerald-50/50' : ''}`}>
+                                                        <td className="p-3 font-semibold text-slate-700">{vac.period || '-'}</td>
                                                         <td className="p-3 text-slate-600">
                                                             {vac.status === 'Vendida'
                                                                 ? <span className="text-amber-700 font-semibold">💰 Abono / Recebido ({formatDbDate(vac.startDate)})</span>
                                                                 : `${formatDbDate(vac.startDate)} a ${formatDbDate(vac.endDate)}`}
                                                         </td>
                                                         <td className="p-3 text-slate-600 font-medium">
-                                                            {isNaN(durationDays) ? '-' : `${durationDays} ${durationDays === 1 ? 'dia' : 'dias'}`}
+                                                            {isNaN(durationDays) || durationDays <= 0 ? '-' : `${durationDays} ${durationDays === 1 ? 'dia' : 'dias'}`}
                                                         </td>
                                                         <td className="p-3">
                                                             {readOnly ? (
@@ -3170,7 +3245,26 @@ const EmployeeDetailModal: React.FC<{
                                                             )}
                                                         </td>
                                                         <td className="p-3 text-center">
-                                                            {!readOnly && <button onClick={() => handleDeleteVacation(vac.id)} className="text-red-400 hover:text-red-600"><TrashIcon className="h-4 w-4" /></button>}
+                                                            {!readOnly && (
+                                                                <div className="inline-flex items-center gap-2.5">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleStartEditVacation(vac)}
+                                                                        className="text-blue-500 hover:text-blue-700 cursor-pointer"
+                                                                        title="Editar Férias"
+                                                                    >
+                                                                        <PencilIcon className="h-4 w-4" />
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleDeleteVacation(vac.id)}
+                                                                        className="text-red-400 hover:text-red-600 cursor-pointer"
+                                                                        title="Excluir Férias"
+                                                                    >
+                                                                        <TrashIcon className="h-4 w-4" />
+                                                                    </button>
+                                                                </div>
+                                                            )}
                                                         </td>
                                                     </tr>
                                                 );
@@ -4285,22 +4379,41 @@ const EmployeeSelfDashboard: React.FC<{
         [absences]
     );
 
-    // Calcular saldo/resumo de Férias
+    // Calcular saldo/resumo de Férias alinhado à regra CLT (30d por período aquisitivo, ignorando Canceladas)
     const vacationSummary = useMemo(() => {
-        const calcDays = (start?: string, end?: string) => {
-            if (!start || !end) return 0;
-            const d1 = new Date(start + 'T00:00:00').getTime();
-            const d2 = new Date(end + 'T00:00:00').getTime();
-            if (isNaN(d1) || isNaN(d2) || d2 < d1) return 0;
-            return Math.round((d2 - d1) / 86400000) + 1;
-        };
-        const currentYear = new Date().getFullYear();
-        const yearVacs = vacations.filter(v => String(v.startDate || '').startsWith(String(currentYear)) || v.status === 'Agendada' || v.status === 'Em Gozo');
-        const usedDays = yearVacs.reduce((acc, v) => acc + calcDays(v.startDate, v.endDate), 0);
-        const remaining = Math.max(0, 30 - usedDays);
-        const upcoming = vacations.find(v => v.status === 'Agendada' || v.status === 'Em Gozo');
-        return { usedDays, remaining, upcoming, totalRecords: vacations.length };
-    }, [vacations]);
+        const validVacs = vacations
+            .filter(v => v.status !== 'Cancelada')
+            .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')));
+
+        const periodMap: Record<string, number> = {};
+        if (employee.admissionDate) {
+            const parts = employee.admissionDate.split('T')[0].split('-');
+            if (parts.length === 3) {
+                const admDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+                const completedYears = Math.floor((Date.now() - admDate.getTime()) / (1000 * 60 * 60 * 24 * 365.25));
+                for (let i = 0; i < completedYears; i++) {
+                    periodMap[String(admDate.getFullYear() + i)] = 0;
+                }
+            }
+        }
+
+        let usedDays = 0;
+        validVacs.forEach(v => {
+            const d = Math.max(0, getDurationDays(v.startDate, v.endDate));
+            usedDays += d;
+            const p = (v.period || String(v.startDate || '').slice(0, 4) || 'Atual').trim();
+            periodMap[p] = (periodMap[p] || 0) + d;
+        });
+
+        const periods = Object.keys(periodMap);
+        const remaining =
+            periods.length > 0
+                ? periods.reduce((acc, p) => acc + Math.max(0, 30 - periodMap[p]), 0)
+                : 0;
+
+        const upcoming = validVacs.find(v => v.status === 'Agendada' || v.status === 'Programada' || v.status === 'Em Gozo');
+        return { usedDays, remaining, upcoming, totalRecords: validVacs.length, validVacs };
+    }, [vacations, employee.admissionDate]);
 
     const latestEvalScore = useMemo(() => {
         if (!evaluations.length) return null;
@@ -4616,21 +4729,33 @@ const EmployeeSelfDashboard: React.FC<{
                                     <span>Férias (Saldo: {vacationSummary.remaining}d)</span>
                                     <span>{vacationSummary.usedDays}d tirados</span>
                                 </div>
-                                {vacations.length === 0 ? (
+                                {vacationSummary.validVacs.length === 0 ? (
                                     <div className="text-xs text-slate-500 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
                                         Nenhum período de férias registrado ainda.
                                     </div>
                                 ) : (
-                                    vacations.slice(0, 5).map(v => (
-                                        <div key={v.id} className="flex items-center justify-between gap-2 text-xs bg-white border border-sky-200 rounded-lg px-2.5 py-1.5">
-                                            <span className="font-bold text-slate-800">
-                                                {fmtDate(v.startDate)} a {fmtDate(v.endDate)}
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[10px] font-black text-[#0F3F5C] uppercase shrink-0">
-                                                {v.status}
-                                            </span>
-                                        </div>
-                                    ))
+                                    vacationSummary.validVacs.map(v => {
+                                        const days = Math.max(0, getDurationDays(v.startDate, v.endDate));
+                                        return (
+                                            <div key={v.id} className="flex items-center justify-between gap-2 text-xs bg-white border border-sky-200 rounded-lg px-2.5 py-1.5">
+                                                <div className="min-w-0">
+                                                    <span className="font-bold text-slate-800 block">
+                                                        {v.status === 'Vendida'
+                                                            ? `💰 Abono (${days}d)`
+                                                            : `${fmtDate(v.startDate)} a ${fmtDate(v.endDate)} (${days}d)`}
+                                                    </span>
+                                                    {v.period && (
+                                                        <span className="text-[10px] text-slate-400 font-semibold">
+                                                            Período {v.period}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[10px] font-black text-[#0F3F5C] uppercase shrink-0">
+                                                    {v.status}
+                                                </span>
+                                            </div>
+                                        );
+                                    })
                                 )}
                             </div>
                         </div>
