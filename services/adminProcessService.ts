@@ -156,7 +156,10 @@ export interface AdminProcessCard {
     linkedOrderId?: string;
     sector: AdminMachineSector;
     machineLabel?: string; // e.g., "Trefila 1", "Treliça 2", "Malha 1"
+    productCode?: string; // Código do produto principal / saída (CA-60, Treliça, Malha)
     productLabel: string; // e.g., "Bitola 4.20mm" or "ET12 LEVE 12M"
+    inputProductCode?: string; // Trefila: código do Fio Máquina de entrada
+    inputProductLabel?: string; // Trefila: bitola/descrição do Fio Máquina de entrada
     quantityLabel?: string; // e.g., "2.500 kg" or "1.000 pçs"
     stage: AdminProcessStageId;
     stageEnteredAt: string; // ISO
@@ -400,6 +403,7 @@ export const buildMergedKanbanCards = (
             linkedOrderId: order.id,
             sector,
             machineLabel: order.machine || sector,
+            productCode: order.productCode || undefined,
             productLabel: buildOrderProductLabel(order),
             quantityLabel: buildOrderQuantityLabel(order),
             stage: initialStage,

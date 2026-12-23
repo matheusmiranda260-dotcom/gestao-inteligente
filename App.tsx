@@ -4548,6 +4548,7 @@ const App: React.FC = () => {
             case 'adminProcesses': return (
                 <AdminProcessKanban
                     productionOrders={productionOrders}
+                    gauges={gauges}
                     currentUser={currentUser}
                     setPage={setPage}
                     showNotification={showNotification}

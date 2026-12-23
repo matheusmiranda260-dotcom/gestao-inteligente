@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabaseClient';
-import type { Page, ProductionOrderData, User } from '../types';
+import {
+    DefaultMalhaGauges,
+    DefaultTrelicaGauges,
+    type Page,
+    type ProductionOrderData,
+    type StockGauge,
+    type User,
+} from '../types';
 import {
     ADMIN_PROCESS_STAGES,
     AdminMachineSector,
@@ -20,10 +27,17 @@ import {
 
 interface AdminProcessKanbanProps {
     productionOrders: ProductionOrderData[];
+    gauges: StockGauge[];
     currentUser: User | null;
     setPage: (page: Page) => void;
     showNotification: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
 }
+
+const SECTOR_MACHINES: Record<AdminMachineSector, string[]> = {
+    Trefila: ['Trefila 1', 'Trefila 2'],
+    'Treliça': ['Treliça 1', 'Treliça 2'],
+    Malha: ['Malha 1', 'Malha 2'],
+};
 
 const SECTOR_BADGE: Record<AdminMachineSector, string> = {
     Trefila: 'bg-sky-100 text-sky-800 border-sky-200',
@@ -41,6 +55,7 @@ const PHASE_FILTERS: { id: 'all' | AdminProcessPhase; label: string }[] = [
 
 const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     productionOrders,
+    gauges,
     currentUser,
     showNotification,
 }) => {
@@ -56,9 +71,11 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     // Modals
     const [isNewModalOpen, setIsNewModalOpen] = useState(false);
     const [newOpNumber, setNewOpNumber] = useState('');
-    const [newSector, setNewSector] = useState<AdminMachineSector>('Malha');
-    const [newMachineLabel, setNewMachineLabel] = useState('Malha 1');
-    const [newProductLabel, setNewProductLabel] = useState('');
+    const [newSector, setNewSector] = useState<AdminMachineSector>('Treliça');
+    const [newMachineLabel, setNewMachineLabel] = useState('Treliça 1');
+    const [selectedProductKey, setSelectedProductKey] = useState('');
+    const [selectedInputKey, setSelectedInputKey] = useState(''); // Trefila: Fio Máquina entrada
+    const [selectedOutputKey, setSelectedOutputKey] = useState(''); // Trefila: CA-60 saída
     const [newQuantityLabel, setNewQuantityLabel] = useState('');
     const [newNotes, setNewNotes] = useState('');
 
@@ -67,6 +84,76 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     const [showCutoffConfig, setShowCutoffConfig] = useState(false);
 
     const userName = currentUser?.username || 'gestor';
+
+    // Catálogos puxados do cadastro de Gestão de Lotes / Bitolas
+    const catalogTrelica = useMemo(() => {
+        const fromDb = gauges.filter((g) => (g.materialType || '').toLowerCase() === 'treliça');
+        const map = new Map<string, StockGauge>();
+        DefaultTrelicaGauges.forEach((d, idx) => {
+            const key = (d.productCode || d.description || `def-tr-${idx}`).trim();
+            map.set(key, { ...d, id: d.id || `def-tr-${idx}` });
+        });
+        fromDb.forEach((g) => {
+            const key = (g.productCode || g.description || g.id).trim();
+            map.set(key, g);
+        });
+        return Array.from(map.values()).sort((a, b) =>
+            (a.description || a.gauge || '').localeCompare(b.description || b.gauge || '', 'pt-BR')
+        );
+    }, [gauges]);
+
+    const catalogMalha = useMemo(() => {
+        const fromDb = gauges.filter((g) => (g.materialType || '').toLowerCase() === 'malha');
+        const map = new Map<string, StockGauge>();
+        DefaultMalhaGauges.forEach((d, idx) => {
+            const key = (d.productCode || d.description || `def-ml-${idx}`).trim();
+            map.set(key, { ...d, id: d.id || `def-ml-${idx}` });
+        });
+        fromDb.forEach((g) => {
+            const key = (g.productCode || g.description || g.id).trim();
+            map.set(key, g);
+        });
+        return Array.from(map.values()).sort((a, b) =>
+            (a.description || a.gauge || '').localeCompare(b.description || b.gauge || '', 'pt-BR')
+        );
+    }, [gauges]);
+
+    const catalogFioMaquina = useMemo(() => {
+        return gauges
+            .filter((g) => {
+                const t = (g.materialType || '').toLowerCase();
+                return t === 'fio máquina' || t === 'fio maquina';
+            })
+            .sort((a, b) => parseFloat((a.gauge || '0').replace(',', '.')) - parseFloat((b.gauge || '0').replace(',', '.')));
+    }, [gauges]);
+
+    const catalogCa60 = useMemo(() => {
+        return gauges
+            .filter((g) => {
+                const t = (g.materialType || '').toLowerCase();
+                return t === 'ca-60' || t === 'ca60';
+            })
+            .sort((a, b) => parseFloat((a.gauge || '0').replace(',', '.')) - parseFloat((b.gauge || '0').replace(',', '.')));
+    }, [gauges]);
+
+    // Disponibilidade ao vivo das máquinas
+    const machineAvailability = useMemo(() => {
+        const info: Record<string, { inProgressOp?: string; pendingCount: number }> = {};
+        (['Trefila 1', 'Trefila 2', 'Treliça 1', 'Treliça 2', 'Malha 1', 'Malha 2'] as const).forEach((m) => {
+            info[m] = { pendingCount: 0 };
+        });
+        for (const o of productionOrders) {
+            if ((o as any).isGhostOrder || !o.machine) continue;
+            const m = o.machine;
+            if (!info[m]) info[m] = { pendingCount: 0 };
+            if (o.status === 'in_progress') {
+                info[m].inProgressOp = o.orderNumber || o.id.slice(0, 6);
+            } else if (o.status === 'pending') {
+                info[m].pendingCount += 1;
+            }
+        }
+        return info;
+    }, [productionOrders]);
 
     useEffect(() => {
         let mounted = true;
@@ -115,7 +202,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         return allCards.filter((card) => {
             if (sectorFilter !== 'Todas' && card.sector !== sectorFilter) return false;
             if (q) {
-                const hay = `${card.orderNumber} ${card.productLabel} ${card.machineLabel || ''} ${card.notes || ''}`.toLowerCase();
+                const hay = `${card.orderNumber} ${card.productCode || ''} ${card.inputProductCode || ''} ${card.productLabel} ${card.inputProductLabel || ''} ${card.machineLabel || ''} ${card.notes || ''}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
@@ -223,15 +310,53 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
             showNotification('Informe o número da OP recebida do Samuel.', 'warning');
             return;
         }
+
+        let productCode: string | undefined;
+        let productLabel = '';
+        let inputProductCode: string | undefined;
+        let inputProductLabel: string | undefined;
+
+        if (newSector === 'Trefila') {
+            const inp = catalogFioMaquina.find((g) => (g.productCode || g.id) === selectedInputKey);
+            const out = catalogCa60.find((g) => (g.productCode || g.id) === selectedOutputKey);
+            if (!inp || !out) {
+                showNotification('Selecione o Fio Máquina (Entrada) e o Fio CA-60 (Saída).', 'warning');
+                return;
+            }
+            inputProductCode = inp.productCode || undefined;
+            inputProductLabel = `Fio Máquina ${inp.gauge}${inp.description ? ` (${inp.description})` : ''}`;
+            productCode = out.productCode || undefined;
+            productLabel = `CA-60 ${out.gauge}${out.description ? ` (${out.description})` : ''}`;
+        } else {
+            const list = newSector === 'Treliça' ? catalogTrelica : catalogMalha;
+            const chosen = list.find((g) => (g.productCode || g.id) === selectedProductKey);
+            if (!chosen) {
+                showNotification(`Selecione o modelo cadastrado de ${newSector}.`, 'warning');
+                return;
+            }
+            productCode = chosen.productCode || undefined;
+            productLabel = chosen.description || `${newSector} ${chosen.gauge}`;
+        }
+
         const now = new Date().toISOString();
         const id = `manual:${Date.now()}`;
+        const qtySuffix = newSector === 'Trefila' ? 'kg' : 'pçs';
+        const formattedQty = newQuantityLabel.trim()
+            ? /[a-zA-Z]/.test(newQuantityLabel)
+                ? newQuantityLabel.trim()
+                : `${newQuantityLabel.trim()} ${qtySuffix}`
+            : undefined;
+
         const newCard: AdminProcessCard = {
             id,
             orderNumber: newOpNumber.trim().replace(/^#/, ''),
             sector: newSector,
-            machineLabel: newMachineLabel.trim() || newSector,
-            productLabel: newProductLabel.trim() || `${newSector} (Aguardando cadastro)`,
-            quantityLabel: newQuantityLabel.trim() || undefined,
+            machineLabel: newMachineLabel.trim() || SECTOR_MACHINES[newSector][0],
+            productCode,
+            productLabel,
+            inputProductCode,
+            inputProductLabel,
+            quantityLabel: formattedQty,
             stage: 'recebimento_samuel',
             stageEnteredAt: now,
             createdAt: now,
@@ -257,7 +382,9 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         await persistStore(nextStore);
         setIsNewModalOpen(false);
         setNewOpNumber('');
-        setNewProductLabel('');
+        setSelectedProductKey('');
+        setSelectedInputKey('');
+        setSelectedOutputKey('');
         setNewQuantityLabel('');
         setNewNotes('');
         showNotification(`OP #${newCard.orderNumber} adicionada em Recebimento OP (Samuel)!`, 'success');
@@ -265,9 +392,10 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
 
     const handleChangeSectorInModal = (sec: AdminMachineSector) => {
         setNewSector(sec);
-        if (sec === 'Trefila') setNewMachineLabel('Trefila 1');
-        else if (sec === 'Treliça') setNewMachineLabel('Treliça 1');
-        else setNewMachineLabel('Malha 1');
+        setNewMachineLabel(SECTOR_MACHINES[sec][0]);
+        setSelectedProductKey('');
+        setSelectedInputKey('');
+        setSelectedOutputKey('');
     };
 
     const handleUpdateCutoffDate = async (newDate: string) => {
@@ -566,9 +694,37 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                     </span>
                                                                 )}
                                                             </div>
-                                                            <div className="text-xs font-semibold text-slate-600 line-clamp-2 mt-0.5">
-                                                                {card.productLabel}
-                                                            </div>
+                                                            {card.sector === 'Trefila' && card.inputProductLabel ? (
+                                                                <div className="mt-1 space-y-0.5 text-[11px]">
+                                                                    <div className="text-slate-600 font-semibold truncate">
+                                                                        <span className="font-black text-slate-500">ENT:</span>{' '}
+                                                                        {card.inputProductCode && (
+                                                                            <span className="px-1 py-0.2 rounded bg-slate-200/80 text-slate-800 font-black mr-1">
+                                                                                {card.inputProductCode}
+                                                                            </span>
+                                                                        )}
+                                                                        {card.inputProductLabel}
+                                                                    </div>
+                                                                    <div className="text-sky-900 font-bold truncate">
+                                                                        <span className="font-black text-sky-600">SAÍ:</span>{' '}
+                                                                        {card.productCode && (
+                                                                            <span className="px-1 py-0.2 rounded bg-sky-100 text-sky-900 font-black mr-1">
+                                                                                {card.productCode}
+                                                                            </span>
+                                                                        )}
+                                                                        {card.productLabel}
+                                                                    </div>
+                                                                </div>
+                                                            ) : (
+                                                                <div className="text-xs font-semibold text-slate-600 line-clamp-2 mt-0.5">
+                                                                    {card.productCode && (
+                                                                        <span className="inline-block px-1.5 py-0.2 rounded bg-slate-200 text-slate-800 text-[10px] font-black mr-1.5">
+                                                                            CÓD {card.productCode}
+                                                                        </span>
+                                                                    )}
+                                                                    {card.productLabel}
+                                                                </div>
+                                                            )}
                                                             {card.notes && (
                                                                 <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/70 rounded-lg px-2 py-1 mt-1.5 line-clamp-2">
                                                                     💬 {card.notes}
@@ -641,23 +797,23 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
             {/* Modal: Receber Nova OP (Samuel) */}
             {isNewModalOpen && (
                 <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
-                        <div className="bg-[#0F3F5C] text-white px-5 py-4 flex items-center justify-between">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+                        <div className="bg-[#0F3F5C] text-white px-5 py-4 flex items-center justify-between shrink-0">
                             <div>
                                 <div className="text-[10px] font-black uppercase tracking-wider text-cyan-200">
                                     Etapa 1 • Abertura de OP
                                 </div>
-                                <h2 className="text-base font-black">📩 Recebimento de OP (Samuel)</h2>
+                                <h2 className="text-base font-black !text-white">📩 Recebimento de OP (Samuel)</h2>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setIsNewModalOpen(false)}
-                                className="text-white/70 hover:text-white text-xl font-black px-2 cursor-pointer"
+                                className="text-white/80 hover:text-white text-xl font-black px-2 cursor-pointer"
                             >
                                 ×
                             </button>
                         </div>
-                        <form onSubmit={handleCreateManualOp} className="p-5 space-y-3.5">
+                        <form onSubmit={handleCreateManualOp} className="p-5 space-y-3.5 overflow-y-auto flex-1">
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
@@ -681,49 +837,146 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                         onChange={(e) => handleChangeSectorInModal(e.target.value as AdminMachineSector)}
                                         className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
                                     >
-                                        <option value="Malha">Malha</option>
                                         <option value="Treliça">Treliça</option>
+                                        <option value="Malha">Malha</option>
                                         <option value="Trefila">Trefila</option>
                                     </select>
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
-                                        Máquina
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={newMachineLabel}
-                                        onChange={(e) => setNewMachineLabel(e.target.value)}
-                                        placeholder="Ex: Malha 1 / Treliça 2"
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
-                                        Qtd / Peso
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={newQuantityLabel}
-                                        onChange={(e) => setNewQuantityLabel(e.target.value)}
-                                        placeholder="Ex: 600 pçs ou 5.000 kg"
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500"
-                                    />
+                            {/* Disponibilidade das Máquinas do Setor */}
+                            <div>
+                                <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5">
+                                    Máquina ({newSector}) — Disponibilidade ao Vivo *
+                                </label>
+                                <div className="grid grid-cols-2 gap-2">
+                                    {SECTOR_MACHINES[newSector].map((mName) => {
+                                        const avail = machineAvailability[mName] || { pendingCount: 0 };
+                                        const isSelected = newMachineLabel === mName;
+                                        return (
+                                            <button
+                                                key={mName}
+                                                type="button"
+                                                onClick={() => setNewMachineLabel(mName)}
+                                                className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                                                    isSelected
+                                                        ? 'bg-sky-50 border-sky-500 ring-2 ring-sky-400/40'
+                                                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                                                }`}
+                                            >
+                                                <div className="flex items-center justify-between gap-1">
+                                                    <span className="text-xs font-black text-slate-900">{mName}</span>
+                                                    <span
+                                                        className={`text-[10px] font-black px-1.5 py-0.5 rounded-full ${
+                                                            avail.inProgressOp
+                                                                ? 'bg-amber-100 text-amber-800'
+                                                                : 'bg-emerald-100 text-emerald-800'
+                                                        }`}
+                                                    >
+                                                        {avail.inProgressOp ? '⚙️ Ocupada' : '🟢 Livre'}
+                                                    </span>
+                                                </div>
+                                                <div className="text-[10px] font-semibold text-slate-500 mt-1 truncate">
+                                                    {avail.inProgressOp
+                                                        ? `Rodando OP #${avail.inProgressOp}`
+                                                        : 'Sem OP ativa agora'}
+                                                    {avail.pendingCount > 0 ? ` • ${avail.pendingCount} na fila` : ''}
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             </div>
 
+                            {/* Produto cadastrado (puxado da Gestão de Lotes / Bitolas) */}
+                            {newSector === 'Trefila' ? (
+                                <div className="space-y-3 bg-sky-50/70 border border-sky-200 rounded-xl p-3">
+                                    <div className="text-[11px] font-black uppercase text-sky-900">
+                                        🔗 Rastreamento Trefila (Cadastro de Gestão de Lotes)
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                            Fio Máquina — Entrada *
+                                        </label>
+                                        <select
+                                            required
+                                            value={selectedInputKey}
+                                            onChange={(e) => setSelectedInputKey(e.target.value)}
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                        >
+                                            <option value="">-- Selecione o Fio Máquina (Entrada) --</option>
+                                            {catalogFioMaquina.map((g) => {
+                                                const val = g.productCode || g.id;
+                                                return (
+                                                    <option key={g.id} value={val}>
+                                                        {g.productCode ? `[CÓD ${g.productCode}] ` : ''}
+                                                        Fio Máquina {g.gauge}
+                                                        {g.description ? ` — ${g.description}` : ''}
+                                                    </option>
+                                                );
+                                            })}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                            Fio CA-60 — Saída *
+                                        </label>
+                                        <select
+                                            required
+                                            value={selectedOutputKey}
+                                            onChange={(e) => setSelectedOutputKey(e.target.value)}
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                        >
+                                            <option value="">-- Selecione o Fio CA-60 (Saída) --</option>
+                                            {catalogCa60.map((g) => {
+                                                const val = g.productCode || g.id;
+                                                return (
+                                                    <option key={g.id} value={val}>
+                                                        {g.productCode ? `[CÓD ${g.productCode}] ` : ''}
+                                                        CA-60 {g.gauge}
+                                                        {g.description ? ` — ${g.description}` : ''}
+                                                    </option>
+                                                );
+                                            })}
+                                        </select>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div>
+                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        Modelo Cadastrado ({newSector}) — Código + Descrição *
+                                    </label>
+                                    <select
+                                        required
+                                        value={selectedProductKey}
+                                        onChange={(e) => setSelectedProductKey(e.target.value)}
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                    >
+                                        <option value="">
+                                            -- Selecione o modelo de {newSector} ({(newSector === 'Treliça' ? catalogTrelica : catalogMalha).length} cadastrados) --
+                                        </option>
+                                        {(newSector === 'Treliça' ? catalogTrelica : catalogMalha).map((g) => {
+                                            const val = g.productCode || g.id;
+                                            return (
+                                                <option key={g.id} value={val}>
+                                                    {g.productCode ? `[CÓD ${g.productCode}] ` : ''}
+                                                    {g.description || g.gauge}
+                                                </option>
+                                            );
+                                        })}
+                                    </select>
+                                </div>
+                            )}
+
                             <div>
                                 <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
-                                    Produto / Bitola / Modelo
+                                    {newSector === 'Trefila' ? 'Peso Programado (kg)' : 'Quantidade Programada (pçs)'}
                                 </label>
                                 <input
                                     type="text"
-                                    value={newProductLabel}
-                                    onChange={(e) => setNewProductLabel(e.target.value)}
-                                    placeholder="Ex: Q61 15x15 3,40mm / ET12 12m / Bitola 4,20mm"
+                                    value={newQuantityLabel}
+                                    onChange={(e) => setNewQuantityLabel(e.target.value)}
+                                    placeholder={newSector === 'Trefila' ? 'Ex: 5.000 kg' : 'Ex: 1.000 pçs'}
                                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500"
                                 />
                             </div>
@@ -741,7 +994,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                 />
                             </div>
 
-                            <p className="text-[11px] text-slate-500 bg-sky-50 border border-sky-200 rounded-xl p-2.5">
+                            <p className="text-[11px] text-slate-600 bg-sky-50 border border-sky-200 rounded-xl p-2.5">
                                 💡 Dica: Quando essa OP com o mesmo número for iniciada ou finalizada na máquina no MSM, o card avança <strong>automaticamente</strong> para <em>Em Produção</em> e <em>Planilha de Fechamento</em>!
                             </p>
 
@@ -779,8 +1032,21 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                         <span className="text-xs font-bold text-cyan-200">{detailCard.quantityLabel}</span>
                                     )}
                                 </div>
-                                <h2 className="text-lg font-black mt-0.5">OP #{detailCard.orderNumber}</h2>
-                                <p className="text-xs text-sky-100/90">{detailCard.productLabel}</p>
+                                <h2 className="text-lg font-black mt-0.5 !text-white">OP #{detailCard.orderNumber}</h2>
+                                {detailCard.sector === 'Trefila' && detailCard.inputProductLabel ? (
+                                    <div className="text-xs text-sky-100/95 mt-0.5 space-y-0.5">
+                                        <div>
+                                            <strong>Entrada:</strong> {detailCard.inputProductCode ? `[CÓD ${detailCard.inputProductCode}] ` : ''}{detailCard.inputProductLabel}
+                                        </div>
+                                        <div>
+                                            <strong>Saída:</strong> {detailCard.productCode ? `[CÓD ${detailCard.productCode}] ` : ''}{detailCard.productLabel}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p className="text-xs text-sky-100/90">
+                                        {detailCard.productCode ? `[CÓD ${detailCard.productCode}] ` : ''}{detailCard.productLabel}
+                                    </p>
+                                )}
                             </div>
                             <button
                                 type="button"
