@@ -9,7 +9,8 @@ export interface MonthlyChaEvaluation {
     conhecimento: number; // 0 a 5
     habilidade: number;   // 0 a 5
     atitude: number;      // 0 a 5
-    media: number;        // média dos 3 (0 a 5)
+    resultados?: number;  // 0 a 5 (Resultados & Uso do App)
+    media: number;        // média dos pilares (0 a 5)
     improvementPlan: string; // O que deve melhorar para o próximo mês
     strengths?: string;      // Pontos positivos (opcional)
     evaluator: string;
@@ -129,12 +130,16 @@ export const upsertMonthlyChaEvaluation = async (input: {
     conhecimento: number;
     habilidade: number;
     atitude: number;
+    resultados?: number;
     improvementPlan: string;
     strengths?: string;
     evaluator: string;
 }): Promise<MonthlyChaEvaluation[]> => {
     const current = await loadMonthlyChaEvaluations();
-    const media = Number(((input.conhecimento + input.habilidade + input.atitude) / 3).toFixed(2));
+    const hasResults = typeof input.resultados === 'number' && !isNaN(input.resultados);
+    const media = hasResults
+        ? Number(((input.conhecimento + input.habilidade + input.atitude + input.resultados!) / 4).toFixed(2))
+        : Number(((input.conhecimento + input.habilidade + input.atitude) / 3).toFixed(2));
     const existingIdx = current.findIndex(
         e => e.employeeId === input.employeeId && e.month === input.month
     );
@@ -149,6 +154,7 @@ export const upsertMonthlyChaEvaluation = async (input: {
         conhecimento: input.conhecimento,
         habilidade: input.habilidade,
         atitude: input.atitude,
+        resultados: hasResults ? input.resultados : undefined,
         media,
         improvementPlan: input.improvementPlan.trim(),
         strengths: input.strengths?.trim() || undefined,

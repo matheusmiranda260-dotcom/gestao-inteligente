@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { Employee, User } from '../types';
+import type { Employee, EmployeeAbsence, ShiftReport, User, UserAccessLog } from '../types';
+import { fetchTable } from '../services/supabaseService';
 import {
     MonthlyChaEvaluation,
     loadMonthlyChaEvaluations,
@@ -18,6 +19,16 @@ import {
     deleteAttitudeAction,
     getCategoryMeta,
 } from '../services/attitudeActionService';
+import {
+    EmployeeDailyFeedback,
+    DailyFeedbackType,
+    DailyFeedbackCategory,
+    FEEDBACK_CATEGORIES,
+    loadDailyFeedbacks,
+    createDailyFeedback,
+    deleteDailyFeedback,
+    getFeedbackCategoryMeta,
+} from '../services/dailyFeedbackService';
 
 const formatDateBR = (iso?: string): string => {
     if (!iso) return '—';
@@ -63,6 +74,11 @@ interface MonthlyChaManagerProps {
 export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees, currentUser }) => {
     const [evaluations, setEvaluations] = useState<MonthlyChaEvaluation[]>([]);
     const [attitudeActions, setAttitudeActions] = useState<EmployeeAttitudeAction[]>([]);
+    const [dailyFeedbacks, setDailyFeedbacks] = useState<EmployeeDailyFeedback[]>([]);
+    const [absences, setAbsences] = useState<EmployeeAbsence[]>([]);
+    const [appUsers, setAppUsers] = useState<User[]>([]);
+    const [accessLogs, setAccessLogs] = useState<UserAccessLog[]>([]);
+    const [shiftReports, setShiftReports] = useState<ShiftReport[]>([]);
     const [loading, setLoading] = useState(true);
     const [selectedMonth, setSelectedMonth] = useState<string>(getCurrentMonthKey());
     const [search, setSearch] = useState('');
@@ -70,11 +86,21 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
     const [reviewFeedbackMap, setReviewFeedbackMap] = useState<Record<string, string>>({});
     const [showAllActions, setShowAllActions] = useState(false);
 
-    // Modal de lançamento / edição
+    // Modal de Feedback Diário Instantâneo (Elogio / Ponto de Atenção)
+    const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
+    const [fbEmployeeId, setFbEmployeeId] = useState<string>('');
+    const [fbType, setFbType] = useState<DailyFeedbackType>('elogio');
+    const [fbCategory, setFbCategory] = useState<DailyFeedbackCategory>('organizacao');
+    const [fbPoints, setFbPoints] = useState<number>(0.5);
+    const [fbDescription, setFbDescription] = useState<string>('');
+    const [savingFb, setSavingFb] = useState(false);
+
+    // Modal de lançamento / edição CHA + Resultados
     const [editingEmp, setEditingEmp] = useState<Employee | null>(null);
     const [conhecimento, setConhecimento] = useState<number>(3);
     const [habilidade, setHabilidade] = useState<number>(3);
     const [atitude, setAtitude] = useState<number>(3);
+    const [resultados, setResultados] = useState<number>(3);
     const [improvementPlan, setImprovementPlan] = useState<string>('');
     const [strengths, setStrengths] = useState<string>('');
     const [saving, setSaving] = useState(false);
@@ -82,12 +108,22 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
     useEffect(() => {
         const init = async () => {
             setLoading(true);
-            const [list, acts] = await Promise.all([
+            const [list, acts, fbs, absList, usersList, logsList, shiftsList] = await Promise.all([
                 loadMonthlyChaEvaluations(),
                 loadAttitudeActions(),
+                loadDailyFeedbacks(),
+                fetchTable<EmployeeAbsence>('employee_absences').catch(() => []),
+                fetchTable<User>('app_users').catch(() => []),
+                fetchTable<UserAccessLog>('user_access_logs').catch(() => []),
+                fetchTable<ShiftReport>('shift_reports').catch(() => []),
             ]);
             setEvaluations(list);
             setAttitudeActions(acts);
+            setDailyFeedbacks(fbs);
+            setAbsences(absList);
+            setAppUsers(usersList);
+            setAccessLogs(logsList);
+            setShiftReports(shiftsList);
             setLoading(false);
         };
         init();
@@ -140,20 +176,172 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
         return { evaluatedCount, pendingCount, ackCount, teamAvg };
     }, [evaluations, selectedMonth, activeEmployees]);
 
+    const getEmployeeMonthlyXray = (emp: Employee) => {
+        // 1. Feedbacks Diários do mês
+        const empFeedbacks = dailyFeedbacks.filter(
+            f => f.employeeId === emp.id && f.month === selectedMonth
+        );
+        const elogiosCount = empFeedbacks.filter(f => f.type === 'elogio').length;
+        const alertasCount = empFeedbacks.filter(f => f.type === 'alerta').length;
+        const feedbackNet = Number(
+            empFeedbacks.reduce((acc, f) => acc + (Number(f.points) || 0), 0).toFixed(2)
+        );
+
+        // 2. Melhorias / 5S aprovadas no mês
+        const bonus5s = getEmpApprovedBonus(emp.id);
+
+        // 3. Inconsistências do mês (Faltas Injustificadas, Atrasos, Atestados/Declarações)
+        const monthAbs = absences.filter(
+            a => a.employeeId === emp.id && String(a.startDate || '').startsWith(selectedMonth)
+        );
+        const delays = monthAbs.filter(a => String(a.type || '').toLowerCase().includes('atraso')).length;
+        const unjustified = monthAbs.filter(a => String(a.type || '').toLowerCase().includes('injustificada')).length;
+        const otherAbs = Math.max(0, monthAbs.length - delays - unjustified);
+
+        // Regra sugerida: 0 faltas e 0 atrasos = +0.5; Falta Injustificada = -1.0; Atraso = -0.3
+        const inconsistencyImpact =
+            unjustified === 0 && delays === 0
+                ? 0.5
+                : Number((-(unjustified * 1.0) - delays * 0.3).toFixed(2));
+
+        const totalAttitudeDelta = Number((feedbackNet + bonus5s + inconsistencyImpact).toFixed(2));
+        const suggestedAtitude = Math.max(
+            0,
+            Math.min(5, Math.round((3.5 + totalAttitudeDelta) * 2) / 2)
+        );
+
+        // 4. Uso do App & Resultados do mês
+        const linkedUser = appUsers.find(
+            u =>
+                u.employeeId === emp.id ||
+                (u.username && emp.name && emp.name.toLowerCase().startsWith(u.username.toLowerCase()))
+        );
+        const empLogs = accessLogs.filter(log => {
+            if (!String(log.loginAt || '').startsWith(selectedMonth)) return false;
+            if (linkedUser && log.userId === linkedUser.id) return true;
+            if (linkedUser && log.username?.toLowerCase() === linkedUser.username.toLowerCase()) return true;
+            return false;
+        });
+        const uniqueDaysSet = new Set(empLogs.map(l => String(l.loginAt || '').slice(0, 10)).filter(Boolean));
+        const appActiveDays = uniqueDaysSet.size;
+        const appTotalAccesses = empLogs.length;
+        const avgAccessesPerDay = appActiveDays > 0 ? Number((appTotalAccesses / appActiveDays).toFixed(1)) : 0;
+
+        const firstNameLower = emp.name.split(' ')[0]?.toLowerCase() || '';
+        const usernameLower = linkedUser?.username?.toLowerCase() || '';
+        const empShifts = shiftReports.filter(sr => {
+            const srDate = String(sr.date || sr.shiftStartTime || sr.startTime || '');
+            if (!srDate.startsWith(selectedMonth)) return false;
+            const opName = String(sr.operator || '').toLowerCase();
+            if (!opName) return false;
+            return (
+                opName === emp.name.toLowerCase() ||
+                (usernameLower && opName === usernameLower) ||
+                (firstNameLower.length >= 3 && opName.includes(firstNameLower))
+            );
+        });
+        const shiftsCount = empShifts.length;
+        const autoClosedShifts = empShifts.filter(sr => Boolean(sr.autoClosed)).length;
+        const totalKg = Math.round(
+            empShifts.reduce((acc, sr) => acc + (Number(sr.totalProducedWeight || sr.totalWeight) || 0), 0)
+        );
+        const totalPcs = Math.round(
+            empShifts.reduce((acc, sr) => acc + (Number(sr.totalProducedQuantity || sr.totalPcs) || 0), 0)
+        );
+
+        // Nota sugerida para Resultados & Uso do App (0 a 5)
+        let rawAppScore = 2.0;
+        if (appActiveDays >= 15) rawAppScore += 1.5;
+        else if (appActiveDays >= 8) rawAppScore += 1.0;
+        else if (appActiveDays >= 3) rawAppScore += 0.5;
+        if (shiftsCount >= 10) rawAppScore += 1.5;
+        else if (shiftsCount >= 4) rawAppScore += 1.0;
+        else if (shiftsCount >= 1) rawAppScore += 0.5;
+        rawAppScore -= autoClosedShifts * 0.3;
+        const suggestedResults = Math.max(0, Math.min(5, Math.round(rawAppScore * 2) / 2));
+
+        return {
+            empFeedbacks,
+            elogiosCount,
+            alertasCount,
+            feedbackNet,
+            bonus5s,
+            delays,
+            unjustified,
+            otherAbs,
+            inconsistencyImpact,
+            totalAttitudeDelta,
+            suggestedAtitude,
+            appActiveDays,
+            appTotalAccesses,
+            avgAccessesPerDay,
+            shiftsCount,
+            autoClosedShifts,
+            totalKg,
+            totalPcs,
+            suggestedResults,
+        };
+    };
+
+    const openQuickFeedbackModal = (emp?: Employee) => {
+        setFbEmployeeId(emp?.id || activeEmployees[0]?.id || '');
+        setFbType('elogio');
+        setFbCategory('organizacao');
+        setFbPoints(0.5);
+        setFbDescription('');
+        setIsFeedbackModalOpen(true);
+    };
+
+    const handleSaveQuickFeedback = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const targetEmp = activeEmployees.find(emp => emp.id === fbEmployeeId);
+        if (!targetEmp || !fbDescription.trim()) return;
+        setSavingFb(true);
+        try {
+            const updated = await createDailyFeedback({
+                employeeId: targetEmp.id,
+                employeeName: targetEmp.name,
+                month: selectedMonth,
+                type: fbType,
+                category: fbCategory,
+                pointsMagnitude: fbPoints,
+                description: fbDescription,
+                createdBy: currentUser?.username || 'Gestor',
+            });
+            setDailyFeedbacks(updated);
+            setIsFeedbackModalOpen(false);
+            setFbDescription('');
+        } catch (err) {
+            console.error(err);
+            alert('Erro ao salvar feedback diário.');
+        } finally {
+            setSavingFb(false);
+        }
+    };
+
+    const handleDeleteFeedback = async (id: string) => {
+        if (!confirm('Excluir este feedback diário?')) return;
+        const updated = await deleteDailyFeedback(id);
+        setDailyFeedbacks(updated);
+    };
+
     const openEvaluateModal = (emp: Employee) => {
         const existing = getEmpEvalForMonth(emp.id, selectedMonth);
+        const xray = getEmployeeMonthlyXray(emp);
         setEditingEmp(emp);
         if (existing) {
             setConhecimento(existing.conhecimento);
             setHabilidade(existing.habilidade);
             setAtitude(existing.atitude);
+            setResultados(existing.resultados !== undefined ? existing.resultados : xray.suggestedResults);
             setImprovementPlan(existing.improvementPlan || '');
             setStrengths(existing.strengths || '');
         } else {
             const prev = getPrevEval(emp.id, selectedMonth);
             setConhecimento(prev ? prev.conhecimento : 3);
             setHabilidade(prev ? prev.habilidade : 3);
-            setAtitude(prev ? prev.atitude : 3);
+            setAtitude(xray.suggestedAtitude);
+            setResultados(xray.suggestedResults);
             setImprovementPlan('');
             setStrengths('');
         }
@@ -213,6 +401,7 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                 conhecimento,
                 habilidade,
                 atitude,
+                resultados,
                 improvementPlan,
                 strengths,
                 evaluator: currentUser?.username || 'Gestor',
@@ -236,7 +425,7 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
         }
     };
 
-    const previewMedia = Number(((conhecimento + habilidade + atitude) / 3).toFixed(2));
+    const previewMedia = Number(((conhecimento + habilidade + atitude + resultados) / 4).toFixed(2));
 
     const renderScoreSelector = (
         label: string,
@@ -305,14 +494,23 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-xl p-2 self-start lg:self-auto">
-                    <label className="text-[11px] font-black uppercase text-sky-100 pl-1">Mês:</label>
-                    <input
-                        type="month"
-                        value={selectedMonth}
-                        onChange={e => setSelectedMonth(e.target.value || getCurrentMonthKey())}
-                        className="px-3 py-1.5 rounded-lg bg-white text-slate-900 font-black text-sm outline-none"
-                    />
+                <div className="flex items-center gap-2 flex-wrap self-start lg:self-auto">
+                    <button
+                        type="button"
+                        onClick={() => openQuickFeedbackModal()}
+                        className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs uppercase tracking-wide shadow-md active:scale-95 transition cursor-pointer"
+                    >
+                        ⚡ Dar Feedback Agora
+                    </button>
+                    <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-xl p-1.5">
+                        <label className="text-[11px] font-black uppercase text-sky-100 pl-1">Mês:</label>
+                        <input
+                            type="month"
+                            value={selectedMonth}
+                            onChange={e => setSelectedMonth(e.target.value || getCurrentMonthKey())}
+                            className="px-2.5 py-1 rounded-lg bg-white text-slate-900 font-black text-sm outline-none"
+                        />
+                    </div>
                 </div>
             </div>
 
@@ -528,6 +726,7 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                         const empActs = getEmpMonthActions(emp.id);
                         const empPendingActs = empActs.filter(a => a.status === 'pendente').length;
                         const empBonus = getEmpApprovedBonus(emp.id);
+                        const xray = getEmployeeMonthlyXray(emp);
 
                         return (
                             <div
@@ -545,9 +744,26 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                                     <div className="min-w-0">
                                         <div className="flex items-center gap-1.5 flex-wrap">
                                             <span className="font-black text-sm text-slate-900 truncate">{emp.name}</span>
+                                            {xray.feedbackNet !== 0 && (
+                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                                    xray.feedbackNet > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                                                }`}>
+                                                    ⚡ {xray.feedbackNet > 0 ? `+${xray.feedbackNet.toFixed(1)}` : xray.feedbackNet.toFixed(1)} Feedback
+                                                </span>
+                                            )}
                                             {empBonus > 0 && (
                                                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                                                    🌟 +{empBonus.toFixed(1)} Atitude
+                                                    🌟 +{empBonus.toFixed(1)} 5S
+                                                </span>
+                                            )}
+                                            {(xray.unjustified > 0 || xray.delays > 0) && (
+                                                <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-black">
+                                                    ⚠️ {xray.unjustified > 0 ? `${xray.unjustified}F ` : ''}{xray.delays > 0 ? `${xray.delays}A` : ''}
+                                                </span>
+                                            )}
+                                            {xray.appActiveDays > 0 && (
+                                                <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[#0F3F5C] text-[10px] font-bold">
+                                                    📱 {xray.appActiveDays}d • {xray.appTotalAccesses}x
                                                 </span>
                                             )}
                                             {empPendingActs > 0 && (
@@ -623,6 +839,14 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
 
                                     <button
                                         type="button"
+                                        onClick={() => openQuickFeedbackModal(emp)}
+                                        className="px-2.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-black transition cursor-pointer shrink-0"
+                                        title="Dar Elogio ou Ponto de Atenção agora (sem esperar o fim do mês)"
+                                    >
+                                        ⚡
+                                    </button>
+                                    <button
+                                        type="button"
                                         onClick={() => openEvaluateModal(emp)}
                                         className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase transition cursor-pointer shrink-0 ${
                                             ev
@@ -690,6 +914,132 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                                 atitude,
                                 setAtitude
                             )}
+
+                            {/* RAIO-X AUTOMÁTICO DO MÊS (INCONSISTÊNCIAS + FEEDBACKS + 5S) */}
+                            {(() => {
+                                const xray = getEmployeeMonthlyXray(editingEmp);
+                                return (
+                                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                                            <span className="text-[10px] font-black uppercase text-slate-700">
+                                                🧾 Raio-X de Atitude no Mês ({formatMonthLabel(selectedMonth)})
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setAtitude(xray.suggestedAtitude)}
+                                                className="px-2.5 py-1 rounded-lg bg-[#0F3F5C] hover:bg-[#0A2A3D] text-white text-[10px] font-black uppercase cursor-pointer"
+                                            >
+                                                Usar sugerida ({xray.suggestedAtitude.toFixed(1)})
+                                            </button>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-1.5 text-center text-[10px]">
+                                            <div className="bg-white border border-slate-200 rounded-lg p-1.5">
+                                                <div className="font-bold text-slate-400 uppercase">Inconsistências</div>
+                                                <div className={`font-black mt-0.5 ${xray.unjustified > 0 || xray.delays > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                                                    {xray.unjustified}F • {xray.delays}A
+                                                </div>
+                                                <div className="text-[9px] text-slate-500">
+                                                    {xray.inconsistencyImpact > 0 ? `+${xray.inconsistencyImpact} bônus` : `${xray.inconsistencyImpact}`}
+                                                </div>
+                                            </div>
+                                            <div className="bg-white border border-slate-200 rounded-lg p-1.5">
+                                                <div className="font-bold text-slate-400 uppercase">Feedbacks Dia</div>
+                                                <div className={`font-black mt-0.5 ${xray.feedbackNet >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                                    {xray.feedbackNet > 0 ? `+${xray.feedbackNet.toFixed(1)}` : xray.feedbackNet.toFixed(1)}
+                                                </div>
+                                                <div className="text-[9px] text-slate-500">
+                                                    {xray.elogiosCount}👍 / {xray.alertasCount}⚠️
+                                                </div>
+                                            </div>
+                                            <div className="bg-white border border-slate-200 rounded-lg p-1.5">
+                                                <div className="font-bold text-slate-400 uppercase">Melhorias 5S</div>
+                                                <div className="font-black text-emerald-600 mt-0.5">
+                                                    +{xray.bonus5s.toFixed(1)}
+                                                </div>
+                                                <div className="text-[9px] text-slate-500">aprovadas</div>
+                                            </div>
+                                        </div>
+
+                                        {xray.empFeedbacks.length > 0 && (
+                                            <div className="space-y-1 pt-1">
+                                                {xray.empFeedbacks.slice(0, 5).map(fb => {
+                                                    const cat = getFeedbackCategoryMeta(fb.category);
+                                                    return (
+                                                        <div key={fb.id} className="text-[11px] bg-white border border-slate-200 rounded-lg px-2 py-1 flex items-center justify-between gap-2">
+                                                            <span className="truncate text-slate-700 font-semibold">
+                                                                {fb.type === 'elogio' ? '🌟' : '⚠️'} {cat.emoji} {fb.description}
+                                                            </span>
+                                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                                <span className={`font-black text-[10px] ${fb.points >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                                                    {fb.points > 0 ? `+${fb.points.toFixed(1)}` : fb.points.toFixed(1)}
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleDeleteFeedback(fb.id)}
+                                                                    className="text-slate-300 hover:text-rose-600 font-black"
+                                                                    title="Excluir"
+                                                                >
+                                                                    ✕
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })()}
+
+                            {/* 4º PILAR: RESULTADOS & USO DO APP (0 a 5) */}
+                            {renderScoreSelector(
+                                '📈 Resultados & Uso do App (0 a 5)',
+                                'Frequência no app, apontamentos corretos e entrega de produção',
+                                resultados,
+                                setResultados
+                            )}
+
+                            {(() => {
+                                const xray = getEmployeeMonthlyXray(editingEmp);
+                                return (
+                                    <div className="bg-sky-50/70 border border-sky-200 rounded-xl p-3 space-y-1.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[10px] font-black uppercase text-[#0F3F5C]">
+                                                📱 Engajamento no App & Produção ({formatMonthLabel(selectedMonth)})
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setResultados(xray.suggestedResults)}
+                                                className="px-2 py-0.5 rounded bg-[#0F3F5C] text-white text-[10px] font-black cursor-pointer"
+                                            >
+                                                Sugerida: {xray.suggestedResults.toFixed(1)}
+                                            </button>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                                            <div className="bg-white border border-sky-200 rounded-lg px-2.5 py-1.5">
+                                                <div className="text-[9px] font-black uppercase text-slate-400">Acessos no App</div>
+                                                <div className="font-black text-slate-800">
+                                                    {xray.appActiveDays} dia(s) • {xray.appTotalAccesses} acesso(s)
+                                                </div>
+                                                <div className="text-[10px] text-slate-500">
+                                                    Média: {xray.avgAccessesPerDay}x por dia ativo
+                                                </div>
+                                            </div>
+                                            <div className="bg-white border border-sky-200 rounded-lg px-2.5 py-1.5">
+                                                <div className="text-[9px] font-black uppercase text-slate-400">Turnos / Produção</div>
+                                                <div className="font-black text-slate-800">
+                                                    {xray.shiftsCount} turno(s){xray.autoClosedShifts > 0 ? ` (${xray.autoClosedShifts} esquecido)` : ''}
+                                                </div>
+                                                <div className="text-[10px] text-slate-500">
+                                                    {xray.totalKg > 0 ? `${xray.totalKg.toLocaleString('pt-BR')} kg ` : ''}
+                                                    {xray.totalPcs > 0 ? `${xray.totalPcs.toLocaleString('pt-BR')} pçs` : ''}
+                                                    {xray.totalKg === 0 && xray.totalPcs === 0 ? 'Sem apontamentos no mês' : ''}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })()}
 
                             {(() => {
                                 const empMonthActs = getEmpMonthActions(editingEmp.id);
@@ -791,6 +1141,164 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                                     {saving ? 'Salvando...' : '✅ Salvar Avaliação CHA'}
                                 </button>
                             </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+            {/* Modal de Feedback Diário Instantâneo (Elogio / Ponto de Atenção) */}
+            {isFeedbackModalOpen && (
+                <div
+                    className="fixed inset-0 z-[170] bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                    onClick={() => setIsFeedbackModalOpen(false)}
+                >
+                    <div
+                        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className={`px-4 py-3.5 text-white flex items-center justify-between gap-2 ${
+                            fbType === 'elogio' ? 'bg-emerald-700' : 'bg-rose-700'
+                        }`}>
+                            <div>
+                                <h3 className="text-base font-black uppercase !text-white">
+                                    {fbType === 'elogio' ? '🌟 Registrar Elogio (+ Pontos)' : '⚠️ Registrar Ponto de Atenção (- Pontos)'}
+                                </h3>
+                                <p className="text-[11px] text-white/85">
+                                    Aparece na hora no celular dele e acumula para o mês!
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsFeedbackModalOpen(false)}
+                                className="w-8 h-8 rounded-full bg-white/15 text-white font-black flex items-center justify-center cursor-pointer"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSaveQuickFeedback} className="p-4 space-y-3.5 overflow-y-auto">
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setFbType('elogio')}
+                                    className={`py-2.5 rounded-xl font-black text-xs uppercase border-2 transition cursor-pointer ${
+                                        fbType === 'elogio'
+                                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                                    }`}
+                                >
+                                    🌟 Elogio (+)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setFbType('alerta')}
+                                    className={`py-2.5 rounded-xl font-black text-xs uppercase border-2 transition cursor-pointer ${
+                                        fbType === 'alerta'
+                                            ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                                    }`}
+                                >
+                                    ⚠️ Atenção (-)
+                                </button>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                    Colaborador *
+                                </label>
+                                <select
+                                    required
+                                    value={fbEmployeeId}
+                                    onChange={e => setFbEmployeeId(e.target.value)}
+                                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-bold outline-none focus:border-[#0F3F5C]"
+                                >
+                                    {activeEmployees.map(emp => (
+                                        <option key={emp.id} value={emp.id}>
+                                            {emp.name} ({emp.sector || 'Geral'})
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5">
+                                    Categoria
+                                </label>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                    {FEEDBACK_CATEGORIES.map(cat => (
+                                        <button
+                                            key={cat.id}
+                                            type="button"
+                                            onClick={() => setFbCategory(cat.id)}
+                                            className={`p-2 rounded-xl border text-center transition cursor-pointer ${
+                                                fbCategory === cat.id
+                                                    ? 'bg-[#0F3F5C] text-white border-[#0F3F5C]'
+                                                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                                            }`}
+                                        >
+                                            <div className="text-base leading-none">{cat.emoji}</div>
+                                            <div className="text-[10px] font-black mt-1 truncate">{cat.label}</div>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5">
+                                    Peso na Pontuação de Atitude
+                                </label>
+                                <div className="grid grid-cols-3 gap-2">
+                                    {[0.2, 0.5, 1.0].map(pts => (
+                                        <button
+                                            key={pts}
+                                            type="button"
+                                            onClick={() => setFbPoints(pts)}
+                                            className={`py-2 rounded-xl font-black text-sm border-2 cursor-pointer ${
+                                                fbPoints === pts
+                                                    ? fbType === 'elogio'
+                                                        ? 'bg-emerald-600 text-white border-emerald-600'
+                                                        : 'bg-rose-600 text-white border-rose-600'
+                                                    : 'bg-white text-slate-700 border-slate-200'
+                                            }`}
+                                        >
+                                            {fbType === 'elogio' ? `+${pts.toFixed(1)}` : `-${pts.toFixed(1)}`}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                    O que aconteceu? *
+                                </label>
+                                <textarea
+                                    required
+                                    rows={3}
+                                    value={fbDescription}
+                                    onChange={e => setFbDescription(e.target.value)}
+                                    placeholder={
+                                        fbType === 'elogio'
+                                            ? 'Ex: Deixou a máquina impecável e ajudou na organização dos rolos!'
+                                            : 'Ex: Estava operando sem óculos de proteção. Atenção redobrada com EPI!'
+                                    }
+                                    className="w-full p-3 text-sm border border-slate-300 rounded-xl outline-none focus:border-[#0F3F5C]"
+                                />
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={savingFb}
+                                className={`w-full py-3.5 rounded-xl text-white font-black text-sm uppercase tracking-wide shadow-md active:scale-95 transition disabled:opacity-50 cursor-pointer ${
+                                    fbType === 'elogio'
+                                        ? 'bg-emerald-600 hover:bg-emerald-500'
+                                        : 'bg-rose-600 hover:bg-rose-500'
+                                }`}
+                            >
+                                {savingFb
+                                    ? 'Enviando...'
+                                    : fbType === 'elogio'
+                                        ? '🌟 Enviar Elogio Agora'
+                                        : '⚠️ Enviar Ponto de Atenção'}
+                            </button>
                         </form>
                     </div>
                 </div>
@@ -963,6 +1471,8 @@ export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps>
                                     {renderMeter('📘 Conhecimento', latest.conhecimento, previous?.conhecimento)}
                                     {renderMeter('🛠️ Habilidade', latest.habilidade, previous?.habilidade)}
                                     {renderMeter('🔥 Atitude', latest.atitude, previous?.atitude)}
+                                    {latest.resultados !== undefined &&
+                                        renderMeter('📈 Resultados & App', latest.resultados, previous?.resultados)}
                                 </div>
                             </div>
 
@@ -1121,6 +1631,164 @@ export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps>
                     )}
                 </div>
             </div>
+            {/* Modal de Feedback Diário Instantâneo (Elogio / Ponto de Atenção) */}
+            {isFeedbackModalOpen && (
+                <div
+                    className="fixed inset-0 z-[170] bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                    onClick={() => setIsFeedbackModalOpen(false)}
+                >
+                    <div
+                        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className={`px-4 py-3.5 text-white flex items-center justify-between gap-2 ${
+                            fbType === 'elogio' ? 'bg-emerald-700' : 'bg-rose-700'
+                        }`}>
+                            <div>
+                                <h3 className="text-base font-black uppercase !text-white">
+                                    {fbType === 'elogio' ? '🌟 Registrar Elogio (+ Pontos)' : '⚠️ Registrar Ponto de Atenção (- Pontos)'}
+                                </h3>
+                                <p className="text-[11px] text-white/85">
+                                    Aparece na hora no celular dele e acumula para o mês!
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsFeedbackModalOpen(false)}
+                                className="w-8 h-8 rounded-full bg-white/15 text-white font-black flex items-center justify-center cursor-pointer"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSaveQuickFeedback} className="p-4 space-y-3.5 overflow-y-auto">
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setFbType('elogio')}
+                                    className={`py-2.5 rounded-xl font-black text-xs uppercase border-2 transition cursor-pointer ${
+                                        fbType === 'elogio'
+                                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                                    }`}
+                                >
+                                    🌟 Elogio (+)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setFbType('alerta')}
+                                    className={`py-2.5 rounded-xl font-black text-xs uppercase border-2 transition cursor-pointer ${
+                                        fbType === 'alerta'
+                                            ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                                    }`}
+                                >
+                                    ⚠️ Atenção (-)
+                                </button>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                    Colaborador *
+                                </label>
+                                <select
+                                    required
+                                    value={fbEmployeeId}
+                                    onChange={e => setFbEmployeeId(e.target.value)}
+                                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-bold outline-none focus:border-[#0F3F5C]"
+                                >
+                                    {activeEmployees.map(emp => (
+                                        <option key={emp.id} value={emp.id}>
+                                            {emp.name} ({emp.sector || 'Geral'})
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5">
+                                    Categoria
+                                </label>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                    {FEEDBACK_CATEGORIES.map(cat => (
+                                        <button
+                                            key={cat.id}
+                                            type="button"
+                                            onClick={() => setFbCategory(cat.id)}
+                                            className={`p-2 rounded-xl border text-center transition cursor-pointer ${
+                                                fbCategory === cat.id
+                                                    ? 'bg-[#0F3F5C] text-white border-[#0F3F5C]'
+                                                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                                            }`}
+                                        >
+                                            <div className="text-base leading-none">{cat.emoji}</div>
+                                            <div className="text-[10px] font-black mt-1 truncate">{cat.label}</div>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5">
+                                    Peso na Pontuação de Atitude
+                                </label>
+                                <div className="grid grid-cols-3 gap-2">
+                                    {[0.2, 0.5, 1.0].map(pts => (
+                                        <button
+                                            key={pts}
+                                            type="button"
+                                            onClick={() => setFbPoints(pts)}
+                                            className={`py-2 rounded-xl font-black text-sm border-2 cursor-pointer ${
+                                                fbPoints === pts
+                                                    ? fbType === 'elogio'
+                                                        ? 'bg-emerald-600 text-white border-emerald-600'
+                                                        : 'bg-rose-600 text-white border-rose-600'
+                                                    : 'bg-white text-slate-700 border-slate-200'
+                                            }`}
+                                        >
+                                            {fbType === 'elogio' ? `+${pts.toFixed(1)}` : `-${pts.toFixed(1)}`}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                    O que aconteceu? *
+                                </label>
+                                <textarea
+                                    required
+                                    rows={3}
+                                    value={fbDescription}
+                                    onChange={e => setFbDescription(e.target.value)}
+                                    placeholder={
+                                        fbType === 'elogio'
+                                            ? 'Ex: Deixou a máquina impecável e ajudou na organização dos rolos!'
+                                            : 'Ex: Estava operando sem óculos de proteção. Atenção redobrada com EPI!'
+                                    }
+                                    className="w-full p-3 text-sm border border-slate-300 rounded-xl outline-none focus:border-[#0F3F5C]"
+                                />
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={savingFb}
+                                className={`w-full py-3.5 rounded-xl text-white font-black text-sm uppercase tracking-wide shadow-md active:scale-95 transition disabled:opacity-50 cursor-pointer ${
+                                    fbType === 'elogio'
+                                        ? 'bg-emerald-600 hover:bg-emerald-500'
+                                        : 'bg-rose-600 hover:bg-rose-500'
+                                }`}
+                            >
+                                {savingFb
+                                    ? 'Enviando...'
+                                    : fbType === 'elogio'
+                                        ? '🌟 Enviar Elogio Agora'
+                                        : '⚠️ Enviar Ponto de Atenção'}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

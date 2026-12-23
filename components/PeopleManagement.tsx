@@ -25,6 +25,12 @@ import {
     createAttitudeAction,
     getCategoryMeta,
 } from '../services/attitudeActionService';
+import {
+    EmployeeDailyFeedback,
+    loadDailyFeedbacks,
+    acknowledgeDailyFeedback,
+    getFeedbackCategoryMeta,
+} from '../services/dailyFeedbackService';
 import { MonthlyChaManager, EmployeeChaEvolutionModal } from './MonthlyChaManager';
 import { MotivationMessagesConfig } from './MotivationMessagesConfig';
 
@@ -4443,6 +4449,7 @@ const EmployeeSelfDashboard: React.FC<{
     const [epiRequests, setEpiRequests] = useState<EpiRequest[]>([]);
     const [monthlyChaEvals, setMonthlyChaEvals] = useState<MonthlyChaEvaluation[]>([]);
     const [myAttitudeActions, setMyAttitudeActions] = useState<EmployeeAttitudeAction[]>([]);
+    const [myDailyFeedbacks, setMyDailyFeedbacks] = useState<EmployeeDailyFeedback[]>([]);
     const [showInconsistencies, setShowInconsistencies] = useState(false);
     const [isMyDataModalOpen, setIsMyDataModalOpen] = useState(false);
     const [isChaModalOpen, setIsChaModalOpen] = useState(false);
@@ -4478,11 +4485,12 @@ const EmployeeSelfDashboard: React.FC<{
     useEffect(() => {
         const loadPortalData = async () => {
             try {
-                const [allProblems, allEpi, allCha, allAtt] = await Promise.all([
+                const [allProblems, allEpi, allCha, allAtt, allFbs] = await Promise.all([
                     fetchTable<KaizenProblem>('kaizen_problems'),
                     loadEpiRequests(),
                     loadMonthlyChaEvaluations(),
                     loadAttitudeActions(),
+                    loadDailyFeedbacks(),
                 ]);
                 const myTasks = allProblems.filter(p => {
                     const isResponsibleId = p.responsibleIds?.includes(employee.id);
@@ -4497,6 +4505,7 @@ const EmployeeSelfDashboard: React.FC<{
                         .sort((a, b) => b.month.localeCompare(a.month))
                 );
                 setMyAttitudeActions(allAtt.filter(a => a.employeeId === employee.id));
+                setMyDailyFeedbacks(allFbs.filter(f => f.employeeId === employee.id));
             } catch (e) {
                 console.error('Error fetching employee portal data', e);
             }
@@ -4797,6 +4806,91 @@ const EmployeeSelfDashboard: React.FC<{
                     </span>
                 </button>
             )}
+
+            {/* FEEDBACKS DIÁRIOS DO GESTOR (ELOGIOS & PONTOS DE ATENÇÃO DO MÊS) */}
+            {myDailyFeedbacks.filter(f => f.month === currentMonthKey || !f.acknowledgedAt).length > 0 && (() => {
+                const visibleFbs = myDailyFeedbacks.filter(
+                    f => f.month === currentMonthKey || !f.acknowledgedAt
+                );
+                const monthFbBalance = Number(
+                    myDailyFeedbacks
+                        .filter(f => f.month === currentMonthKey)
+                        .reduce((acc, f) => acc + (Number(f.points) || 0), 0)
+                        .toFixed(1)
+                );
+                return (
+                    <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">
+                                ⚡ Feedbacks do Gestor (Mês Atual)
+                            </span>
+                            <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                    monthFbBalance > 0
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : monthFbBalance < 0
+                                            ? 'bg-rose-100 text-rose-700'
+                                            : 'bg-slate-100 text-slate-600'
+                                }`}
+                            >
+                                Saldo: {monthFbBalance > 0 ? `+${monthFbBalance.toFixed(1)}` : monthFbBalance.toFixed(1)} pts
+                            </span>
+                        </div>
+                        <div className="space-y-1.5">
+                            {visibleFbs.slice(0, 6).map(fb => {
+                                const cat = getFeedbackCategoryMeta(fb.category);
+                                const dt = formatDateTimeBR(fb.createdAt);
+                                const isElogio = fb.type === 'elogio';
+                                return (
+                                    <div
+                                        key={fb.id}
+                                        className={`p-2.5 rounded-xl border text-xs space-y-1.5 ${
+                                            isElogio
+                                                ? 'bg-emerald-50/80 border-emerald-200'
+                                                : 'bg-rose-50/80 border-rose-200'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className={`font-black ${isElogio ? 'text-emerald-900' : 'text-rose-900'}`}>
+                                                {isElogio ? '🌟 Elogio' : '⚠️ Ponto de Atenção'} • {cat.emoji} {cat.label}
+                                            </span>
+                                            <span
+                                                className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                                                    isElogio ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
+                                                }`}
+                                            >
+                                                {fb.points > 0 ? `+${fb.points.toFixed(1)}` : fb.points.toFixed(1)}
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-700 font-semibold leading-snug whitespace-normal break-words">
+                                            {fb.description}
+                                        </p>
+                                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                                            <span className="text-[10px] text-slate-400 font-semibold">
+                                                {dt.date} às {dt.time}
+                                            </span>
+                                            {!fb.acknowledgedAt ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={async () => {
+                                                        const updated = await acknowledgeDailyFeedback(fb.id);
+                                                        setMyDailyFeedbacks(updated.filter(x => x.employeeId === employee.id));
+                                                    }}
+                                                    className="px-2.5 py-1 rounded-lg bg-[#0F3F5C] text-white text-[10px] font-black uppercase active:scale-95 cursor-pointer"
+                                                >
+                                                    👍 OK, Ciente
+                                                </button>
+                                            ) : (
+                                                <span className="text-[10px] font-black text-emerald-700">✅ Ciente</span>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* Alerta de Pendências Kaizen */}
             {pendingTasksCount > 0 && (
