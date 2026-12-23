@@ -10,6 +10,7 @@ export interface EpiCatalogItem {
 
 export const EPI_CATALOG: EpiCatalogItem[] = [
     { id: 'oculos', label: 'Óculos', emoji: '🥽', hasSize: false },
+    { id: 'botina', label: 'Botina', emoji: '🥾', hasSize: true, sizePlaceholder: 'Ex: 39, 40, 41, 42' },
     { id: 'calcas', label: 'Calças', emoji: '👖', hasSize: true, sizePlaceholder: 'Ex: 42, G, GG' },
     { id: 'camiseta', label: 'Camiseta', emoji: '👕', hasSize: true, sizePlaceholder: 'Ex: M, G, GG' },
     { id: 'luvas', label: 'Luvas', emoji: '🧤', hasSize: true, sizePlaceholder: 'Ex: M, G' },

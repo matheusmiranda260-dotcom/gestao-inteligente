@@ -5114,7 +5114,7 @@ const EmployeeSelfDashboard: React.FC<{
                         <div className="min-w-0">
                             <div className="font-black text-sm text-slate-900 truncate">Requisitar EPI</div>
                             <div className="text-[11px] text-amber-800 font-semibold truncate">
-                                Óculos, Calças, Camiseta, Luvas, Mangote
+                                Óculos, Botina, Calças, Camiseta, Luvas, Mangote
                             </div>
                         </div>
                     </div>
