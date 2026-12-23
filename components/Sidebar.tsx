@@ -23,11 +23,12 @@ interface SidebarProps {
     currentUser: User | null;
     notificationCount?: number;
     pendingRequestsCount?: number;
+    pendingMaintenanceCount?: number;
     isMobileMenuOpen?: boolean;
     onLogout?: () => void;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificationCount, pendingRequestsCount = 0, isMobileMenuOpen, onLogout }) => {
+const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificationCount, pendingRequestsCount = 0, pendingMaintenanceCount = 0, isMobileMenuOpen, onLogout }) => {
     const [isCollapsed, setIsCollapsed] = useState(false);
     const [expandedMenus, setExpandedMenus] = useState<string[]>(['stock']); // Default open
     const [assignedMachine, setAssignedMachine] = useState<string | null>(null);
@@ -55,7 +56,7 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
     React.useEffect(() => {
         if (['stock', 'stockAdd', 'stockTransfer', 'stockLabels'].includes(page)) {
             setExpandedMenus(prev => prev.includes('stock') ? prev : [...prev, 'stock']);
-        } else if (['trefilaInProgress', 'trefilaPending', 'trefilaCompleted', 'trefilaReports', 'trefilaFechamentoOP', 'trefilaWeighing', 'trefilaRings', 'trefilaBitolaCheck'].includes(page)) {
+        } else if (['trefilaInProgress', 'trefilaPending', 'trefilaCompleted', 'trefilaReports', 'trefilaFechamentoOP', 'trefilaWeighing', 'trefilaRings', 'trefilaBitolaCheck', 'maintenance'].includes(page)) {
             setExpandedMenus(prev => prev.includes('trefila') ? prev : [...prev, 'trefila']);
         } else if (['trelicaInProgress', 'trelicaPending', 'trelicaCompleted', 'trelicaReports', 'trelicaFinalReport'].includes(page)) {
             setExpandedMenus(prev => prev.includes('trelica') ? prev : [...prev, 'trelica']);
@@ -117,7 +118,7 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
     };
 
     const hasVisaoGeral = hasPermission('pcpBoard') || hasPermission('productionDashboard');
-    const hasProducao = hasPermission('trefilaInProgress') || hasPermission('trefilaWeighing') || hasPermission('trefilaPending') || hasPermission('trefilaCompleted') || hasPermission('trefilaReports') || hasPermission('trefilaRings') || hasPermission('trefilaBitolaCheck') || hasPermission('trelicaInProgress') || hasPermission('trelicaPending') || hasPermission('trelicaCompleted') || hasPermission('trelicaReports') || hasPermission('malhaInProgress') || hasPermission('malhaPending') || hasPermission('malhaCompleted') || hasPermission('malhaReports') || hasPermission('laboratory') || hasPermission('productsManagement');
+    const hasProducao = hasPermission('trefilaInProgress') || hasPermission('trefilaWeighing') || hasPermission('trefilaPending') || hasPermission('trefilaCompleted') || hasPermission('trefilaReports') || hasPermission('trefilaRings') || hasPermission('trefilaBitolaCheck') || hasPermission('maintenance') || hasPermission('trelicaInProgress') || hasPermission('trelicaPending') || hasPermission('trelicaCompleted') || hasPermission('trelicaReports') || hasPermission('malhaInProgress') || hasPermission('malhaPending') || hasPermission('malhaCompleted') || hasPermission('malhaReports') || hasPermission('laboratory') || hasPermission('productsManagement');
     const hasEstoque = hasPermission('stock') || hasPermission('stockAdd') || hasPermission('stockTransfer') || hasPermission('finishedGoods') || hasPermission('trelicaStock');
     const hasPessoas = hasPermission('peopleManagement') || hasPermission('continuousImprovement') || hasPermission('epiRequests');
     const hasGestao = hasPermission('qualitySgq') || hasPermission('statisticalControl') || hasPermission('maintenance') || hasPermission('reports') || hasPermission('laboratory') || hasPermission('documents') || hasPermission('workInstructions') || hasPermission('partsManager') || hasPermission('electrodesStock');
@@ -156,18 +157,27 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                         <div className="sidebar-category-title">{isCollapsed ? '🏭' : '🏭 Produção'}</div>
 
                         {/* Trefila Collapsible */}
-                        {(hasPermission('trefilaInProgress') || hasPermission('trefilaWeighing') || hasPermission('trefilaPending') || hasPermission('trefilaCompleted') || hasPermission('trefilaReports') || hasPermission('trefilaRings') || hasPermission('trefilaBitolaCheck')) && (
+                        {(hasPermission('trefilaInProgress') || hasPermission('trefilaWeighing') || hasPermission('trefilaPending') || hasPermission('trefilaCompleted') || hasPermission('trefilaReports') || hasPermission('trefilaRings') || hasPermission('trefilaBitolaCheck') || hasPermission('maintenance')) && (
                             <>
                                 <button
                                     onClick={() => toggleMenu('trefila')}
-                                    className={`sidebar-item ${['trefilaInProgress', 'trefilaPending', 'trefilaCompleted', 'trefilaReports', 'trefilaWeighing', 'trefilaRings', 'trefilaBitolaCheck'].includes(page) ? 'active' : ''} justify-between group`}
+                                    className={`sidebar-item ${['trefilaInProgress', 'trefilaPending', 'trefilaCompleted', 'trefilaReports', 'trefilaFechamentoOP', 'trefilaWeighing', 'trefilaRings', 'trefilaBitolaCheck', 'maintenance'].includes(page) ? 'active' : ''} justify-between group`}
                                     title={isCollapsed ? 'Produção – Trefila' : ''}
                                 >
                                     <div className="flex items-center gap-3 overflow-hidden">
                                         <div className="sidebar-item-icon shrink-0">
                                             <CogIcon className="w-full h-full" />
                                         </div>
-                                        {!isCollapsed && <span className="sidebar-item-label whitespace-nowrap">Produção – Trefila</span>}
+                                        {!isCollapsed && (
+                                            <span className="sidebar-item-label whitespace-nowrap flex items-center gap-1.5">
+                                                Produção – Trefila
+                                                {pendingMaintenanceCount > 0 && (
+                                                    <span className="px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[9px] font-black leading-none animate-pulse">
+                                                        {pendingMaintenanceCount}
+                                                    </span>
+                                                )}
+                                            </span>
+                                        )}
                                     </div>
                                     {!isCollapsed && (
                                         <ChevronRightIcon className={`w-3 h-3 text-slate-500 transition-transform duration-200 ${expandedMenus.includes('trefila') ? 'rotate-90' : ''}`} />
@@ -224,6 +234,16 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                                         {hasPermission('trefilaBitolaCheck') && (
                                             <button onClick={() => setPage('trefilaBitolaCheck')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all ${page === 'trefilaBitolaCheck' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
                                                 ⚖️ Aferir Bitola
+                                            </button>
+                                        )}
+                                        {hasPermission('maintenance') && (
+                                            <button onClick={() => setPage('maintenance')} className={`text-left text-[12px] font-medium py-1.5 px-3 rounded-md transition-all flex items-center justify-between gap-2 ${page === 'maintenance' ? 'text-[#00E5FF] bg-white/5' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
+                                                <span className="truncate">🔧 Manutenção (Trefila 1)</span>
+                                                {pendingMaintenanceCount > 0 && (
+                                                    <span className="px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-black leading-none animate-pulse shrink-0">
+                                                        {pendingMaintenanceCount}
+                                                    </span>
+                                                )}
                                             </button>
                                         )}
                                     </div>
@@ -462,7 +482,6 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                         <div className="sidebar-category-title">{isCollapsed ? '🧰' : '🧰 Gestão'}</div>
                         <MenuItem target="qualitySgq" label="ISO 9001 / SGQ" icon={ClipboardListIcon} />
                         <MenuItem target="statisticalControl" label="Controle Estatístico" icon={ChartBarIcon} />
-                        <MenuItem target="maintenance" label="Manutenção" icon={WrenchScrewdriverIcon} />
                         <MenuItem target="documents" label="Documentos" icon={DocumentTextIcon} />
                         <MenuItem target="partsManager" label="Peças" icon={WrenchScrewdriverIcon} />
                     </div>

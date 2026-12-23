@@ -53,6 +53,13 @@ import type { StockGauge, StickyNote } from './types';
 import { fetchTable, insertItem, updateItem, deleteItem, deleteItemByColumn, updateItemByColumn, mapToCamelCase, fetchByColumn, deductTrelicaSpoolStandConsumption, fetchPcpShiftConfig, fetchPcpHolidays } from './services/supabaseService';
 import { DEFAULT_GLOBAL_SHIFT_CONFIG, DEFAULT_MACHINE_SHIFTS, checkMachineShiftStatus, resolveMachineShiftConfig } from './services/shiftConfigService';
 import { notifyMachineStopped, notifyMachineResumed } from './services/whatsappAlertService';
+import {
+    fetchMaintenanceConfig,
+    fetchMaintenanceMonth,
+    getLocalDateStr,
+    getMonthKeyFromDate,
+    getPendingMaintenanceForDate,
+} from './services/maintenanceService';
 import { useAllRealtimeSubscriptions } from './hooks/useSupabaseRealtime';
 import { getDeviceId, getDeviceInfo, getFocusStatus, getPageFriendlyName, markUserInteraction } from './utils/deviceTracker';
 
@@ -147,6 +154,14 @@ const App: React.FC = () => {
         latestLabel?: string;
     }>({ count: 0 });
     const prevPendingAttCountRef = useRef<number | null>(null);
+    const [pendingMaintenanceInfo, setPendingMaintenanceInfo] = useState<{
+        count: number;
+        dailyCount: number;
+        weeklyCount: number;
+        otherCount: number;
+        operatorCount: number;
+        mechanicCount: number;
+    }>({ count: 0, dailyCount: 0, weeklyCount: 0, otherCount: 0, operatorCount: 0, mechanicCount: 0 });
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isPcpFullscreen, setIsPcpFullscreen] = useState<boolean>(() => {
         return localStorage.getItem('pcp_fullscreen_mode') === 'true';
@@ -4569,11 +4584,16 @@ const App: React.FC = () => {
         if (!currentUser || !isGestorUser) return;
 
         let cancelled = false;
+        const todayMonthKey = getMonthKeyFromDate(getLocalDateStr());
         const syncPendingRequests = async () => {
             try {
-                const [all, allAtt] = await Promise.all([
+                const todayStr = getLocalDateStr();
+                const currentMonthKey = getMonthKeyFromDate(todayStr);
+                const [all, allAtt, maintCfg, maintLogs] = await Promise.all([
                     loadEpiRequests(),
                     loadAttitudeActions(),
+                    fetchMaintenanceConfig(),
+                    fetchMaintenanceMonth(currentMonthKey),
                 ]);
                 if (cancelled) return;
                 const pending = all.filter(r => r.status === 'pendente');
@@ -4615,6 +4635,21 @@ const App: React.FC = () => {
                     latestSender: latestAtt?.employeeName,
                     latestLabel: latestAttCat ? `${latestAttCat.emoji} ${latestAttCat.label}` : undefined,
                 });
+
+                const pendingMaint = getPendingMaintenanceForDate(todayStr, maintLogs, maintCfg);
+                const dailyCount = pendingMaint.filter(a => a.frequency === 'turno_8h' || a.frequency === 'diario').length;
+                const weeklyCount = pendingMaint.filter(a => a.frequency === 'semanal').length;
+                const otherCount = pendingMaint.length - dailyCount - weeklyCount;
+                const operatorCount = pendingMaint.filter(a => a.role === 'OPERADOR').length;
+                const mechanicCount = pendingMaint.filter(a => a.role === 'MECÂNICO').length;
+                setPendingMaintenanceInfo({
+                    count: pendingMaint.length,
+                    dailyCount,
+                    weeklyCount,
+                    otherCount,
+                    operatorCount,
+                    mechanicCount,
+                });
             } catch {
                 // ignore
             }
@@ -4634,6 +4669,13 @@ const App: React.FC = () => {
             .on(
                 'postgres_changes',
                 { event: '*', schema: 'public', table: 'pcp_shift_config', filter: 'id=eq.employee_attitude_actions_v1' },
+                () => {
+                    syncPendingRequests();
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'pcp_shift_config', filter: `id=eq.maint_trefila_${todayMonthKey}` },
                 () => {
                     syncPendingRequests();
                 }
@@ -4661,6 +4703,7 @@ const App: React.FC = () => {
                         currentUser={currentUser}
                         notificationCount={pendingKaizenCount}
                         pendingRequestsCount={isGestorUser ? pendingRequestsInfo.count : 0}
+                        pendingMaintenanceCount={isGestorUser ? pendingMaintenanceInfo.count : 0}
                         isMobileMenuOpen={isMobileMenuOpen}
                         onLogout={handleLogout}
                     />
@@ -4703,6 +4746,19 @@ const App: React.FC = () => {
                         </div>
 
                         <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+                            {isGestorUser && pendingMaintenanceInfo.count > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setPage('maintenance')}
+                                    title={`Trefila 1: ${pendingMaintenanceInfo.count} item(ns) de manutenção pendente(s) hoje`}
+                                    className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wide shadow-sm transition cursor-pointer bg-orange-600 hover:bg-orange-500 text-white animate-pulse"
+                                >
+                                    <span>🔧</span>
+                                    <span>
+                                        {pendingMaintenanceInfo.count} Manut.
+                                    </span>
+                                </button>
+                            )}
                             {isGestorUser && pendingAttitudeInfo.count > 0 && (
                                 <button
                                     type="button"
@@ -4744,6 +4800,40 @@ const App: React.FC = () => {
                         </div>
                     </header>
                 )}
+                {/* Faixa de Alerta no Dashboard / Quadro PCP quando houver Manutenções Agendadas pendentes na Trefila 1 */}
+                {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && pendingMaintenanceInfo.count > 0 && (
+                    <div className="no-print px-4 pt-3">
+                        <button
+                            type="button"
+                            onClick={() => setPage('maintenance')}
+                            className="w-full rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-left shadow-sm border bg-orange-50 border-orange-300 hover:bg-orange-100 text-orange-950 transition cursor-pointer"
+                        >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="text-lg shrink-0 animate-bounce">🔧</span>
+                                <div className="min-w-0 text-xs sm:text-sm">
+                                    <span className="font-black uppercase">
+                                        Trefila 1: {pendingMaintenanceInfo.count}{' '}
+                                        {pendingMaintenanceInfo.count === 1 ? 'Manutenção Pendente Hoje' : 'Manutenções Pendentes Hoje'}
+                                    </span>
+                                    <span className="font-semibold ml-1.5 text-xs">
+                                        ({[
+                                            pendingMaintenanceInfo.dailyCount > 0 ? `Diárias: ${pendingMaintenanceInfo.dailyCount}` : '',
+                                            pendingMaintenanceInfo.weeklyCount > 0 ? `Semanais: ${pendingMaintenanceInfo.weeklyCount}` : '',
+                                            pendingMaintenanceInfo.otherCount > 0 ? `Mensal/Periód.: ${pendingMaintenanceInfo.otherCount}` : '',
+                                        ].filter(Boolean).join(' • ')})
+                                    </span>
+                                    <span className="hidden md:inline text-xs opacity-80 ml-2">
+                                        — 👷 Op: <strong>{pendingMaintenanceInfo.operatorCount}</strong> • 🛠️ Mec: <strong>{pendingMaintenanceInfo.mechanicCount}</strong>
+                                    </span>
+                                </div>
+                            </div>
+                            <span className="px-3 py-1 rounded-lg text-xs font-black uppercase shrink-0 bg-orange-600 text-white">
+                                Checklist ›
+                            </span>
+                        </button>
+                    </div>
+                )}
+
                 {/* Faixa de Alerta no Dashboard / Quadro PCP quando houver Melhorias/5S aguardando validação */}
                 {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && pendingAttitudeInfo.count > 0 && (
                     <div className="no-print px-4 pt-3">

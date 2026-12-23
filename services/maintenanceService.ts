@@ -212,6 +212,22 @@ export const isActivityDueOnDate = (
 };
 
 /**
+ * Retorna TODAS as atividades (Operador + Mecânico) pendentes para a data informada.
+ * Usado no alerta do Dashboard / Quadro PCP para avisar o gestor sobre manutenções agendadas da Trefila 1.
+ */
+export const getPendingMaintenanceForDate = (
+    dateStr: string,
+    logs: MaintenanceMonthMap,
+    config: MaintenanceScheduleConfig = DEFAULT_MAINTENANCE_CONFIG
+): MaintenanceActivity[] => {
+    return TREFILA_MAINTENANCE_ACTIVITIES.filter(act => {
+        if (!isActivityDueOnDate(act, dateStr, config)) return false;
+        const done = isActivityCompletedInPeriod(act, dateStr, logs);
+        return !done;
+    });
+};
+
+/**
  * Retorna as atividades pendentes para o Operador hoje (usado na cobrança do app da Trefila).
  * Só ativa a partir de config.operatorReminderStartDate (padrão: 2026-12-14 - segunda-feira).
  */
