@@ -4474,7 +4474,7 @@ const App: React.FC = () => {
                 <div className={currentUser && page !== 'login' && !isPcpFocus ? 'p-4' : ''}>
                     {renderPage()}
                 </div>
-                <ShiftMotivationPrompt currentUser={currentUser} />
+                <ShiftMotivationPrompt currentUser={currentUser} setPage={setPage} />
             </main>
         </div>
     );

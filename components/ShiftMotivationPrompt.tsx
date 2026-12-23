@@ -1,13 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
-import type { User } from '../types';
+import type { Page, User } from '../types';
+import {
+    MotivationPillar,
+    MotivationSystemConfig,
+    DirectEmployeeNotice,
+    PILLAR_STYLES,
+    loadMotivationConfig,
+    markDirectNoticeRead,
+} from '../services/motivationConfigService';
 
 interface ShiftMotivationPromptProps {
     currentUser: User | null;
+    setPage?: (page: Page) => void;
 }
 
 type Pillar = 'seguranca' | 'organizacao' | 'metas' | 'crescimento';
 
-interface MotivationMessage {
+interface ActivePromptPayload {
     id: string;
     pillar: Pillar;
     badge: string;
@@ -19,181 +28,16 @@ interface MotivationMessage {
     gradient: string;
     badgeCls: string;
     buttonCls: string;
+    isDirectNotice?: boolean;
+    actionPage?: 'peopleManagement' | 'none';
 }
-
-const MESSAGES: MotivationMessage[] = [
-    // SEGURANÇA
-    {
-        id: 'seg-1',
-        pillar: 'seguranca',
-        badge: 'Segurança em 1º Lugar',
-        emoji: '🛡️',
-        title: 'E como tá sua segurança hoje?',
-        body: 'Está usando todos os EPIs certinho? Óculos, protetor, bota e luva não são detalhe — sua família te espera inteiro em casa!',
-        cta: '✅ Tô de EPI e Seguro!',
-        celebrationText: '🛡️ SEGURANÇA 100%!',
-        gradient: 'from-emerald-900 via-teal-900 to-slate-900',
-        badgeCls: 'bg-emerald-400/20 text-emerald-300 border-emerald-400/40',
-        buttonCls: 'bg-emerald-500 hover:bg-emerald-400 text-slate-950',
-    },
-    {
-        id: 'seg-2',
-        pillar: 'seguranca',
-        badge: 'Atenção & Segurança',
-        emoji: '⚠️',
-        title: 'Pressa nunca compensa um acidente!',
-        body: 'Antes de mexer na máquina, confira proteções e travas. Trabalho bem feito começa com segurança 100%.',
-        cta: '👍 Combinado, Segurança 100%!',
-        celebrationText: '🛡️ ZERO ACIDENTE!',
-        gradient: 'from-emerald-900 via-slate-900 to-slate-950',
-        badgeCls: 'bg-emerald-400/20 text-emerald-300 border-emerald-400/40',
-        buttonCls: 'bg-emerald-500 hover:bg-emerald-400 text-slate-950',
-    },
-    {
-        id: 'seg-3',
-        pillar: 'seguranca',
-        badge: 'Cuidado Diário',
-        emoji: '🦺',
-        title: 'Tudo certo com seus EPIs agora?',
-        body: 'Dê uma olhada rápida ao seu redor: piso limpo, proteção fechada e EPI no lugar. Disciplina salva vidas!',
-        cta: '✅ Tudo Certo Aqui!',
-        celebrationText: '🦺 EXEMPLO DE SEGURANÇA!',
-        gradient: 'from-teal-900 via-slate-900 to-slate-950',
-        badgeCls: 'bg-teal-400/20 text-teal-300 border-teal-400/40',
-        buttonCls: 'bg-teal-400 hover:bg-teal-300 text-slate-950',
-    },
-
-    // ORGANIZAÇÃO (5S)
-    {
-        id: 'org-1',
-        pillar: 'organizacao',
-        badge: 'Organização & 5S',
-        emoji: '🧹',
-        title: 'E aí, como tá a organização hoje?',
-        body: 'O Matheus preza muito por isso! Posto limpo, ferramentas no lugar e rolos organizados mostram o nível do profissional.',
-        cta: '👍 Posto Organizado!',
-        celebrationText: '✨ POSTO PADRÃO OURO!',
-        gradient: 'from-sky-900 via-[#0F3F5C] to-slate-950',
-        badgeCls: 'bg-sky-400/20 text-sky-300 border-sky-400/40',
-        buttonCls: 'bg-sky-400 hover:bg-sky-300 text-slate-950',
-    },
-    {
-        id: 'org-2',
-        pillar: 'organizacao',
-        badge: 'Padrão Ita Aços',
-        emoji: '✨',
-        title: 'Seu setor é o seu cartão de visitas!',
-        body: 'Se um auditor da ISO 9001 passar na sua máquina agora, ela passa de primeira? Mantenha tudo no padrão!',
-        cta: '✅ No Padrão ISO!',
-        celebrationText: '✨ NOTA 10 NA ISO 9001!',
-        gradient: 'from-blue-900 via-[#0F3F5C] to-slate-950',
-        badgeCls: 'bg-blue-400/20 text-blue-200 border-blue-400/40',
-        buttonCls: 'bg-sky-400 hover:bg-sky-300 text-slate-950',
-    },
-    {
-        id: 'org-3',
-        pillar: 'organizacao',
-        badge: 'Disciplina no Posto',
-        emoji: '📦',
-        title: 'Entregue o posto melhor do que recebeu!',
-        body: 'Sucata no lugar certo, chão limpo e apontamento em dia. Quem cuida do próprio posto se destaca na equipe.',
-        cta: '👍 Pode Deixar Comigo!',
-        celebrationText: '✨ CAPRICHO TOTAL!',
-        gradient: 'from-cyan-900 via-slate-900 to-slate-950',
-        badgeCls: 'bg-cyan-400/20 text-cyan-200 border-cyan-400/40',
-        buttonCls: 'bg-cyan-400 hover:bg-cyan-300 text-slate-950',
-    },
-
-    // METAS & FOCO
-    {
-        id: 'meta-1',
-        pillar: 'metas',
-        badge: 'Foco na Meta',
-        emoji: '🎯',
-        title: 'E aí, vai bater a meta hoje?',
-        body: 'Cada minuto sem parada desnecessária aproxima você do resultado. Bora acelerar com qualidade e fazer acontecer!',
-        cta: '🔥 Bora Bater a Meta!',
-        celebrationText: '🔥 RUMO À META!',
-        gradient: 'from-amber-900 via-orange-950 to-slate-950',
-        badgeCls: 'bg-amber-400/20 text-amber-300 border-amber-400/40',
-        buttonCls: 'bg-amber-400 hover:bg-amber-300 text-slate-950',
-    },
-    {
-        id: 'meta-2',
-        pillar: 'metas',
-        badge: 'Ritmo de Produção',
-        emoji: '⚡',
-        title: 'Como tá o ritmo da máquina?',
-        body: 'Troca de rolo ágil, pesagem na hora e zero desperdício. É assim que a gente constrói um turno campeão!',
-        cta: '✅ Ritmo Forte!',
-        celebrationText: '⚡ RITMO DE CAMPEÃO!',
-        gradient: 'from-orange-900 via-slate-900 to-slate-950',
-        badgeCls: 'bg-amber-400/20 text-amber-300 border-amber-400/40',
-        buttonCls: 'bg-amber-400 hover:bg-amber-300 text-slate-950',
-    },
-    {
-        id: 'meta-3',
-        pillar: 'metas',
-        badge: 'Compromisso',
-        emoji: '🏆',
-        title: 'Foco total no turno de hoje!',
-        body: 'Confira se todos os lotes estão pesados e apontados certinho. Resultado se conquista nos detalhes!',
-        cta: '👍 Tô Focado!',
-        celebrationText: '🏆 FOCO TOTAL!',
-        gradient: 'from-amber-950 via-slate-900 to-slate-950',
-        badgeCls: 'bg-amber-400/20 text-amber-300 border-amber-400/40',
-        buttonCls: 'bg-amber-400 hover:bg-amber-300 text-slate-950',
-    },
-
-    // CRESCIMENTO & DISCIPLINA
-    {
-        id: 'cresc-1',
-        pillar: 'crescimento',
-        badge: 'Crescimento & Atitude',
-        emoji: '🚀',
-        title: 'Você quer crescer? Ganhar mais?',
-        body: 'Depende exclusivamente de você! Quem tem disciplina, capricho e entrega resultado todos os dias sempre é visto e valorizado.',
-        cta: '💪 Depende de Mim — OK!',
-        celebrationText: '🚀 PRA CIMA, CAMPEÃO!',
-        gradient: 'from-indigo-900 via-purple-950 to-slate-950',
-        badgeCls: 'bg-indigo-400/20 text-indigo-200 border-indigo-400/40',
-        buttonCls: 'bg-indigo-400 hover:bg-indigo-300 text-slate-950',
-    },
-    {
-        id: 'cresc-2',
-        pillar: 'crescimento',
-        badge: 'Mentalidade Campeã',
-        emoji: '💡',
-        title: 'Disciplina faz o que a vontade não faz!',
-        body: 'Fazer bem feito mesmo quando ninguém está olhando é o que separa quem fica parado de quem cresce aqui dentro.',
-        cta: '✅ Entendido, Pra Cima!',
-        celebrationText: '🚀 ATITUDE DE VENCEDOR!',
-        gradient: 'from-violet-900 via-slate-900 to-slate-950',
-        badgeCls: 'bg-violet-400/20 text-violet-200 border-violet-400/40',
-        buttonCls: 'bg-violet-400 hover:bg-violet-300 text-slate-950',
-    },
-    {
-        id: 'cresc-3',
-        pillar: 'crescimento',
-        badge: 'Valorização',
-        emoji: '⭐',
-        title: 'Seu futuro é construído no turno de hoje!',
-        body: 'Atitude, pontualidade, organização e qualidade. Quem veste a camisa cresce junto com a empresa!',
-        cta: '🚀 Vamos Pra Cima!',
-        celebrationText: '⭐ VOCÊ FAZ A DIFERENÇA!',
-        gradient: 'from-indigo-950 via-slate-900 to-slate-950',
-        badgeCls: 'bg-indigo-400/20 text-indigo-200 border-indigo-400/40',
-        buttonCls: 'bg-indigo-400 hover:bg-indigo-300 text-slate-950',
-    },
-];
-
-// Dispara em cada novo acesso + a cada 30 min se ficar com a tela aberta continuamente
-const REPEAT_WHILE_OPEN_MS = 30 * 60 * 1000;
 
 interface StoredPromptState {
     lastId: string;
     shownIds: string[];
     count: number;
+    lastShownAt?: number;
+    lastShownDate?: string;
 }
 
 interface Particle {
@@ -218,27 +62,80 @@ const getFirstName = (username?: string): string => {
     return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
 };
 
-const pickNextMessage = (shownIds: string[], lastId: string, count: number): MotivationMessage => {
+const toCanvasPillar = (pillar: MotivationPillar): Pillar =>
+    pillar === 'aviso' ? 'crescimento' : pillar;
+
+const pickNextMessage = (
+    cfg: MotivationSystemConfig,
+    shownIds: string[],
+    lastId: string,
+    count: number
+): ActivePromptPayload | null => {
+    const pool = (cfg.messages || []).filter(m => m.active !== false);
+    if (pool.length === 0) return null;
+
     const pillarOrder: Pillar[] = ['seguranca', 'organizacao', 'metas', 'crescimento'];
     const targetPillar = pillarOrder[count % pillarOrder.length];
 
-    const unseenInPillar = MESSAGES.filter(m => m.pillar === targetPillar && !shownIds.includes(m.id));
-    if (unseenInPillar.length > 0) {
-        return unseenInPillar[Math.floor(Math.random() * unseenInPillar.length)];
-    }
+    let chosen =
+        pool.find(m => m.pillar === targetPillar && !shownIds.includes(m.id)) ||
+        pool.find(m => !shownIds.includes(m.id)) ||
+        pool.find(m => m.pillar === targetPillar && m.id !== lastId) ||
+        pool[count % pool.length];
 
-    const inPillarNotLast = MESSAGES.filter(m => m.pillar === targetPillar && m.id !== lastId);
-    if (inPillarNotLast.length > 0) {
-        return inPillarNotLast[Math.floor(Math.random() * inPillarNotLast.length)];
-    }
+    if (!chosen) chosen = pool[0];
+    const style = PILLAR_STYLES[chosen.pillar] || PILLAR_STYLES.organizacao;
 
-    return MESSAGES[count % MESSAGES.length];
+    return {
+        id: chosen.id,
+        pillar: toCanvasPillar(chosen.pillar),
+        badge: chosen.badge || style.label,
+        emoji: chosen.emoji || style.defaultEmoji,
+        title: chosen.title,
+        body: chosen.body,
+        cta: chosen.cta || '✅ OK!',
+        celebrationText: chosen.celebrationText || '🔥 PRA CIMA!',
+        gradient: style.gradient,
+        badgeCls: style.badgeCls,
+        buttonCls: style.buttonCls,
+    };
 };
 
-const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUser }) => {
-    const [activeMessage, setActiveMessage] = useState<MotivationMessage | null>(null);
+const findPendingDirectNotice = (
+    cfg: MotivationSystemConfig,
+    user: User,
+    sessionShownNoticeIds: Set<string>
+): DirectEmployeeNotice | null => {
+    const notices = (cfg.directNotices || []).filter(n => n.active);
+    for (const notice of notices) {
+        const matchesUser =
+            notice.targetEmployeeId === 'ALL' ||
+            (user.employeeId && notice.targetEmployeeId === user.employeeId);
+        if (!matchesUser) continue;
+
+        if (notice.showMode === 'always') {
+            if (!sessionShownNoticeIds.has(notice.id)) return notice;
+            continue;
+        }
+
+        const alreadyRead = (notice.readBy || []).some(
+            r =>
+                (user.employeeId && r.employeeId === user.employeeId) ||
+                r.userId === user.id ||
+                r.username.toLowerCase() === user.username.toLowerCase()
+        );
+        if (!alreadyRead) return notice;
+    }
+    return null;
+};
+
+const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUser, setPage }) => {
+    const [activeMessage, setActiveMessage] = useState<ActivePromptPayload | null>(null);
     const [celebration, setCelebration] = useState<{ pillar: Pillar; text: string } | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const sessionShownNoticesRef = useRef<Set<string>>(new Set());
+    const activeMessageRef = useRef<ActivePromptPayload | null>(null);
+    activeMessageRef.current = activeMessage;
 
     const isGestorOrAdmin =
         !currentUser ||
@@ -250,6 +147,8 @@ const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUs
     useEffect(() => {
         if (isGestorOrAdmin || !currentUser?.username) return;
 
+        let cancelled = false;
+        let periodicTimer: ReturnType<typeof setInterval> | null = null;
         const storageKey = `ita_motivation_v2_${currentUser.username.toLowerCase()}`;
 
         const readState = (): StoredPromptState => {
@@ -262,20 +161,73 @@ const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUs
             return { lastId: '', shownIds: [], count: 0 };
         };
 
-        const triggerNow = () => {
+        const evaluateAndTrigger = async (isInitialAccess: boolean) => {
+            if (cancelled || activeMessageRef.current) return;
+            const cfg = await loadMotivationConfig();
+            if (cancelled) return;
+
+            // 1. Prioridade máxima: Aviso Direto do Gestor (ex: Nova Avaliação Feita!)
+            const pendingNotice = findPendingDirectNotice(cfg, currentUser, sessionShownNoticesRef.current);
+            if (pendingNotice) {
+                const style = PILLAR_STYLES.aviso;
+                sessionShownNoticesRef.current.add(pendingNotice.id);
+                setActiveMessage({
+                    id: pendingNotice.id,
+                    pillar: 'crescimento',
+                    badge: 'Aviso do Gestor',
+                    emoji: pendingNotice.emoji || '📢',
+                    title: pendingNotice.title,
+                    body: pendingNotice.body,
+                    cta: pendingNotice.cta || '✅ OK, Entendido!',
+                    celebrationText: '⭐ CIENTE! PRA CIMA!',
+                    gradient: style.gradient,
+                    badgeCls: style.badgeCls,
+                    buttonCls: style.buttonCls,
+                    isDirectNotice: true,
+                    actionPage: pendingNotice.actionPage,
+                });
+                return;
+            }
+
+            // 2. Frases rotativas automáticas (respeita 100% as regras do gestor)
+            if (!cfg.enabled) return;
+
             const st = readState();
-            const msg = pickNextMessage(st.shownIds, st.lastId, st.count);
-            setActiveMessage(msg);
+            const todayStr = new Date().toISOString().slice(0, 10);
+            const nowMs = Date.now();
+            const intervalMs = Math.max(0, cfg.intervalMinutes || 0) * 60 * 1000;
+
+            if (cfg.oncePerDay && st.lastShownDate === todayStr) {
+                return;
+            }
+
+            if (isInitialAccess) {
+                if (!cfg.showOnEveryAccess && intervalMs > 0 && st.lastShownAt && nowMs - st.lastShownAt < intervalMs) {
+                    return;
+                }
+            } else {
+                // Disparo periódico com tela aberta
+                if (intervalMs <= 0) return;
+                if (st.lastShownAt && nowMs - st.lastShownAt < intervalMs) return;
+            }
+
+            const msg = pickNextMessage(cfg, st.shownIds, st.lastId, st.count);
+            if (msg) setActiveMessage(msg);
         };
 
-        // Dispara logo ao acessar (2 segundos após entrar na tela)
-        const initialTimer = setTimeout(triggerNow, 2000);
-        // E se ficar com a tela aberta direto, manda outro a cada 30 min
-        const periodicInterval = setInterval(triggerNow, REPEAT_WHILE_OPEN_MS);
+        const initialTimer = setTimeout(async () => {
+            await evaluateAndTrigger(true);
+            if (cancelled) return;
+            // Checa periodicamente a cada 2 min se já deu o intervalo ou se chegou um aviso novo do gestor
+            periodicTimer = setInterval(() => {
+                evaluateAndTrigger(false);
+            }, 2 * 60 * 1000);
+        }, 2000);
 
         return () => {
+            cancelled = true;
             clearTimeout(initialTimer);
-            clearInterval(periodicInterval);
+            if (periodicTimer) clearInterval(periodicTimer);
         };
     }, [currentUser, isGestorOrAdmin]);
 
@@ -499,6 +451,21 @@ const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUs
             text: activeMessage.celebrationText,
         });
 
+        if (activeMessage.isDirectNotice) {
+            if (currentUser) {
+                markDirectNoticeRead(activeMessage.id, {
+                    userId: currentUser.id,
+                    employeeId: currentUser.employeeId,
+                    username: currentUser.username,
+                }).catch(() => {});
+            }
+            if (activeMessage.actionPage === 'peopleManagement' && setPage) {
+                setPage('peopleManagement');
+            }
+            setActiveMessage(null);
+            return;
+        }
+
         if (currentUser?.username) {
             const storageKey = `ita_motivation_v2_${currentUser.username.toLowerCase()}`;
             try {
@@ -506,13 +473,15 @@ const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUs
                 let st: StoredPromptState = { lastId: '', shownIds: [], count: 0 };
                 if (raw) st = JSON.parse(raw) as StoredPromptState;
                 const nextShown = Array.from(new Set([...st.shownIds, activeMessage.id]));
-                const resetShown = nextShown.length >= MESSAGES.length ? [activeMessage.id] : nextShown;
+                const resetShown = nextShown.length >= 12 ? [activeMessage.id] : nextShown;
                 localStorage.setItem(
                     storageKey,
                     JSON.stringify({
                         lastId: activeMessage.id,
                         shownIds: resetShown,
                         count: st.count + 1,
+                        lastShownAt: Date.now(),
+                        lastShownDate: new Date().toISOString().slice(0, 10),
                     })
                 );
             } catch {

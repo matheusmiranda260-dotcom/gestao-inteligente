@@ -25,6 +25,7 @@ import {
     getCategoryMeta,
 } from '../services/attitudeActionService';
 import { MonthlyChaManager, EmployeeChaEvolutionModal } from './MonthlyChaManager';
+import { MotivationMessagesConfig } from './MotivationMessagesConfig';
 
 interface QuestionConfig {
     id: string;
@@ -4867,7 +4868,7 @@ const PeopleManagement: React.FC<PeopleManagementProps> = ({ setPage, currentUse
     const [absences, setAbsences] = useState<EmployeeAbsence[]>([]);
     const [vacations, setVacations] = useState<EmployeeVacation[]>([]);
     const [selectedEmployee, setSelectedEmployee] = useState<{ emp: Employee, tab?: any } | null>(null);
-    const [viewMode, setViewMode] = useState<'dashboard' | 'cards' | 'orgChart' | 'cha'>('dashboard');
+    const [viewMode, setViewMode] = useState<'dashboard' | 'cards' | 'orgChart' | 'cha' | 'messages'>('dashboard');
     const [orgUnits, setOrgUnits] = useState<OrgUnit[]>([]);
     const [orgPositions, setOrgPositions] = useState<OrgPosition[]>([]);
 
@@ -5026,6 +5027,12 @@ const PeopleManagement: React.FC<PeopleManagementProps> = ({ setPage, currentUse
                             >
                                 ⭐ Avaliação CHA
                             </button>
+                            <button
+                                onClick={() => setViewMode('messages')}
+                                className={`flex-1 md:flex-none px-4 py-2 rounded-md font-medium text-sm transition whitespace-nowrap ${viewMode === 'messages' ? 'bg-sky-100 text-[#0F3F5C] font-bold' : 'text-slate-500 hover:text-slate-700'}`}
+                            >
+                                💬 Mensagens & Avisos
+                            </button>
                         </div>
 
                         <button onClick={() => promptAndCreateEmployee()} className="hidden md:flex bg-[#0F3F5C] text-white px-4 py-2 rounded-lg font-bold hover:bg-[#0A2A3D] transition items-center gap-2 whitespace-nowrap">
@@ -5099,6 +5106,11 @@ const PeopleManagement: React.FC<PeopleManagementProps> = ({ setPage, currentUse
                 />
             ) : viewMode === 'cha' ? (
                 <MonthlyChaManager
+                    employees={employees}
+                    currentUser={currentUser}
+                />
+            ) : viewMode === 'messages' ? (
+                <MotivationMessagesConfig
                     employees={employees}
                     currentUser={currentUser}
                 />
