@@ -316,6 +316,24 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
     const [showWhatsAppAlertsModal, setShowWhatsAppAlertsModal] = useState(false);
     const [expandedMobileMachine, setExpandedMobileMachine] = useState<string | null>(null);
     const [showMobileDatePicker, setShowMobileDatePicker] = useState(false);
+    const [showMobileFilterPanel, setShowMobileFilterPanel] = useState(false);
+    const [showLabDrako, setShowLabDrako] = useState<boolean>(() => {
+        try {
+            const saved = localStorage.getItem('pcp_show_lab_drako');
+            return saved === null ? true : saved === 'true';
+        } catch {
+            return true;
+        }
+    });
+    const toggleShowLabDrako = () => {
+        setShowLabDrako(prev => {
+            const next = !prev;
+            try {
+                localStorage.setItem('pcp_show_lab_drako', String(next));
+            } catch { }
+            return next;
+        });
+    };
     const [mobileDayIndex, setMobileDayIndex] = useState<number>(() => {
         const d = new Date().getDay(); // 1=Seg .. 5=Sex
         return d >= 1 && d <= 5 ? d - 1 : 0;
@@ -5578,6 +5596,19 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                                         </button>
                                     );
                                 })}
+
+                                {/* Toggle Laboratório DRAKO */}
+                                <button
+                                    type="button"
+                                    onClick={toggleShowLabDrako}
+                                    className={`px-2 py-1.5 rounded-lg text-[9px] font-black uppercase transition-all whitespace-nowrap border ${showLabDrako
+                                            ? 'bg-emerald-400 text-slate-950 border-emerald-300 shadow-sm'
+                                            : 'text-blue-300 hover:text-white hover:bg-blue-800/40 border-transparent'
+                                        }`}
+                                    title="Exibir ou ocultar a estação Laboratório DRAKO"
+                                >
+                                    🔬 Lab
+                                </button>
                             </div>
                         )}
 
@@ -5685,6 +5716,23 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                                                 Hoje
                                             </button>
                                         )}
+                                        {!isPcpRestrictedAccess && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setShowMobileFilterPanel(v => !v);
+                                                    setShowMobileDatePicker(false);
+                                                }}
+                                                className={`px-2 py-1 rounded-lg text-[11px] font-black active:scale-95 border ${
+                                                    showMobileFilterPanel
+                                                        ? 'bg-orange-500 text-white border-orange-400'
+                                                        : 'bg-blue-950/70 text-blue-100 border-blue-400/25'
+                                                }`}
+                                                title="Escolher quais máquinas e laboratório exibir"
+                                            >
+                                                ⚙️
+                                            </button>
+                                        )}
                                         {!isViewer && (currentUser?.role === 'gestor' || currentUser?.role === 'admin') && (
                                             <button
                                                 type="button"
@@ -5697,6 +5745,64 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                                         )}
                                     </div>
                                 </div>
+
+                                {/* Gaveta expansível de Configuração de Máquinas e Laboratório */}
+                                {showMobileFilterPanel && !isPcpRestrictedAccess && (
+                                    <div className="mt-1.5 pt-1.5 border-t border-blue-400/20 space-y-1.5">
+                                        <div className="flex items-center justify-between text-[10px] font-black uppercase text-blue-200 px-0.5">
+                                            <span>Exibir no Painel</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedMachinesFilter(availableMachines.map(m => m.name));
+                                                    setShowLabDrako(true);
+                                                    try { localStorage.setItem('pcp_show_lab_drako', 'true'); } catch { }
+                                                }}
+                                                className="text-orange-300 underline"
+                                            >
+                                                Mostrar Tudo
+                                            </button>
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {availableMachines.map(mach => {
+                                                const isSelected = selectedMachinesFilter.includes(mach.name);
+                                                return (
+                                                    <button
+                                                        key={mach.name}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            if (isSelected) {
+                                                                if (selectedMachinesFilter.length > 1) {
+                                                                    setSelectedMachinesFilter(prev => prev.filter(m => m !== mach.name));
+                                                                }
+                                                            } else {
+                                                                setSelectedMachinesFilter(prev => [...prev, mach.name]);
+                                                            }
+                                                        }}
+                                                        className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition ${
+                                                            isSelected
+                                                                ? 'bg-white text-[#0C2B68] border-white shadow-xs'
+                                                                : 'bg-blue-950/50 text-blue-300 border-blue-400/20 opacity-70'
+                                                        }`}
+                                                    >
+                                                        {isSelected ? '✓ ' : ''}{mach.name}
+                                                    </button>
+                                                );
+                                            })}
+                                            <button
+                                                type="button"
+                                                onClick={toggleShowLabDrako}
+                                                className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition ${
+                                                    showLabDrako
+                                                        ? 'bg-emerald-400 text-slate-950 border-emerald-300 shadow-xs'
+                                                        : 'bg-blue-950/50 text-blue-300 border-blue-400/20 opacity-70'
+                                                }`}
+                                            >
+                                                {showLabDrako ? '✓ ' : ''}🔬 Lab DRAKO
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
 
                                 {/* Gaveta expansível de Semana + Seg a Sex (só aparece quando toca na data) */}
                                 {showMobileDatePicker && (
@@ -6022,14 +6128,16 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                                 </div>
 
                                 {/* Estação Laboratório DRAKO (Mobile) */}
-                                <PCPLabDrakoRow
-                                    weekDays={weekDays}
-                                    formatDateString={formatDateString}
-                                    holidaysMap={holidaysMap}
-                                    productionOrders={productionOrders}
-                                    setPage={setPage}
-                                    variant="mobile"
-                                />
+                                {showLabDrako && (
+                                    <PCPLabDrakoRow
+                                        weekDays={weekDays}
+                                        formatDateString={formatDateString}
+                                        holidaysMap={holidaysMap}
+                                        productionOrders={productionOrders}
+                                        setPage={setPage}
+                                        variant="mobile"
+                                    />
+                                )}
                             </div>
                         );
                     })()}
@@ -7432,14 +7540,16 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                         })}
 
                         {/* Linha da Estação Laboratório DRAKO (Desktop) */}
-                        <PCPLabDrakoRow
-                            weekDays={weekDays}
-                            formatDateString={formatDateString}
-                            holidaysMap={holidaysMap}
-                            productionOrders={productionOrders}
-                            setPage={setPage}
-                            variant="desktop"
-                        />
+                        {showLabDrako && (
+                            <PCPLabDrakoRow
+                                weekDays={weekDays}
+                                formatDateString={formatDateString}
+                                holidaysMap={holidaysMap}
+                                productionOrders={productionOrders}
+                                setPage={setPage}
+                                variant="desktop"
+                            />
+                        )}
                     </div>
 
                     {/* RODAPÉ DE TOTAIS DIÁRIOS (SOMA DE TODAS AS MÁQUINAS: PLANEJADO vs PRODUZIDO EM KG) */}
