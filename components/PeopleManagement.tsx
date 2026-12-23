@@ -4223,6 +4223,32 @@ const EmployeeSelfDashboard: React.FC<{
                 </div>
             </div>
 
+            {/* Alerta Pulsante de Nova Avaliação CHA Pendente de Leitura */}
+            {monthlyChaEvals.some(ev => !ev.acknowledgedAt) && (
+                <button
+                    type="button"
+                    onClick={() => setIsChaModalOpen(true)}
+                    className="w-full bg-amber-50 border-2 border-amber-400 rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2.5 text-left shadow-sm active:scale-[0.99] transition cursor-pointer"
+                >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center text-lg shrink-0 animate-pulse">
+                            🔔
+                        </span>
+                        <div className="min-w-0">
+                            <div className="text-xs font-black uppercase text-amber-950 truncate">
+                                Nova Avaliação CHA aguardando você!
+                            </div>
+                            <div className="text-[11px] font-bold text-amber-800 truncate">
+                                Toque para ler suas notas, confirmar OK e responder
+                            </div>
+                        </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[10px] uppercase shrink-0">
+                        Ler ›
+                    </span>
+                </button>
+            )}
+
             {/* Alerta de Pendências Kaizen */}
             {pendingTasksCount > 0 && (
                 <button
@@ -4446,7 +4472,14 @@ const EmployeeSelfDashboard: React.FC<{
                             </div>
                         </div>
                     </div>
-                    <span className="text-lg font-black text-slate-300 shrink-0">›</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                        {monthlyChaEvals.some(ev => !ev.acknowledgedAt) && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black uppercase animate-pulse">
+                                🔔 Ler
+                            </span>
+                        )}
+                        <span className="text-lg font-black text-slate-300">›</span>
+                    </div>
                 </button>
             </div>
 
@@ -4624,6 +4657,11 @@ const EmployeeSelfDashboard: React.FC<{
                     employee={employee}
                     evaluations={monthlyChaEvals}
                     onClose={() => setIsChaModalOpen(false)}
+                    onAcknowledged={(updatedMine) => {
+                        setMonthlyChaEvals(updatedMine);
+                        setEpiSuccessMsg('✅ Leitura confirmada e resposta enviada ao gestor!');
+                        setTimeout(() => setEpiSuccessMsg(''), 4000);
+                    }}
                 />
             )}
 

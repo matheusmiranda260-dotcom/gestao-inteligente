@@ -14,6 +14,10 @@ export interface MonthlyChaEvaluation {
     strengths?: string;      // Pontos positivos (opcional)
     evaluator: string;
     updatedAt: string;
+    // Ciência e resposta do colaborador
+    acknowledgedAt?: string;
+    acknowledgedBy?: string;
+    employeeReply?: string;
 }
 
 const REMOTE_RECORD_ID = 'monthly_cha_evaluations_v1';
@@ -135,8 +139,9 @@ export const upsertMonthlyChaEvaluation = async (input: {
         e => e.employeeId === input.employeeId && e.month === input.month
     );
 
+    const prevRecord = existingIdx >= 0 ? current[existingIdx] : null;
     const record: MonthlyChaEvaluation = {
-        id: existingIdx >= 0 ? current[existingIdx].id : `cha-${input.employeeId}-${input.month}`,
+        id: prevRecord ? prevRecord.id : `cha-${input.employeeId}-${input.month}`,
         employeeId: input.employeeId,
         employeeName: input.employeeName,
         month: input.month,
@@ -149,12 +154,36 @@ export const upsertMonthlyChaEvaluation = async (input: {
         strengths: input.strengths?.trim() || undefined,
         evaluator: input.evaluator,
         updatedAt: new Date().toISOString(),
+        acknowledgedAt: prevRecord?.acknowledgedAt,
+        acknowledgedBy: prevRecord?.acknowledgedBy,
+        employeeReply: prevRecord?.employeeReply,
     };
 
     const next = existingIdx >= 0
         ? current.map((e, i) => (i === existingIdx ? record : e))
         : [record, ...current];
 
+    await saveMonthlyChaEvaluations(next);
+    return next;
+};
+
+export const acknowledgeMonthlyChaEvaluation = async (
+    evaluationId: string,
+    reply: string,
+    acknowledgedBy: string
+): Promise<MonthlyChaEvaluation[]> => {
+    const current = await loadMonthlyChaEvaluations();
+    const nowIso = new Date().toISOString();
+    const next = current.map(ev =>
+        ev.id === evaluationId
+            ? {
+                  ...ev,
+                  acknowledgedAt: nowIso,
+                  acknowledgedBy,
+                  employeeReply: reply.trim(),
+              }
+            : ev
+    );
     await saveMonthlyChaEvaluations(next);
     return next;
 };

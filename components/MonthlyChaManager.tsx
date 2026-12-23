@@ -4,6 +4,7 @@ import {
     MonthlyChaEvaluation,
     loadMonthlyChaEvaluations,
     upsertMonthlyChaEvaluation,
+    acknowledgeMonthlyChaEvaluation,
     deleteMonthlyChaEvaluation,
     getCurrentMonthKey,
     getLastBusinessDayOfMonth,
@@ -22,6 +23,15 @@ const formatDateBR = (iso?: string): string => {
     if (!iso) return '—';
     const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
     return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+};
+
+const formatDateTimeBR = (iso?: string): string => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} às ${String(
+        d.getHours()
+    ).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
 const scoreColorClass = (score: number): string => {
@@ -123,10 +133,11 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
         const evaluatedIds = new Set(monthEvals.map(ev => ev.employeeId));
         const evaluatedCount = activeEmployees.filter(e => evaluatedIds.has(e.id)).length;
         const pendingCount = Math.max(0, activeEmployees.length - evaluatedCount);
+        const ackCount = monthEvals.filter(ev => Boolean(ev.acknowledgedAt)).length;
         const teamAvg = monthEvals.length
             ? Number((monthEvals.reduce((acc, ev) => acc + ev.media, 0) / monthEvals.length).toFixed(2))
             : null;
-        return { evaluatedCount, pendingCount, teamAvg };
+        return { evaluatedCount, pendingCount, ackCount, teamAvg };
     }, [evaluations, selectedMonth, activeEmployees]);
 
     const openEvaluateModal = (emp: Employee) => {
@@ -306,7 +317,7 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
             </div>
 
             {/* KPIs do Mês */}
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
                     <div className="text-[10px] font-black uppercase text-slate-400">Avaliados</div>
                     <div className="text-2xl font-black text-emerald-600 tabular-nums mt-0.5">
@@ -318,6 +329,13 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                     <div className="text-[10px] font-black uppercase text-slate-400">Pendentes</div>
                     <div className={`text-2xl font-black tabular-nums mt-0.5 ${stats.pendingCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
                         {stats.pendingCount}
+                    </div>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+                    <div className="text-[10px] font-black uppercase text-slate-400">Lidos / Ciência</div>
+                    <div className="text-2xl font-black text-sky-700 tabular-nums mt-0.5">
+                        {stats.ackCount}
+                        <span className="text-xs font-bold text-slate-400">/{stats.evaluatedCount}</span>
                     </div>
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
@@ -547,6 +565,24 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                                                 🎯 Melhorar: {ev.improvementPlan}
                                             </div>
                                         )}
+                                        {ev && (
+                                            <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                                                {ev.acknowledgedAt ? (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-black">
+                                                        ✅ Lido em {formatDateTimeBR(ev.acknowledgedAt)}
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-black animate-pulse">
+                                                        🔔 Aguardando leitura do colaborador
+                                                    </span>
+                                                )}
+                                                {ev.employeeReply && (
+                                                    <span className="text-[11px] text-sky-900 bg-sky-50 border border-sky-200 rounded-md px-2 py-0.5 font-semibold max-w-xl">
+                                                        💬 Resposta: "{ev.employeeReply}"
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
 
@@ -770,13 +806,18 @@ interface EmployeeChaEvolutionModalProps {
     employee: Employee;
     evaluations: MonthlyChaEvaluation[];
     onClose: () => void;
+    onAcknowledged?: (updatedForEmployee: MonthlyChaEvaluation[]) => void;
 }
 
 export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps> = ({
     employee,
     evaluations,
     onClose,
+    onAcknowledged,
 }) => {
+    const [replyText, setReplyText] = useState('');
+    const [submittingAck, setSubmittingAck] = useState(false);
+
     const sortedAsc = useMemo(
         () => [...evaluations].sort((a, b) => a.month.localeCompare(b.month)),
         [evaluations]
@@ -786,6 +827,29 @@ export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps>
     const latest = sortedDesc[0] || null;
     const previous = sortedDesc[1] || null;
     const delta = latest && previous ? Number((latest.media - previous.media).toFixed(2)) : null;
+
+    const handleConfirmAndReply = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!latest) return;
+        setSubmittingAck(true);
+        try {
+            const allUpdated = await acknowledgeMonthlyChaEvaluation(
+                latest.id,
+                replyText,
+                employee.name
+            );
+            const mine = allUpdated
+                .filter(ev => ev.employeeId === employee.id)
+                .sort((a, b) => b.month.localeCompare(a.month));
+            setReplyText('');
+            if (onAcknowledged) onAcknowledged(mine);
+        } catch (err) {
+            console.error(err);
+            alert('Erro ao confirmar leitura da avaliação.');
+        } finally {
+            setSubmittingAck(false);
+        }
+    };
 
     const chartItems = sortedAsc.slice(-6); // últimos 6 meses no gráfico
 
@@ -920,6 +984,52 @@ export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps>
                                         ✅ Pontos Positivos
                                     </div>
                                     <p className="text-xs font-bold text-emerald-950">{latest.strengths}</p>
+                                </div>
+                            )}
+
+                            {/* CIÊNCIA & RESPOSTA DO COLABORADOR */}
+                            {!latest.acknowledgedAt ? (
+                                <form
+                                    onSubmit={handleConfirmAndReply}
+                                    className="bg-sky-50 border-2 border-[#0F3F5C] rounded-2xl p-3.5 space-y-2.5 shadow-sm"
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-lg">✍️</span>
+                                        <div>
+                                            <div className="text-xs font-black uppercase text-[#0F3F5C]">
+                                                Confirmar Leitura e Responder ao Gestor
+                                            </div>
+                                            <div className="text-[11px] text-slate-600 font-semibold">
+                                                Deixe seu comentário sobre essa avaliação e o que vai focar no próximo mês:
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <textarea
+                                        required
+                                        rows={2}
+                                        value={replyText}
+                                        onChange={e => setReplyText(e.target.value)}
+                                        placeholder="Ex: Li e concordo! Vou caprichar mais na organização 5S e no ritmo..."
+                                        className="w-full p-2.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-xl outline-none focus:border-[#0F3F5C]"
+                                    />
+                                    <button
+                                        type="submit"
+                                        disabled={submittingAck}
+                                        className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm uppercase tracking-wide shadow-md active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                                    >
+                                        {submittingAck ? 'Enviando...' : '✅ Li, Entendi e Enviar Resposta'}
+                                    </button>
+                                </form>
+                            ) : (
+                                <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-3 space-y-1">
+                                    <div className="text-[10px] font-black uppercase text-emerald-700">
+                                        ✅ Leitura confirmada em {formatDateTimeBR(latest.acknowledgedAt)}
+                                    </div>
+                                    {latest.employeeReply && (
+                                        <p className="text-xs font-bold text-slate-800">
+                                            💬 Sua resposta: "{latest.employeeReply}"
+                                        </p>
+                                    )}
                                 </div>
                             )}
 

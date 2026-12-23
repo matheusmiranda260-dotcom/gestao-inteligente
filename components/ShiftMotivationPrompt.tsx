@@ -8,6 +8,10 @@ import {
     loadMotivationConfig,
     markDirectNoticeRead,
 } from '../services/motivationConfigService';
+import {
+    loadMonthlyChaEvaluations,
+    formatMonthLabel,
+} from '../services/monthlyChaService';
 
 interface ShiftMotivationPromptProps {
     currentUser: User | null;
@@ -163,6 +167,40 @@ const ShiftMotivationPrompt: React.FC<ShiftMotivationPromptProps> = ({ currentUs
 
         const evaluateAndTrigger = async (isInitialAccess: boolean) => {
             if (cancelled || activeMessageRef.current) return;
+
+            // 0. Prioridade ABSOLUTA: Avaliação CHA aguardando leitura e resposta do colaborador!
+            if (currentUser.employeeId && !sessionShownNoticesRef.current.has('unread_cha_eval')) {
+                try {
+                    const allCha = await loadMonthlyChaEvaluations();
+                    if (cancelled) return;
+                    const unreadCha = allCha
+                        .filter(ev => ev.employeeId === currentUser.employeeId && !ev.acknowledgedAt)
+                        .sort((a, b) => b.month.localeCompare(a.month))[0];
+                    if (unreadCha) {
+                        const style = PILLAR_STYLES.aviso;
+                        sessionShownNoticesRef.current.add('unread_cha_eval');
+                        setActiveMessage({
+                            id: `cha-unread-${unreadCha.id}`,
+                            pillar: 'crescimento',
+                            badge: 'Nova Avaliação CHA',
+                            emoji: '⭐',
+                            title: `Sua avaliação de ${formatMonthLabel(unreadCha.month)} saiu!`,
+                            body: 'O gestor já lançou suas notas de Conhecimento, Habilidade e Atitude. Clique abaixo para ler, dar seu OK e deixar seu comentário!',
+                            cta: '👀 Ler e Responder Agora',
+                            celebrationText: '⭐ RUMO À EVOLUÇÃO!',
+                            gradient: style.gradient,
+                            badgeCls: style.badgeCls,
+                            buttonCls: style.buttonCls,
+                            isDirectNotice: true,
+                            actionPage: 'peopleManagement',
+                        });
+                        return;
+                    }
+                } catch {
+                    // ignore
+                }
+            }
+
             const cfg = await loadMotivationConfig();
             if (cancelled) return;
 
