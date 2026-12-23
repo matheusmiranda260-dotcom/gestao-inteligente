@@ -246,6 +246,40 @@ const formatDbDate = (dateStr: string | null | undefined): string => {
     return new Date(dateStr).toLocaleDateString('pt-BR');
 };
 
+const parseAbsenceReason = (rawReason?: string | null): {
+    periodMode: 'full_day' | 'time' | null;
+    timeLabel: string;
+    cleanReason: string;
+} => {
+    const text = String(rawReason || '').trim();
+    if (!text) return { periodMode: null, timeLabel: '', cleanReason: '' };
+
+    const fullMatch = text.match(/^\[Dia todo\]\s*(.*)$/i);
+    if (fullMatch) {
+        return { periodMode: 'full_day', timeLabel: 'Dia todo', cleanReason: fullMatch[1].trim() };
+    }
+
+    const timeMatch = text.match(/^\[Horário:\s*([^\]]+)\]\s*(.*)$/i);
+    if (timeMatch) {
+        return { periodMode: 'time', timeLabel: timeMatch[1].trim(), cleanReason: timeMatch[2].trim() };
+    }
+
+    return { periodMode: null, timeLabel: '', cleanReason: text };
+};
+
+const composeAbsenceReason = (
+    periodMode: 'full_day' | 'time',
+    timeRange: string,
+    cleanReason: string
+): string => {
+    const prefix =
+        periodMode === 'full_day'
+            ? '[Dia todo]'
+            : `[Horário: ${timeRange.trim()}]`;
+    const body = cleanReason.trim();
+    return body ? `${prefix} ${body}` : prefix;
+};
+
 const getDurationDays = (startStr: string, endStr: string): number => {
     if (!startStr || !endStr) return 0;
     const startParts = startStr.split('T')[0].split('-');
@@ -871,7 +905,21 @@ const EmployeeDetailModal: React.FC<{
     // HR Form State
 
     // HR Form State
-    const [newAbsence, setNewAbsence] = useState({ type: 'Falta Injustificada', startDate: '', endDate: '', reason: '' });
+    const [newAbsence, setNewAbsence] = useState<{
+        type: string;
+        startDate: string;
+        endDate: string;
+        reason: string;
+        periodMode: 'full_day' | 'time';
+        timeRange: string;
+    }>({
+        type: 'Falta Injustificada',
+        startDate: '',
+        endDate: '',
+        reason: '',
+        periodMode: 'full_day',
+        timeRange: '',
+    });
     const [editingAbsenceId, setEditingAbsenceId] = useState<string | null>(null);
     const [absenceFile, setAbsenceFile] = useState<File | null>(null);
     const periodsOptions = useMemo(() => getAvailablePeriods(employee.admissionDate), [employee.admissionDate]);
@@ -883,6 +931,10 @@ const EmployeeDetailModal: React.FC<{
             alert('Informe uma Data Início válida no formato DD/MM/AAAA.');
             return;
         }
+        if (newAbsence.periodMode === 'time' && !newAbsence.timeRange.trim()) {
+            alert('Informe o horário da inconsistência (ex: 07:30 às 10:00 ou 07:20).');
+            return;
+        }
         try {
             let attachmentUrl: string | null | undefined = undefined;
 
@@ -891,12 +943,18 @@ const EmployeeDetailModal: React.FC<{
                 attachmentUrl = await uploadFile('kb-files', fileName, absenceFile);
             }
 
+            const finalReason = composeAbsenceReason(
+                newAbsence.periodMode,
+                newAbsence.timeRange,
+                newAbsence.reason
+            );
+
             if (editingAbsenceId) {
                 const payload: any = {
                     type: newAbsence.type,
                     startDate: newAbsence.startDate,
                     endDate: newAbsence.endDate || null,
-                    reason: newAbsence.reason,
+                    reason: finalReason,
                 };
                 if (attachmentUrl !== undefined) {
                     payload.attachmentUrl = attachmentUrl;
@@ -910,13 +968,20 @@ const EmployeeDetailModal: React.FC<{
                     type: newAbsence.type,
                     startDate: newAbsence.startDate,
                     endDate: newAbsence.endDate || null,
-                    reason: newAbsence.reason,
+                    reason: finalReason,
                     attachmentUrl: attachmentUrl ?? null
                 } as any);
                 alert('Ausência registrada');
             }
 
-            setNewAbsence({ type: 'Falta Injustificada', startDate: '', endDate: '', reason: '' });
+            setNewAbsence({
+                type: 'Falta Injustificada',
+                startDate: '',
+                endDate: '',
+                reason: '',
+                periodMode: 'full_day',
+                timeRange: '',
+            });
             setAbsenceFile(null);
             loadDetails();
         } catch (e) {
@@ -926,19 +991,29 @@ const EmployeeDetailModal: React.FC<{
     };
 
     const handleStartEditAbsence = (abs: EmployeeAbsence) => {
+        const parsed = parseAbsenceReason(abs.reason);
         setEditingAbsenceId(abs.id);
         setNewAbsence({
             type: abs.type || 'Falta Injustificada',
             startDate: abs.startDate ? abs.startDate.split('T')[0] : '',
             endDate: abs.endDate ? abs.endDate.split('T')[0] : '',
-            reason: abs.reason || '',
+            reason: parsed.cleanReason,
+            periodMode: parsed.periodMode === 'time' ? 'time' : 'full_day',
+            timeRange: parsed.periodMode === 'time' ? parsed.timeLabel : '',
         });
         setAbsenceFile(null);
     };
 
     const handleCancelEditAbsence = () => {
         setEditingAbsenceId(null);
-        setNewAbsence({ type: 'Falta Injustificada', startDate: '', endDate: '', reason: '' });
+        setNewAbsence({
+            type: 'Falta Injustificada',
+            startDate: '',
+            endDate: '',
+            reason: '',
+            periodMode: 'full_day',
+            timeRange: '',
+        });
         setAbsenceFile(null);
     };
 
@@ -2707,11 +2782,47 @@ const EmployeeDetailModal: React.FC<{
                                                 {editingAbsenceId ? 'Salvar Alteração' : 'Registrar Ausência'}
                                             </button>
                                         </div>
-                                        <div className="md:col-span-3">
-                                            <label className="text-xs font-bold text-slate-500">Motivo / Observação</label>
-                                            <input type="text" className="w-full p-2 border rounded" placeholder="Ex: Dor de barriga, Atestado Dr. Fulano..." value={newAbsence.reason} onChange={e => setNewAbsence({ ...newAbsence, reason: e.target.value })} />
+                                        <div className="md:col-span-2">
+                                            <label className="text-xs font-bold text-slate-500 block mb-1">Duração / Horário *</label>
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setNewAbsence({ ...newAbsence, periodMode: 'full_day', timeRange: '' })}
+                                                    className={`px-3 py-2 rounded-lg text-xs font-black border transition cursor-pointer ${
+                                                        newAbsence.periodMode === 'full_day'
+                                                            ? 'bg-[#0F3F5C] text-white border-[#0F3F5C]'
+                                                            : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                                                    }`}
+                                                >
+                                                    ☀️ Dia todo
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setNewAbsence({ ...newAbsence, periodMode: 'time' })}
+                                                    className={`px-3 py-2 rounded-lg text-xs font-black border transition cursor-pointer ${
+                                                        newAbsence.periodMode === 'time'
+                                                            ? 'bg-amber-500 text-slate-950 border-amber-500'
+                                                            : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                                                    }`}
+                                                >
+                                                    🕒 Horário
+                                                </button>
+                                                {newAbsence.periodMode === 'time' && (
+                                                    <input
+                                                        type="text"
+                                                        className="flex-1 p-2 border border-amber-400 rounded-lg bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-amber-300"
+                                                        placeholder="Ex: 07:30 às 10:02 ou 07:20"
+                                                        value={newAbsence.timeRange}
+                                                        onChange={e => setNewAbsence({ ...newAbsence, timeRange: e.target.value })}
+                                                    />
+                                                )}
+                                            </div>
                                         </div>
-                                        <div className="md:col-span-1">
+                                        <div className="md:col-span-2">
+                                            <label className="text-xs font-bold text-slate-500">Motivo / Observação</label>
+                                            <input type="text" className="w-full p-2 border rounded bg-white" placeholder="Ex: Dor de barriga, Atestado Dr. Fulano..." value={newAbsence.reason} onChange={e => setNewAbsence({ ...newAbsence, reason: e.target.value })} />
+                                        </div>
+                                        <div className="md:col-span-4">
                                             <label className="text-xs font-bold text-slate-500">Anexo (Atestado/Foto)</label>
                                             <input
                                                 ref={absenceFileInputRef}
@@ -2742,7 +2853,10 @@ const EmployeeDetailModal: React.FC<{
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {absences.map(abs => {
+                                            {[...absences]
+                                                .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')))
+                                                .map(abs => {
+                                                const parsed = parseAbsenceReason(abs.reason);
                                                 const absBadgeCls =
                                                     abs.type === 'Falta Injustificada' ? 'bg-red-50 text-red-700 border-red-200' :
                                                     abs.type === 'Atestado Médico' ? 'bg-blue-50 text-blue-700 border-blue-200' :
@@ -2758,11 +2872,24 @@ const EmployeeDetailModal: React.FC<{
                                                         </span>
                                                     </td>
                                                     <td className="p-3 text-slate-600 font-medium">
-                                                        {formatDbDate(abs.startDate)}
-                                                        {abs.endDate ? ` até ${formatDbDate(abs.endDate)}` : ''}
+                                                        <div>
+                                                            {formatDbDate(abs.startDate)}
+                                                            {abs.endDate && abs.endDate !== abs.startDate ? ` até ${formatDbDate(abs.endDate)}` : ''}
+                                                        </div>
+                                                        {parsed.periodMode && (
+                                                            <span
+                                                                className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                                                    parsed.periodMode === 'full_day'
+                                                                        ? 'bg-slate-100 text-slate-700'
+                                                                        : 'bg-amber-100 text-amber-900'
+                                                                }`}
+                                                            >
+                                                                {parsed.periodMode === 'full_day' ? '☀️ Dia todo' : `🕒 ${parsed.timeLabel}`}
+                                                            </span>
+                                                        )}
                                                     </td>
-                                                    <td className="p-3 text-slate-500 italic">
-                                                        {abs.reason || '-'}
+                                                    <td className="p-3 text-slate-600 whitespace-normal break-words">
+                                                        {parsed.cleanReason || '-'}
                                                         {abs.attachmentUrl && (
                                                             <a href={abs.attachmentUrl} target="_blank" rel="noopener noreferrer" className="ml-2 inline-flex items-center gap-1 text-blue-500 hover:underline text-xs">
                                                                 <DownloadIcon className="h-3 w-3" /> Ver Anexo
@@ -4142,13 +4269,19 @@ const EmployeeSelfDashboard: React.FC<{
         loadPortalData();
     }, [employee.id, employee.name]);
 
-    // Separar Faltas vs Atrasos
+    // Separar Faltas vs Atrasos — ordenados sempre da data mais antiga para a mais recente
     const myAtrasos = useMemo(
-        () => absences.filter(a => String(a.type || '').toLowerCase().includes('atraso')),
+        () =>
+            absences
+                .filter(a => String(a.type || '').toLowerCase().includes('atraso'))
+                .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || ''))),
         [absences]
     );
     const myFaltas = useMemo(
-        () => absences.filter(a => !String(a.type || '').toLowerCase().includes('atraso')),
+        () =>
+            absences
+                .filter(a => !String(a.type || '').toLowerCase().includes('atraso'))
+                .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || ''))),
         [absences]
     );
 
@@ -4403,12 +4536,38 @@ const EmployeeSelfDashboard: React.FC<{
                                         ✅ Nenhuma falta registrada!
                                     </div>
                                 ) : (
-                                    myFaltas.slice(0, 6).map(a => (
-                                        <div key={a.id} className="flex items-center justify-between gap-2 text-xs bg-white border border-rose-200 rounded-lg px-2.5 py-1.5">
-                                            <span className="font-bold text-slate-800 truncate">{a.type}{a.reason ? ` — ${a.reason}` : ''}</span>
-                                            <span className="font-mono text-[10px] font-bold text-rose-700 shrink-0">{fmtDate(a.startDate)}</span>
-                                        </div>
-                                    ))
+                                    myFaltas.map(a => {
+                                        const parsed = parseAbsenceReason(a.reason);
+                                        return (
+                                            <div key={a.id} className="text-xs bg-white border border-rose-200 rounded-lg px-2.5 py-2 space-y-1">
+                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <span className="font-black text-slate-800">{a.type}</span>
+                                                        {parsed.periodMode && (
+                                                            <span
+                                                                className={`px-1.5 py-0.5 rounded text-[9px] font-black ${
+                                                                    parsed.periodMode === 'full_day'
+                                                                        ? 'bg-slate-100 text-slate-700'
+                                                                        : 'bg-amber-100 text-amber-900'
+                                                                }`}
+                                                            >
+                                                                {parsed.periodMode === 'full_day' ? '☀️ Dia todo' : `🕒 ${parsed.timeLabel}`}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <span className="font-mono text-[10px] font-bold text-rose-700 shrink-0">
+                                                        {fmtDate(a.startDate)}
+                                                        {a.endDate && a.endDate !== a.startDate ? ` a ${fmtDate(a.endDate)}` : ''}
+                                                    </span>
+                                                </div>
+                                                {parsed.cleanReason && (
+                                                    <p className="text-[11px] text-slate-600 font-medium leading-snug whitespace-normal break-words">
+                                                        {parsed.cleanReason}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        );
+                                    })
                                 )}
                             </div>
 
@@ -4423,12 +4582,31 @@ const EmployeeSelfDashboard: React.FC<{
                                         ✅ Nenhum atraso registrado!
                                     </div>
                                 ) : (
-                                    myAtrasos.slice(0, 6).map(a => (
-                                        <div key={a.id} className="flex items-center justify-between gap-2 text-xs bg-white border border-amber-200 rounded-lg px-2.5 py-1.5">
-                                            <span className="font-bold text-slate-800 truncate">{a.reason || a.type}</span>
-                                            <span className="font-mono text-[10px] font-bold text-amber-800 shrink-0">{fmtDate(a.startDate)}</span>
-                                        </div>
-                                    ))
+                                    myAtrasos.map(a => {
+                                        const parsed = parseAbsenceReason(a.reason);
+                                        return (
+                                            <div key={a.id} className="text-xs bg-white border border-amber-200 rounded-lg px-2.5 py-2 space-y-1">
+                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <span className="font-black text-slate-800">{a.type}</span>
+                                                        {parsed.periodMode && (
+                                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-900">
+                                                                {parsed.periodMode === 'full_day' ? '☀️ Dia todo' : `🕒 ${parsed.timeLabel}`}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <span className="font-mono text-[10px] font-bold text-amber-800 shrink-0">
+                                                        {fmtDate(a.startDate)}
+                                                    </span>
+                                                </div>
+                                                {parsed.cleanReason && (
+                                                    <p className="text-[11px] text-slate-600 font-medium leading-snug whitespace-normal break-words">
+                                                        {parsed.cleanReason}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        );
+                                    })
                                 )}
                             </div>
 
