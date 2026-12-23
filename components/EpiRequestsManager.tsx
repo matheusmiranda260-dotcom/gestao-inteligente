@@ -26,6 +26,7 @@ const EpiRequestsManager: React.FC<EpiRequestsManagerProps> = ({ currentUser }) 
     const [requests, setRequests] = useState<EpiRequest[]>([]);
     const [loading, setLoading] = useState(true);
     const [statusTab, setStatusTab] = useState<'pendente' | 'entregue' | 'all'>('pendente');
+    const [typeFilter, setTypeFilter] = useState<'all' | 'epi' | 'peca_ferramenta'>('all');
     const [itemFilter, setItemFilter] = useState<string>('ALL');
     const [searchTerm, setSearchTerm] = useState('');
     const [toast, setToast] = useState<string | null>(null);
@@ -59,19 +60,22 @@ const EpiRequestsManager: React.FC<EpiRequestsManagerProps> = ({ currentUser }) 
     const filtered = useMemo(() => {
         const q = searchTerm.trim().toLowerCase();
         return requests.filter(r => {
+            const rType = r.requestType || 'epi';
             if (statusTab !== 'all' && r.status !== statusTab) return false;
+            if (typeFilter !== 'all' && rType !== typeFilter) return false;
             if (itemFilter !== 'ALL' && r.item.toLowerCase() !== itemFilter.toLowerCase()) return false;
             if (q) {
                 const hit =
                     r.employeeName.toLowerCase().includes(q) ||
                     r.item.toLowerCase().includes(q) ||
                     (r.sector || '').toLowerCase().includes(q) ||
+                    (r.machine || '').toLowerCase().includes(q) ||
                     (r.notes || '').toLowerCase().includes(q);
                 if (!hit) return false;
             }
             return true;
         });
-    }, [requests, statusTab, itemFilter, searchTerm]);
+    }, [requests, statusTab, typeFilter, itemFilter, searchTerm]);
 
     const handleDeliver = async (req: EpiRequest) => {
         const next = await markEpiRequestDelivered(req.id, currentUser?.username || 'Gestor');
@@ -162,7 +166,7 @@ const EpiRequestsManager: React.FC<EpiRequestsManagerProps> = ({ currentUser }) 
                             Segurança do Trabalho • Controle de Entregas
                         </div>
                         <h1 className="text-xl sm:text-2xl font-extrabold !text-white">
-                            🦺 Requisições de EPI
+                            🦺🔧 Requisições (EPI, Peças & Ferramentas)
                         </h1>
                         <p className="text-xs sm:text-sm text-sky-100/90 mt-0.5">
                             Acompanhe quem pediu, o que pediu, data e hora exata, e confirme a entrega
@@ -233,13 +237,33 @@ const EpiRequestsManager: React.FC<EpiRequestsManagerProps> = ({ currentUser }) 
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                            <button
+                                onClick={() => setTypeFilter('all')}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${typeFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'}`}
+                            >
+                                Tudo
+                            </button>
+                            <button
+                                onClick={() => setTypeFilter('epi')}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${typeFilter === 'epi' ? 'bg-amber-500 text-white shadow-2xs' : 'text-slate-500'}`}
+                            >
+                                🦺 EPIs
+                            </button>
+                            <button
+                                onClick={() => setTypeFilter('peca_ferramenta')}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${typeFilter === 'peca_ferramenta' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-500'}`}
+                            >
+                                🔧 Peças & Ferram.
+                            </button>
+                        </div>
                         <div className="relative flex-1 min-w-[180px]">
                             <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                             <input
                                 type="text"
                                 value={searchTerm}
                                 onChange={e => setSearchTerm(e.target.value)}
-                                placeholder="Buscar colaborador ou EPI..."
+                                placeholder="Buscar colaborador, peça ou EPI..."
                                 className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-200 rounded-xl outline-none focus:border-[#0F3F5C]"
                             />
                         </div>
@@ -274,28 +298,52 @@ const EpiRequestsManager: React.FC<EpiRequestsManagerProps> = ({ currentUser }) 
                                 const reqDt = formatDateTimeBR(req.requestedAt);
                                 const delDt = req.deliveredAt ? formatDateTimeBR(req.deliveredAt) : null;
                                 const isPending = req.status === 'pendente';
+                                const isPartTool = req.requestType === 'peca_ferramenta';
                                 const catalogMatch = EPI_CATALOG.find(c => c.label.toLowerCase() === req.item.toLowerCase());
 
                                 return (
                                     <div
                                         key={req.id}
                                         className={`p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
-                                            isPending ? 'bg-amber-50/40 hover:bg-amber-50/80' : 'hover:bg-slate-50'
+                                            isPending
+                                                ? req.priority === 'Urgente'
+                                                    ? 'bg-rose-50/50 hover:bg-rose-50'
+                                                    : 'bg-amber-50/40 hover:bg-amber-50/80'
+                                                : 'hover:bg-slate-50'
                                         }`}
                                     >
                                         <div className="flex items-start gap-3 min-w-0 flex-1">
                                             <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0 border ${
                                                 isPending
-                                                    ? 'bg-amber-100 border-amber-300'
+                                                    ? isPartTool
+                                                        ? 'bg-indigo-100 border-indigo-300'
+                                                        : 'bg-amber-100 border-amber-300'
                                                     : 'bg-emerald-100 border-emerald-300'
                                             }`}>
-                                                {catalogMatch?.emoji || '🦺'}
+                                                {isPartTool ? '🔧' : (catalogMatch?.emoji || '🦺')}
                                             </div>
                                             <div className="min-w-0 flex-1">
                                                 <div className="flex items-center gap-2 flex-wrap">
                                                     <span className="font-black text-sm text-slate-900">
                                                         {req.employeeName}
                                                     </span>
+                                                    <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
+                                                        isPartTool
+                                                            ? 'bg-indigo-100 text-indigo-800'
+                                                            : 'bg-amber-100 text-amber-900'
+                                                    }`}>
+                                                        {isPartTool ? '🔧 Peça / Ferramenta' : '🦺 EPI'}
+                                                    </span>
+                                                    {req.priority === 'Urgente' && isPending && (
+                                                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-rose-600 text-white animate-pulse">
+                                                            🚨 URGENTE
+                                                        </span>
+                                                    )}
+                                                    {req.machine && (
+                                                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-[#0F3F5C]">
+                                                            ⚙️ {req.machine}
+                                                        </span>
+                                                    )}
                                                     {req.sector && (
                                                         <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600">
                                                             {req.sector}

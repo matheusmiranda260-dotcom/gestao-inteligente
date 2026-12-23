@@ -5,6 +5,7 @@ import type { Page, Employee, Evaluation, TechnicalEvaluation, Achievement, User
 import { fetchTable, insertItem, updateItem, deleteItem, deleteItemByColumn, fetchByColumn, uploadFile } from '../services/supabaseService';
 import {
     EPI_CATALOG,
+    PARTS_TOOLS_CATALOG,
     EpiRequest,
     loadEpiRequests,
     createEpiRequest,
@@ -4454,6 +4455,16 @@ const EmployeeSelfDashboard: React.FC<{
     const [attPhotoPreview, setAttPhotoPreview] = useState<string>('');
     const [submittingAttitude, setSubmittingAttitude] = useState(false);
 
+    // Modal de Requisição de Peças e Ferramentas
+    const [isPartModalOpen, setIsPartModalOpen] = useState(false);
+    const [selectedPartCatId, setSelectedPartCatId] = useState<string>('ferramenta');
+    const [partItemName, setPartItemName] = useState('');
+    const [partQty, setPartQty] = useState<number>(1);
+    const [partMachine, setPartMachine] = useState<string>(employee.assignedMachine || '');
+    const [partPriority, setPartPriority] = useState<'Normal' | 'Urgente'>('Normal');
+    const [partNotes, setPartNotes] = useState('');
+    const [submittingPart, setSubmittingPart] = useState(false);
+
     // Modal de Requisição de EPI
     const [isEpiModalOpen, setIsEpiModalOpen] = useState(false);
     const [selectedEpiId, setSelectedEpiId] = useState<string>('oculos');
@@ -4649,6 +4660,42 @@ const EmployeeSelfDashboard: React.FC<{
             alert('Erro ao enviar registro de melhoria.');
         } finally {
             setSubmittingAttitude(false);
+        }
+    };
+
+    const handleSubmitPartRequest = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const cat = PARTS_TOOLS_CATALOG.find(c => c.id === selectedPartCatId) || PARTS_TOOLS_CATALOG[0];
+        const finalName = partItemName.trim()
+            ? `${cat.label}: ${partItemName.trim()}`
+            : cat.label;
+        setSubmittingPart(true);
+        try {
+            const updatedAll = await createEpiRequest({
+                requestType: 'peca_ferramenta',
+                employeeId: employee.id,
+                employeeName: employee.name,
+                sector: employee.sector,
+                jobTitle: employee.jobTitle,
+                machine: partMachine || employee.assignedMachine,
+                priority: partPriority,
+                item: finalName,
+                quantity: partQty,
+                notes: partNotes,
+            });
+            setEpiRequests(updatedAll.filter(r => r.employeeId === employee.id));
+            setIsPartModalOpen(false);
+            setPartItemName('');
+            setPartQty(1);
+            setPartPriority('Normal');
+            setPartNotes('');
+            setEpiSuccessMsg(`🔧 Pedido de ${finalName} registrado! Aguarde o atendimento.`);
+            setTimeout(() => setEpiSuccessMsg(''), 4000);
+        } catch (err) {
+            console.error(err);
+            alert('Erro ao enviar requisição de peça/ferramenta.');
+        } finally {
+            setSubmittingPart(false);
         }
     };
 
@@ -5016,6 +5063,31 @@ const EmployeeSelfDashboard: React.FC<{
                     </span>
                 </button>
 
+                {/* 3b. Requisitar Peças e Ferramentas */}
+                <button
+                    type="button"
+                    onClick={() => {
+                        setPartMachine(employee.assignedMachine || '');
+                        setIsPartModalOpen(true);
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center justify-between gap-3 bg-indigo-50/60 hover:bg-indigo-50 active:bg-indigo-100/70 transition text-left cursor-pointer"
+                >
+                    <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-lg shrink-0 shadow-xs">
+                            🔧
+                        </span>
+                        <div className="min-w-0">
+                            <div className="font-black text-sm text-slate-900 truncate">Peças e Ferramentas</div>
+                            <div className="text-[11px] text-indigo-800 font-semibold truncate">
+                                Chaves, peças de máquina, eletrodos, insumos
+                            </div>
+                        </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-black text-[11px] uppercase shrink-0">
+                        + Pedir
+                    </span>
+                </button>
+
                 {/* 3. Meus Dados (Modal limpo em linhas) */}
                 <button
                     type="button"
@@ -5143,12 +5215,12 @@ const EmployeeSelfDashboard: React.FC<{
                 </div>
             )}
 
-            {/* MINHAS REQUISIÇÕES DE EPI (EM LINHAS) */}
+            {/* MINHAS REQUISIÇÕES DE EPI E PEÇAS/FERRAMENTAS (EM LINHAS) */}
             {epiRequests.length > 0 && (
                 <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2">
                     <div className="flex items-center justify-between">
                         <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                            🦺 Minhas Requisições de EPI
+                            📋 Minhas Requisições (EPI / Peças)
                         </span>
                         {pendingEpiCount > 0 && (
                             <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
@@ -5157,24 +5229,31 @@ const EmployeeSelfDashboard: React.FC<{
                         )}
                     </div>
                     <div className="space-y-1.5">
-                        {epiRequests.slice(0, 8).map(req => {
+                        {epiRequests.slice(0, 10).map(req => {
                             const dt = formatDateTimeBR(req.requestedAt);
                             const isPending = req.status === 'pendente';
+                            const isPart = req.requestType === 'peca_ferramenta';
                             return (
                                 <div
                                     key={req.id}
                                     className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs ${
                                         isPending
-                                            ? 'bg-amber-50 border-amber-300'
+                                            ? isPart
+                                                ? 'bg-indigo-50/70 border-indigo-300'
+                                                : 'bg-amber-50 border-amber-300'
                                             : 'bg-emerald-50 border-emerald-200'
                                     }`}
                                 >
                                     <div className="min-w-0">
-                                        <div className="font-black text-slate-800 truncate">
+                                        <div className="font-black text-slate-800 break-words">
+                                            {isPart ? '🔧 ' : '🦺 '}
                                             {req.quantity}x {req.item} {req.size ? `(${req.size})` : ''}
+                                            {req.priority === 'Urgente' && isPending && (
+                                                <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black">URGENTE</span>
+                                            )}
                                         </div>
                                         <div className="text-[10px] text-slate-500 font-semibold">
-                                            Pedido em {dt.date} às {dt.time}
+                                            Pedido em {dt.date} às {dt.time}{req.machine ? ` • ${req.machine}` : ''}
                                         </div>
                                     </div>
                                     <span
@@ -5363,6 +5442,156 @@ const EmployeeSelfDashboard: React.FC<{
                                 className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm uppercase tracking-wide shadow-md active:scale-95 transition disabled:opacity-50 cursor-pointer"
                             >
                                 {submittingAttitude ? 'Enviando...' : '🌟 Enviar e Concorrer a Pontos'}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL DE REQUISIÇÃO DE PEÇAS E FERRAMENTAS */}
+            {isPartModalOpen && (
+                <div
+                    className="fixed inset-0 z-[152] bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                    onClick={() => setIsPartModalOpen(false)}
+                >
+                    <div
+                        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="px-4 py-3.5 bg-indigo-700 text-white flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                                <h3 className="text-base font-black uppercase !text-white">🔧 Peças e Ferramentas</h3>
+                                <p className="text-[11px] text-indigo-100 truncate">
+                                    Seu pedido fica registrado até ser atendido
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsPartModalOpen(false)}
+                                className="w-8 h-8 rounded-full bg-white/15 text-white font-black flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSubmitPartRequest} className="p-4 space-y-3.5 overflow-y-auto">
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5">
+                                    Tipo *
+                                </label>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                    {PARTS_TOOLS_CATALOG.map(cat => {
+                                        const active = selectedPartCatId === cat.id;
+                                        return (
+                                            <button
+                                                key={cat.id}
+                                                type="button"
+                                                onClick={() => setSelectedPartCatId(cat.id)}
+                                                className={`p-2 rounded-xl border-2 text-center transition cursor-pointer ${
+                                                    active
+                                                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                                }`}
+                                            >
+                                                <div className="text-lg leading-none">{cat.emoji}</div>
+                                                <div className="text-[10px] font-black mt-1 truncate">{cat.label}</div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                    Qual peça ou ferramenta? *
+                                </label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={partItemName}
+                                    onChange={e => setPartItemName(e.target.value)}
+                                    placeholder="Ex: Chave Allen 6mm, Rolamento K7, Eletrodo..."
+                                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-bold outline-none focus:border-indigo-600"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                        Quantidade
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={100}
+                                        value={partQty}
+                                        onChange={e => setPartQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-black text-center outline-none focus:border-indigo-600"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                        Urgência
+                                    </label>
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setPartPriority('Normal')}
+                                            className={`py-2 rounded-xl text-xs font-black border cursor-pointer ${
+                                                partPriority === 'Normal'
+                                                    ? 'bg-[#0F3F5C] text-white border-[#0F3F5C]'
+                                                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                                            }`}
+                                        >
+                                            Normal
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setPartPriority('Urgente')}
+                                            className={`py-2 rounded-xl text-xs font-black border cursor-pointer ${
+                                                partPriority === 'Urgente'
+                                                    ? 'bg-rose-600 text-white border-rose-600'
+                                                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                                            }`}
+                                        >
+                                            🚨 Urgente
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                    Máquina / Local
+                                </label>
+                                <input
+                                    type="text"
+                                    value={partMachine}
+                                    onChange={e => setPartMachine(e.target.value)}
+                                    placeholder="Ex: Trefila 1, Treliça 2, Malha..."
+                                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-bold outline-none focus:border-indigo-600"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                    Observação (Opcional)
+                                </label>
+                                <input
+                                    type="text"
+                                    value={partNotes}
+                                    onChange={e => setPartNotes(e.target.value)}
+                                    placeholder="Ex: Quebrou durante o turno, precisa trocar..."
+                                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl outline-none focus:border-indigo-600"
+                                />
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={submittingPart}
+                                className="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm uppercase tracking-wide shadow-md active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                            >
+                                {submittingPart ? 'Enviando...' : '✅ Enviar Pedido de Peça / Ferramenta'}
                             </button>
                         </form>
                     </div>

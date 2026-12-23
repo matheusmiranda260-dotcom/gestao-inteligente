@@ -17,12 +17,26 @@ export const EPI_CATALOG: EpiCatalogItem[] = [
     { id: 'outro', label: 'Outro EPI', emoji: '🦺', hasSize: true, sizePlaceholder: 'Tamanho / Detalhe' },
 ];
 
+export const PARTS_TOOLS_CATALOG: EpiCatalogItem[] = [
+    { id: 'ferramenta', label: 'Ferramenta / Chave', emoji: '🔧' },
+    { id: 'peca', label: 'Peça de Máquina', emoji: '⚙️' },
+    { id: 'fixacao', label: 'Parafuso / Porca', emoji: '🔩' },
+    { id: 'solda', label: 'Eletrodo / Solda', emoji: '⚡' },
+    { id: 'insumo', label: 'Óleo / Graxa / Sabão', emoji: '🧴' },
+    { id: 'outro_peca', label: 'Outro Item', emoji: '📦' },
+];
+
+export type RequestCategoryType = 'epi' | 'peca_ferramenta';
+
 export interface EpiRequest {
     id: string;
+    requestType?: RequestCategoryType; // default 'epi'
     employeeId: string;
     employeeName: string;
     sector?: string;
     jobTitle?: string;
+    machine?: string;
+    priority?: 'Normal' | 'Urgente';
     item: string;
     quantity: number;
     size?: string;
@@ -97,22 +111,29 @@ export const saveEpiRequests = async (requests: EpiRequest[]): Promise<void> => 
 };
 
 export const createEpiRequest = async (input: {
+    requestType?: RequestCategoryType;
     employeeId: string;
     employeeName: string;
     sector?: string;
     jobTitle?: string;
+    machine?: string;
+    priority?: 'Normal' | 'Urgente';
     item: string;
     quantity: number;
     size?: string;
     notes?: string;
 }): Promise<EpiRequest[]> => {
     const current = await loadEpiRequests();
+    const reqType: RequestCategoryType = input.requestType || 'epi';
     const created: EpiRequest = {
-        id: `epi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `${reqType === 'peca_ferramenta' ? 'part' : 'epi'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        requestType: reqType,
         employeeId: input.employeeId,
         employeeName: input.employeeName,
         sector: input.sector,
         jobTitle: input.jobTitle,
+        machine: input.machine?.trim() || undefined,
+        priority: input.priority || 'Normal',
         item: input.item,
         quantity: Math.max(1, Number(input.quantity) || 1),
         size: input.size?.trim() || undefined,
