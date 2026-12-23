@@ -1,0 +1,26 @@
+{
+  "name": "MSM - Gestão Inteligente Ita Aços",
+  "short_name": "Gestão Ita Aços",
+  "description": "Sistema de Gestão Inteligente de Produção, Qualidade e Pessoas - Ita Aços",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0F3F5C",
+  "theme_color": "#0F3F5C",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -40,6 +40,7 @@ import QualitySGQManager from './components/QualitySGQManager';
 import StatisticalControlManager from './components/StatisticalControlManager';
 import EpiRequestsManager from './components/EpiRequestsManager';
 import ShiftMotivationPrompt from './components/ShiftMotivationPrompt';
+import PwaInstallPrompt from './components/PwaInstallPrompt';
 import DowntimeConfigManager from './components/DowntimeConfigManager';
 import { supabase } from './supabaseClient';
 import type { StockGauge, StickyNote } from './types';
@@ -4551,6 +4552,7 @@ const App: React.FC = () => {
                     {renderPage()}
                 </div>
                 <ShiftMotivationPrompt currentUser={currentUser} setPage={setPage} />
+                <PwaInstallPrompt />
             </main>
         </div>
     );
