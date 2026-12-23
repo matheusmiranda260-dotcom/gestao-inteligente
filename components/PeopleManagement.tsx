@@ -1,8 +1,13 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import html2canvas from 'html2canvas';
 import { ArrowLeftIcon, PlusIcon, StarIcon, ChartBarIcon, TrophyIcon, SearchIcon, FilterIcon, UserIcon, BookOpenIcon, ClockIcon, DocumentTextIcon, PencilIcon, TrashIcon, UserGroupIcon, ExclamationIcon, SaveIcon, XIcon, DownloadIcon, PrinterIcon, CheckCircleIcon } from './icons';
-import type { Page, Employee, Evaluation, TechnicalEvaluation, Achievement, User, EmployeeCourse, EmployeeAbsence, EmployeeVacation, EmployeeResponsibility, OrgUnit, OrgPosition, EmployeeDocument, KaizenProblem } from '../types';
+import type { Page, Employee, Evaluation, TechnicalEvaluation, Achievement, User, UserAccessLog, EmployeeCourse, EmployeeAbsence, EmployeeVacation, EmployeeResponsibility, OrgUnit, OrgPosition, EmployeeDocument, KaizenProblem } from '../types';
 import { fetchTable, insertItem, updateItem, deleteItem, deleteItemByColumn, fetchByColumn, uploadFile } from '../services/supabaseService';
+import {
+    MonthlyEngagementSummary,
+    computeMonthlyEngagement,
+    formatIntervalFriendly,
+} from '../utils/engagementCalculator';
 import {
     EPI_CATALOG,
     PARTS_TOOLS_CATALOG,
@@ -936,6 +941,7 @@ const EmployeeDetailModal: React.FC<{
     const [courses, setCourses] = useState<EmployeeCourse[]>([]);
     const [absences, setAbsences] = useState<EmployeeAbsence[]>([]);
     const [vacations, setVacations] = useState<EmployeeVacation[]>([]);
+    const [empEngagement, setEmpEngagement] = useState<MonthlyEngagementSummary | null>(null);
     const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
     const [kaizenTasks, setKaizenTasks] = useState<KaizenProblem[]>([]);
     const [newResp, setNewResp] = useState('');
@@ -1408,6 +1414,29 @@ const EmployeeDetailModal: React.FC<{
                 setKaizenTasks(employeeTasks);
             } catch (kErr) { console.error('Error fetching kaizen tasks', kErr); }
 
+            // Engajamento no App (Mês Atual) para o Prontuário
+            try {
+                const [allUsers, allLogs] = await Promise.all([
+                    fetchTable<User>('app_users'),
+                    fetchTable<UserAccessLog>('user_access_logs'),
+                ]);
+                const linkedUser = allUsers.find(
+                    u =>
+                        u.employeeId === employee.id ||
+                        (u.username && employee.name && employee.name.toLowerCase().startsWith(u.username.toLowerCase()))
+                );
+                const empLogs = linkedUser
+                    ? allLogs.filter(
+                        l =>
+                            l.userId === linkedUser.id ||
+                            l.username?.toLowerCase() === linkedUser.username.toLowerCase()
+                    )
+                    : [];
+                setEmpEngagement(computeMonthlyEngagement(empLogs, getCurrentMonthKey()));
+            } catch {
+                // ignore
+            }
+
         } catch (e) {
             console.error("Error loading employee details", e);
         }
@@ -1790,6 +1819,58 @@ const EmployeeDetailModal: React.FC<{
                                     {!readOnly && <div className="pt-4 flex justify-end"><button type="submit" className="bg-[#0F3F5C] text-white font-bold py-2 px-6 rounded-lg hover:bg-[#0A2A3D] transition">Salvar Alterações</button></div>}
                                 </div>
                             </div>
+
+                            {/* Engajamento no App (Prontuário do Colaborador) */}
+                            {empEngagement && (
+                                <div className={`md:col-span-2 p-5 rounded-xl shadow-sm border space-y-3 ${empEngagement.overallTier.bgCls}`}>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 pb-2.5">
+                                        <div>
+                                            <h3 className="text-base font-black text-slate-800 flex items-center gap-2">
+                                                <span>📱 Engajamento no App ({formatMonthShort(empEngagement.month)})</span>
+                                            </h3>
+                                            <p className="text-xs text-slate-600 font-semibold">
+                                                Meta: &lt; 1h Excelente • ~1h Bom • 2h+ Ruim
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="text-xs font-bold text-slate-700 bg-white px-2.5 py-1 rounded-lg border border-black/10">
+                                                {empEngagement.activeDays} dia(s) • {empEngagement.totalAccesses} acesso(s) • {formatIntervalFriendly(empEngagement.avgIntervalMinutes)}
+                                            </span>
+                                            <span className={`px-3 py-1 rounded-full border text-xs font-black ${empEngagement.overallTier.badgeCls}`}>
+                                                {empEngagement.overallTier.emoji} {empEngagement.overallTier.label}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {empEngagement.daily.length === 0 ? (
+                                        <p className="text-xs text-slate-500 font-semibold">
+                                            Nenhum acesso ao app registrado neste mês ainda.
+                                        </p>
+                                    ) : (
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-52 overflow-y-auto">
+                                            {[...empEngagement.daily].reverse().map(d => (
+                                                <div
+                                                    key={d.dateKey}
+                                                    className="bg-white rounded-lg border border-black/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                                                >
+                                                    <div>
+                                                        <div className="font-mono font-black text-slate-800">
+                                                            {d.dateLabel} • {d.accesses}x
+                                                        </div>
+                                                        <div className="text-[10px] text-slate-500 font-semibold">
+                                                            {formatIntervalFriendly(d.avgIntervalMinutes)}
+                                                            {d.firstTime ? ` (${d.firstTime}${d.lastTime && d.lastTime !== d.firstTime ? `–${d.lastTime}` : ''})` : ''}
+                                                        </div>
+                                                    </div>
+                                                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-black shrink-0 ${d.tier.badgeCls}`}>
+                                                        {d.tier.emoji} {d.tier.shortLabel}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </form>
                     )}
                     {activeTab === 'responsibilities' && (
@@ -4450,6 +4531,7 @@ const EmployeeSelfDashboard: React.FC<{
     const [monthlyChaEvals, setMonthlyChaEvals] = useState<MonthlyChaEvaluation[]>([]);
     const [myAttitudeActions, setMyAttitudeActions] = useState<EmployeeAttitudeAction[]>([]);
     const [myDailyFeedbacks, setMyDailyFeedbacks] = useState<EmployeeDailyFeedback[]>([]);
+    const [myEngagement, setMyEngagement] = useState<MonthlyEngagementSummary | null>(null);
     const [showInconsistencies, setShowInconsistencies] = useState(false);
     const [isMyDataModalOpen, setIsMyDataModalOpen] = useState(false);
     const [isChaModalOpen, setIsChaModalOpen] = useState(false);
@@ -4485,12 +4567,14 @@ const EmployeeSelfDashboard: React.FC<{
     useEffect(() => {
         const loadPortalData = async () => {
             try {
-                const [allProblems, allEpi, allCha, allAtt, allFbs] = await Promise.all([
+                const [allProblems, allEpi, allCha, allAtt, allFbs, allUsers, allLogs] = await Promise.all([
                     fetchTable<KaizenProblem>('kaizen_problems'),
                     loadEpiRequests(),
                     loadMonthlyChaEvaluations(),
                     loadAttitudeActions(),
                     loadDailyFeedbacks(),
+                    fetchTable<User>('app_users').catch(() => []),
+                    fetchTable<UserAccessLog>('user_access_logs').catch(() => []),
                 ]);
                 const myTasks = allProblems.filter(p => {
                     const isResponsibleId = p.responsibleIds?.includes(employee.id);
@@ -4506,6 +4590,19 @@ const EmployeeSelfDashboard: React.FC<{
                 );
                 setMyAttitudeActions(allAtt.filter(a => a.employeeId === employee.id));
                 setMyDailyFeedbacks(allFbs.filter(f => f.employeeId === employee.id));
+                const linkedUser = allUsers.find(
+                    u =>
+                        u.employeeId === employee.id ||
+                        (u.username && employee.name && employee.name.toLowerCase().startsWith(u.username.toLowerCase()))
+                );
+                const myLogs = linkedUser
+                    ? allLogs.filter(
+                        l =>
+                            l.userId === linkedUser.id ||
+                            l.username?.toLowerCase() === linkedUser.username.toLowerCase()
+                    )
+                    : [];
+                setMyEngagement(computeMonthlyEngagement(myLogs, getCurrentMonthKey()));
             } catch (e) {
                 console.error('Error fetching employee portal data', e);
             }
@@ -5414,6 +5511,7 @@ const EmployeeSelfDashboard: React.FC<{
                     employee={employee}
                     evaluations={monthlyChaEvals}
                     dailyFeedbacks={myDailyFeedbacks}
+                    engagement={myEngagement}
                     onAcknowledgeFeedback={async (id) => {
                         const updated = await acknowledgeDailyFeedback(id);
                         setMyDailyFeedbacks(updated.filter(x => x.employeeId === employee.id));

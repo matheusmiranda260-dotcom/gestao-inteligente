@@ -30,6 +30,11 @@ import {
     deleteDailyFeedback,
     getFeedbackCategoryMeta,
 } from '../services/dailyFeedbackService';
+import {
+    MonthlyEngagementSummary,
+    computeMonthlyEngagement,
+    formatIntervalFriendly,
+} from '../utils/engagementCalculator';
 
 const formatDateBR = (iso?: string): string => {
     if (!iso) return '—';
@@ -223,10 +228,10 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
             if (linkedUser && log.username?.toLowerCase() === linkedUser.username.toLowerCase()) return true;
             return false;
         });
-        const uniqueDaysSet = new Set(empLogs.map(l => String(l.loginAt || '').slice(0, 10)).filter(Boolean));
-        const appActiveDays = uniqueDaysSet.size;
-        const appTotalAccesses = empLogs.length;
-        const avgAccessesPerDay = appActiveDays > 0 ? Number((appTotalAccesses / appActiveDays).toFixed(1)) : 0;
+        const engagement = computeMonthlyEngagement(empLogs, selectedMonth);
+        const appActiveDays = engagement.activeDays;
+        const appTotalAccesses = engagement.totalAccesses;
+        const avgAccessesPerDay = engagement.avgAccessesPerDay;
 
         const firstNameLower = emp.name.split(' ')[0]?.toLowerCase() || '';
         const usernameLower = linkedUser?.username?.toLowerCase() || '';
@@ -250,84 +255,35 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
             empShifts.reduce((acc, sr) => acc + (Number(sr.totalProducedQuantity || sr.totalPcs) || 0), 0)
         );
 
-        // Detalhamento Dia a Dia (acessos + horários + turnos/produção por data)
-        const dailyMap = new Map<
-            string,
-            {
-                dateKey: string;
-                dateLabel: string;
-                accesses: number;
-                firstTime: string;
-                lastTime: string;
-                shifts: number;
-                kg: number;
-                pcs: number;
-            }
-        >();
-
-        const fmtHm = (iso?: string) => {
-            if (!iso) return '';
-            const d = new Date(iso);
-            if (isNaN(d.getTime())) return '';
-            return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-        };
-
-        const ensureDay = (dateKey: string) => {
-            let entry = dailyMap.get(dateKey);
-            if (!entry) {
-                const [, mm, dd] = dateKey.split('-');
-                entry = {
-                    dateKey,
-                    dateLabel: `${dd}/${mm}`,
-                    accesses: 0,
-                    firstTime: '',
-                    lastTime: '',
-                    shifts: 0,
-                    kg: 0,
-                    pcs: 0,
-                };
-                dailyMap.set(dateKey, entry);
-            }
-            return entry;
-        };
-
-        empLogs.forEach(log => {
-            const dk = String(log.loginAt || '').slice(0, 10);
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) return;
-            const entry = ensureDay(dk);
-            entry.accesses += 1;
-            const hm = fmtHm(log.loginAt);
-            if (hm) {
-                if (!entry.firstTime || hm < entry.firstTime) entry.firstTime = hm;
-                if (!entry.lastTime || hm > entry.lastTime) entry.lastTime = hm;
-            }
-        });
-
+        // Detalhamento Dia a Dia (engajamento com nível Excelente/Bom/Ruim + turnos/produção)
+        const shiftsByDay = new Map<string, { shifts: number; kg: number; pcs: number }>();
         empShifts.forEach(sr => {
             const dk = String(sr.date || sr.shiftStartTime || sr.startTime || '').slice(0, 10);
             if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) return;
-            const entry = ensureDay(dk);
-            entry.shifts += 1;
-            entry.kg += Math.round(Number(sr.totalProducedWeight || sr.totalWeight) || 0);
-            entry.pcs += Math.round(Number(sr.totalProducedQuantity || sr.totalPcs) || 0);
+            const cur = shiftsByDay.get(dk) || { shifts: 0, kg: 0, pcs: 0 };
+            cur.shifts += 1;
+            cur.kg += Math.round(Number(sr.totalProducedWeight || sr.totalWeight) || 0);
+            cur.pcs += Math.round(Number(sr.totalProducedQuantity || sr.totalPcs) || 0);
+            shiftsByDay.set(dk, cur);
         });
 
-        const dailyBreakdown = Array.from(dailyMap.values()).sort((a, b) =>
-            a.dateKey.localeCompare(b.dateKey)
-        );
-        const todayKey = new Date().toISOString().slice(0, 10);
-        const todayAccesses = dailyMap.get(todayKey)?.accesses || 0;
+        const dailyBreakdown = engagement.daily.map(d => {
+            const sh = shiftsByDay.get(d.dateKey) || { shifts: 0, kg: 0, pcs: 0 };
+            return {
+                ...d,
+                shifts: sh.shifts,
+                kg: sh.kg,
+                pcs: sh.pcs,
+            };
+        });
+        const todayAccesses = engagement.todayAccesses;
 
-        // Nota sugerida para Resultados & Uso do App (0 a 5)
-        let rawAppScore = 2.0;
-        if (appActiveDays >= 15) rawAppScore += 1.5;
-        else if (appActiveDays >= 8) rawAppScore += 1.0;
-        else if (appActiveDays >= 3) rawAppScore += 0.5;
-        if (shiftsCount >= 10) rawAppScore += 1.5;
-        else if (shiftsCount >= 4) rawAppScore += 1.0;
-        else if (shiftsCount >= 1) rawAppScore += 0.5;
-        rawAppScore -= autoClosedShifts * 0.3;
-        const suggestedResults = Math.max(0, Math.min(5, Math.round(rawAppScore * 2) / 2));
+        // Nota sugerida para Resultados & Uso do App (0 a 5) usando a régua oficial (<1h Excelente=5, ~1h Bom=4, ~2h Ruim=2, 3h+=1)
+        const baseFromEngagement = engagement.totalAccesses > 0 ? engagement.overallTier.score : 1.5;
+        const suggestedResults = Math.max(
+            0,
+            Math.min(5, Math.round((baseFromEngagement - autoClosedShifts * 0.3) * 2) / 2)
+        );
 
         return {
             empFeedbacks,
@@ -351,6 +307,7 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
             suggestedResults,
             dailyBreakdown,
             todayAccesses,
+            engagement,
         };
     };
 
@@ -833,8 +790,8 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                                                 </span>
                                             )}
                                             {xray.appActiveDays > 0 && (
-                                                <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[#0F3F5C] text-[10px] font-bold">
-                                                    📱 {xray.todayAccesses > 0 ? `Hoje: ${xray.todayAccesses}x • ` : ''}{xray.appActiveDays}d ({xray.appTotalAccesses}x)
+                                                <span className={`px-2 py-0.5 rounded-full border text-[10px] font-black ${xray.engagement.overallTier.badgeCls}`}>
+                                                    {xray.engagement.overallTier.emoji} App: {xray.engagement.overallTier.shortLabel} ({formatIntervalFriendly(xray.engagement.avgIntervalMinutes)})
                                                 </span>
                                             )}
                                             {empPendingActs > 0 && (
@@ -1125,20 +1082,17 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
                                                                 <span className="font-mono font-black text-[#0F3F5C] shrink-0">
                                                                     {day.dateLabel}
                                                                 </span>
-                                                                <span className="px-1.5 py-0.2 rounded bg-sky-100 text-[#0F3F5C] font-black shrink-0">
-                                                                    {day.accesses}x app
+                                                                <span className={`px-1.5 py-0.2 rounded border font-black shrink-0 ${day.tier.badgeCls}`}>
+                                                                    {day.tier.emoji} {day.tier.shortLabel}
                                                                 </span>
-                                                                {day.firstTime && (
-                                                                    <span className="text-slate-400 font-mono truncate">
-                                                                        {day.firstTime}
-                                                                        {day.lastTime && day.lastTime !== day.firstTime ? `–${day.lastTime}` : ''}
-                                                                    </span>
-                                                                )}
+                                                                <span className="text-slate-500 font-bold shrink-0">
+                                                                    {day.accesses}x ({formatIntervalFriendly(day.avgIntervalMinutes)})
+                                                                </span>
                                                             </div>
                                                             <div className="font-bold text-emerald-700 shrink-0">
                                                                 {day.shifts > 0
                                                                     ? `${day.shifts}t${day.kg > 0 ? ` • ${day.kg}kg` : ''}${day.pcs > 0 ? ` • ${day.pcs}pçs` : ''}`
-                                                                    : '—'}
+                                                                    : day.firstTime ? `${day.firstTime}${day.lastTime && day.lastTime !== day.firstTime ? `–${day.lastTime}` : ''}` : '—'}
                                                             </div>
                                                         </div>
                                                     ))}
@@ -1422,6 +1376,7 @@ interface EmployeeChaEvolutionModalProps {
     employee: Employee;
     evaluations: MonthlyChaEvaluation[];
     dailyFeedbacks?: EmployeeDailyFeedback[];
+    engagement?: MonthlyEngagementSummary | null;
     onAcknowledgeFeedback?: (id: string) => Promise<void>;
     onClose: () => void;
     onAcknowledged?: (updatedForEmployee: MonthlyChaEvaluation[]) => void;
@@ -1431,6 +1386,7 @@ export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps>
     employee,
     evaluations,
     dailyFeedbacks = [],
+    engagement = null,
     onAcknowledgeFeedback,
     onClose,
     onAcknowledged,
@@ -1531,6 +1487,52 @@ export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps>
                 </div>
 
                 <div className="p-4 space-y-3.5 overflow-y-auto">
+                    {/* Meu Engajamento no App (Mês Atual + Histórico Dia a Dia) */}
+                    {engagement && (
+                        <div className={`rounded-2xl border p-3 space-y-2 ${engagement.overallTier.bgCls}`}>
+                            <div className="flex items-center justify-between gap-2">
+                                <div>
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-slate-600">
+                                        📱 Meu Engajamento no App ({formatMonthShort(engagement.month)})
+                                    </div>
+                                    <div className="text-[11px] font-bold text-slate-700 mt-0.5">
+                                        {engagement.totalAccesses > 0
+                                            ? `${engagement.activeDays} dia(s) • ${engagement.totalAccesses} acesso(s) • ${formatIntervalFriendly(engagement.avgIntervalMinutes)}`
+                                            : 'Nenhum acesso registrado ainda este mês'}
+                                    </div>
+                                </div>
+                                <span className={`px-2.5 py-1 rounded-full border text-xs font-black shrink-0 ${engagement.overallTier.badgeCls}`}>
+                                    {engagement.overallTier.emoji} {engagement.overallTier.shortLabel}
+                                </span>
+                            </div>
+
+                            <div className="text-[10px] font-bold text-slate-500 bg-white/80 rounded-lg px-2 py-1 border border-black/5">
+                                🎯 Meta: <strong>&lt; 1h</strong> Excelente • <strong>~1h</strong> Bom • <strong>2h+</strong> Ruim
+                            </div>
+
+                            {engagement.daily.length > 0 && (
+                                <div className="max-h-32 overflow-y-auto space-y-1">
+                                    {[...engagement.daily].reverse().map(d => (
+                                        <div
+                                            key={d.dateKey}
+                                            className="bg-white rounded-lg border border-black/5 px-2.5 py-1 flex items-center justify-between gap-2 text-[11px]"
+                                        >
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <span className="font-mono font-black text-slate-700">{d.dateLabel}</span>
+                                                <span className="text-slate-500 font-semibold">
+                                                    {d.accesses}x ({formatIntervalFriendly(d.avgIntervalMinutes)})
+                                                </span>
+                                            </div>
+                                            <span className={`px-2 py-0.5 rounded-full border text-[9px] font-black shrink-0 ${d.tier.badgeCls}`}>
+                                                {d.tier.emoji} {d.tier.shortLabel}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
                     {/* Feedbacks Diários do Gestor (Elogios & Pontos de Atenção) */}
                     {dailyFeedbacks.length > 0 && (() => {
                         const curMonth = getCurrentMonthKey();
