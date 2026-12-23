@@ -410,6 +410,20 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         setIsNewModalOpen(true);
     };
 
+    const getCardMachineLaneName = (card: AdminProcessCard): string => {
+        const raw = (card.machineLabel || '').trim();
+        if (raw) {
+            const lower = raw.toLowerCase();
+            if (lower.includes('trefila 2')) return 'Trefila 2';
+            if (lower.includes('trefila')) return 'Trefila 1';
+            if (lower.includes('treli') && lower.includes('2')) return 'Treliça 2';
+            if (lower.includes('treli')) return 'Treliça 1';
+            if (lower.includes('malha') && lower.includes('2')) return 'Malha 2';
+            if (lower.includes('malha')) return 'Malha 1';
+        }
+        return `${card.sector} 1`;
+    };
+
     // Linhas (Swimlanes) por Máquina
     const machineLanes = useMemo(() => {
         const defaultLanes: {
@@ -436,20 +450,6 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
             return lane.alwaysShow || activeMachineNames.has(lane.name) || sectorFilter === lane.sector;
         });
     }, [filteredCards, sectorFilter]);
-
-    const getCardMachineLaneName = (card: AdminProcessCard): string => {
-        const raw = (card.machineLabel || '').trim();
-        if (raw) {
-            const lower = raw.toLowerCase();
-            if (lower.includes('trefila 2')) return 'Trefila 2';
-            if (lower.includes('trefila')) return 'Trefila 1';
-            if (lower.includes('treli') && lower.includes('2')) return 'Treliça 2';
-            if (lower.includes('treli')) return 'Treliça 1';
-            if (lower.includes('malha') && lower.includes('2')) return 'Malha 2';
-            if (lower.includes('malha')) return 'Malha 1';
-        }
-        return `${card.sector} 1`;
-    };
 
     const handleDropOnStage = async (targetStage: AdminProcessStageId) => {
         setDragOverCell(null);
