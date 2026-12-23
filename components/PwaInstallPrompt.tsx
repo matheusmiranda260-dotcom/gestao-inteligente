@@ -85,13 +85,13 @@ const PwaInstallPrompt: React.FC = () => {
             <div className="no-print fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:bottom-4 sm:max-w-sm z-[140] bg-[#0F3F5C] text-white rounded-2xl shadow-2xl border border-sky-400/30 p-3 flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                     <img
-                        src="/favicon.png"
-                        alt="Ita Aços"
+                        src="/icon-192.png"
+                        alt="Gestão Inteligente"
                         className="w-10 h-10 rounded-xl bg-white p-1 shrink-0 object-contain shadow-xs"
                     />
                     <div className="min-w-0">
                         <div className="text-xs font-black leading-tight truncate">
-                            📲 Instalar App Ita Aços
+                            📲 Instalar App GESTÃO INTELIGENTE
                         </div>
                         <div className="text-[10px] text-sky-200 font-semibold truncate">
                             Tela cheia direto da tela inicial
