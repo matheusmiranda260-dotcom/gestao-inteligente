@@ -26,6 +26,7 @@ import {
     FEEDBACK_CATEGORIES,
     loadDailyFeedbacks,
     createDailyFeedback,
+    acknowledgeDailyFeedback,
     deleteDailyFeedback,
     getFeedbackCategoryMeta,
 } from '../services/dailyFeedbackService';
@@ -1313,6 +1314,8 @@ export const MonthlyChaManager: React.FC<MonthlyChaManagerProps> = ({ employees,
 interface EmployeeChaEvolutionModalProps {
     employee: Employee;
     evaluations: MonthlyChaEvaluation[];
+    dailyFeedbacks?: EmployeeDailyFeedback[];
+    onAcknowledgeFeedback?: (id: string) => Promise<void>;
     onClose: () => void;
     onAcknowledged?: (updatedForEmployee: MonthlyChaEvaluation[]) => void;
 }
@@ -1320,6 +1323,8 @@ interface EmployeeChaEvolutionModalProps {
 export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps> = ({
     employee,
     evaluations,
+    dailyFeedbacks = [],
+    onAcknowledgeFeedback,
     onClose,
     onAcknowledged,
 }) => {
@@ -1419,6 +1424,83 @@ export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps>
                 </div>
 
                 <div className="p-4 space-y-3.5 overflow-y-auto">
+                    {/* Feedbacks Diários do Gestor (Elogios & Pontos de Atenção) */}
+                    {dailyFeedbacks.length > 0 && (() => {
+                        const curMonth = getCurrentMonthKey();
+                        const monthFbs = dailyFeedbacks.filter(f => f.month === curMonth);
+                        const monthBalance = Number(
+                            monthFbs.reduce((acc, f) => acc + (Number(f.points) || 0), 0).toFixed(1)
+                        );
+                        return (
+                            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-700">
+                                        ⚡ Feedbacks do Gestor ({dailyFeedbacks.length})
+                                    </span>
+                                    <span
+                                        className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                            monthBalance > 0
+                                                ? 'bg-emerald-100 text-emerald-800'
+                                                : monthBalance < 0
+                                                    ? 'bg-rose-100 text-rose-700'
+                                                    : 'bg-slate-200 text-slate-600'
+                                        }`}
+                                    >
+                                        Mês: {monthBalance > 0 ? `+${monthBalance.toFixed(1)}` : monthBalance.toFixed(1)} pts
+                                    </span>
+                                </div>
+                                <div className="space-y-1.5">
+                                    {dailyFeedbacks.slice(0, 8).map(fb => {
+                                        const cat = getFeedbackCategoryMeta(fb.category);
+                                        const isElogio = fb.type === 'elogio';
+                                        return (
+                                            <div
+                                                key={fb.id}
+                                                className={`p-2.5 rounded-xl border text-xs space-y-1.5 ${
+                                                    isElogio
+                                                        ? 'bg-emerald-50/90 border-emerald-200'
+                                                        : 'bg-rose-50/90 border-rose-200'
+                                                }`}
+                                            >
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className={`font-black ${isElogio ? 'text-emerald-900' : 'text-rose-900'}`}>
+                                                        {isElogio ? '🌟 Elogio' : '⚠️ Atenção'} • {cat.emoji} {cat.label}
+                                                    </span>
+                                                    <span
+                                                        className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                                                            isElogio ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
+                                                        }`}
+                                                    >
+                                                        {fb.points > 0 ? `+${fb.points.toFixed(1)}` : fb.points.toFixed(1)}
+                                                    </span>
+                                                </div>
+                                                <p className="text-[11px] text-slate-700 font-semibold leading-snug whitespace-normal break-words">
+                                                    {fb.description}
+                                                </p>
+                                                <div className="flex items-center justify-between gap-2 pt-0.5">
+                                                    <span className="text-[10px] text-slate-400 font-semibold">
+                                                        {formatDateTimeBR(fb.createdAt)}
+                                                    </span>
+                                                    {!fb.acknowledgedAt && onAcknowledgeFeedback ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onAcknowledgeFeedback(fb.id)}
+                                                            className="px-2.5 py-1 rounded-lg bg-[#0F3F5C] text-white text-[10px] font-black uppercase active:scale-95 cursor-pointer"
+                                                        >
+                                                            👍 OK, Ciente
+                                                        </button>
+                                                    ) : (
+                                                        <span className="text-[10px] font-black text-emerald-700">✅ Ciente</span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        );
+                    })()}
+
                     {!latest ? (
                         <div className="text-center py-10 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
                             <div className="text-3xl">⭐</div>

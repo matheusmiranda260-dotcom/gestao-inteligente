@@ -4764,22 +4764,63 @@ const EmployeeSelfDashboard: React.FC<{
                 </div>
             )}
 
-            {/* Cabeçalho Compacto do Colaborador */}
-            <div className="bg-gradient-to-r from-[#0F3F5C] to-[#1a5f8a] rounded-2xl p-4 text-white shadow-md flex items-center gap-3.5">
-                <div className="h-14 w-14 rounded-full border-2 border-white/40 shadow overflow-hidden bg-white/10 shrink-0">
-                    {employee.photoUrl
-                        ? <img src={employee.photoUrl} className="h-full w-full object-cover" />
-                        : <span className="flex h-full w-full items-center justify-center text-xl font-black">{employee.name.charAt(0)}</span>}
-                </div>
-                <div className="min-w-0 flex-1">
-                    <h2 className="text-lg sm:text-xl font-black leading-tight truncate !text-white">
-                        Olá, {employee.name.split(' ')[0]}!
-                    </h2>
-                    <p className="text-[11px] text-sky-200 font-bold uppercase tracking-wider truncate mt-0.5">
-                        {employee.jobTitle || 'Colaborador'} • {employee.sector}
-                    </p>
-                </div>
-            </div>
+            {/* Cabeçalho Compacto do Colaborador com Pontuação em Destaque */}
+            {(() => {
+                const latestCha = monthlyChaEvals[0] || null;
+                const monthFbPts = Number(
+                    myDailyFeedbacks
+                        .filter(f => f.month === currentMonthKey)
+                        .reduce((acc, f) => acc + (Number(f.points) || 0), 0)
+                        .toFixed(1)
+                );
+                const totalMonthExtra = Number((monthFbPts + currentMonthBonus).toFixed(1));
+                return (
+                    <div className="bg-gradient-to-r from-[#0F3F5C] to-[#1a5f8a] rounded-2xl p-3.5 text-white shadow-md flex items-center gap-3">
+                        <div className="h-13 w-13 rounded-full border-2 border-white/40 shadow overflow-hidden bg-white/10 shrink-0 flex items-center justify-center">
+                            {employee.photoUrl
+                                ? <img src={employee.photoUrl} className="h-full w-full object-cover" />
+                                : <span className="text-xl font-black">{employee.name.charAt(0)}</span>}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                            <h2 className="text-base sm:text-xl font-black leading-tight truncate !text-white">
+                                Olá, {employee.name.split(' ')[0]}!
+                            </h2>
+                            <p className="text-[10px] text-sky-200 font-bold uppercase tracking-wider truncate mt-0.5">
+                                {employee.jobTitle || 'Colaborador'} • {employee.sector}
+                            </p>
+                        </div>
+
+                        {/* Selo de Pontuação bem visível ao lado do nome */}
+                        <button
+                            type="button"
+                            onClick={() => setIsChaModalOpen(true)}
+                            className="shrink-0 bg-white/15 hover:bg-white/25 border border-white/30 rounded-xl px-2.5 py-1.5 text-right active:scale-95 transition cursor-pointer"
+                            title="Toque para ver sua avaliação e feedbacks"
+                        >
+                            <div className="flex items-center justify-end gap-1 leading-none">
+                                <span className="text-amber-300 text-xs">★</span>
+                                <span className="text-base font-black tabular-nums text-white">
+                                    {latestCha ? latestCha.media.toFixed(1) : '—'}
+                                </span>
+                                <span className="text-[9px] font-bold text-sky-200">/5</span>
+                            </div>
+                            <div className={`text-[9px] font-black mt-0.5 tabular-nums ${
+                                totalMonthExtra > 0
+                                    ? 'text-emerald-300'
+                                    : totalMonthExtra < 0
+                                        ? 'text-rose-300'
+                                        : 'text-sky-200'
+                            }`}>
+                                {totalMonthExtra > 0
+                                    ? `⚡ +${totalMonthExtra.toFixed(1)} mês`
+                                    : totalMonthExtra < 0
+                                        ? `⚡ ${totalMonthExtra.toFixed(1)} mês`
+                                        : 'Sua nota'}
+                            </div>
+                        </button>
+                    </div>
+                );
+            })()}
 
             {/* Alerta Pulsante de Nova Avaliação CHA Pendente de Leitura */}
             {monthlyChaEvals.some(ev => !ev.acknowledgedAt) && (
@@ -4806,91 +4847,6 @@ const EmployeeSelfDashboard: React.FC<{
                     </span>
                 </button>
             )}
-
-            {/* FEEDBACKS DIÁRIOS DO GESTOR (ELOGIOS & PONTOS DE ATENÇÃO DO MÊS) */}
-            {myDailyFeedbacks.filter(f => f.month === currentMonthKey || !f.acknowledgedAt).length > 0 && (() => {
-                const visibleFbs = myDailyFeedbacks.filter(
-                    f => f.month === currentMonthKey || !f.acknowledgedAt
-                );
-                const monthFbBalance = Number(
-                    myDailyFeedbacks
-                        .filter(f => f.month === currentMonthKey)
-                        .reduce((acc, f) => acc + (Number(f.points) || 0), 0)
-                        .toFixed(1)
-                );
-                return (
-                    <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">
-                                ⚡ Feedbacks do Gestor (Mês Atual)
-                            </span>
-                            <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                                    monthFbBalance > 0
-                                        ? 'bg-emerald-100 text-emerald-800'
-                                        : monthFbBalance < 0
-                                            ? 'bg-rose-100 text-rose-700'
-                                            : 'bg-slate-100 text-slate-600'
-                                }`}
-                            >
-                                Saldo: {monthFbBalance > 0 ? `+${monthFbBalance.toFixed(1)}` : monthFbBalance.toFixed(1)} pts
-                            </span>
-                        </div>
-                        <div className="space-y-1.5">
-                            {visibleFbs.slice(0, 6).map(fb => {
-                                const cat = getFeedbackCategoryMeta(fb.category);
-                                const dt = formatDateTimeBR(fb.createdAt);
-                                const isElogio = fb.type === 'elogio';
-                                return (
-                                    <div
-                                        key={fb.id}
-                                        className={`p-2.5 rounded-xl border text-xs space-y-1.5 ${
-                                            isElogio
-                                                ? 'bg-emerald-50/80 border-emerald-200'
-                                                : 'bg-rose-50/80 border-rose-200'
-                                        }`}
-                                    >
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span className={`font-black ${isElogio ? 'text-emerald-900' : 'text-rose-900'}`}>
-                                                {isElogio ? '🌟 Elogio' : '⚠️ Ponto de Atenção'} • {cat.emoji} {cat.label}
-                                            </span>
-                                            <span
-                                                className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
-                                                    isElogio ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
-                                                }`}
-                                            >
-                                                {fb.points > 0 ? `+${fb.points.toFixed(1)}` : fb.points.toFixed(1)}
-                                            </span>
-                                        </div>
-                                        <p className="text-[11px] text-slate-700 font-semibold leading-snug whitespace-normal break-words">
-                                            {fb.description}
-                                        </p>
-                                        <div className="flex items-center justify-between gap-2 pt-0.5">
-                                            <span className="text-[10px] text-slate-400 font-semibold">
-                                                {dt.date} às {dt.time}
-                                            </span>
-                                            {!fb.acknowledgedAt ? (
-                                                <button
-                                                    type="button"
-                                                    onClick={async () => {
-                                                        const updated = await acknowledgeDailyFeedback(fb.id);
-                                                        setMyDailyFeedbacks(updated.filter(x => x.employeeId === employee.id));
-                                                    }}
-                                                    className="px-2.5 py-1 rounded-lg bg-[#0F3F5C] text-white text-[10px] font-black uppercase active:scale-95 cursor-pointer"
-                                                >
-                                                    👍 OK, Ciente
-                                                </button>
-                                            ) : (
-                                                <span className="text-[10px] font-black text-emerald-700">✅ Ciente</span>
-                                            )}
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                );
-            })()}
 
             {/* Alerta de Pendências Kaizen */}
             {pendingTasksCount > 0 && (
@@ -5233,9 +5189,9 @@ const EmployeeSelfDashboard: React.FC<{
                         </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                        {monthlyChaEvals.some(ev => !ev.acknowledgedAt) && (
+                        {(monthlyChaEvals.some(ev => !ev.acknowledgedAt) || myDailyFeedbacks.some(f => !f.acknowledgedAt)) && (
                             <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black uppercase animate-pulse">
-                                🔔 Ler
+                                🔔 Novo
                             </span>
                         )}
                         <span className="text-lg font-black text-slate-300">›</span>
@@ -5423,6 +5379,11 @@ const EmployeeSelfDashboard: React.FC<{
                 <EmployeeChaEvolutionModal
                     employee={employee}
                     evaluations={monthlyChaEvals}
+                    dailyFeedbacks={myDailyFeedbacks}
+                    onAcknowledgeFeedback={async (id) => {
+                        const updated = await acknowledgeDailyFeedback(id);
+                        setMyDailyFeedbacks(updated.filter(x => x.employeeId === employee.id));
+                    }}
                     onClose={() => setIsChaModalOpen(false)}
                     onAcknowledged={(updatedMine) => {
                         setMonthlyChaEvals(updatedMine);
