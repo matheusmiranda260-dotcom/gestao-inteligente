@@ -40,6 +40,7 @@ import QualitySGQManager from './components/QualitySGQManager';
 import StatisticalControlManager from './components/StatisticalControlManager';
 import EpiRequestsManager from './components/EpiRequestsManager';
 import { loadEpiRequests } from './services/epiRequestService';
+import { loadAttitudeActions, getCategoryMeta } from './services/attitudeActionService';
 import ShiftMotivationPrompt from './components/ShiftMotivationPrompt';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
 import DowntimeConfigManager from './components/DowntimeConfigManager';
@@ -137,6 +138,12 @@ const App: React.FC = () => {
         latestRequester?: string;
     }>({ count: 0, urgentCount: 0, epiCount: 0, partCount: 0 });
     const prevPendingReqCountRef = useRef<number | null>(null);
+    const [pendingAttitudeInfo, setPendingAttitudeInfo] = useState<{
+        count: number;
+        latestSender?: string;
+        latestLabel?: string;
+    }>({ count: 0 });
+    const prevPendingAttCountRef = useRef<number | null>(null);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isPcpFullscreen, setIsPcpFullscreen] = useState<boolean>(() => {
         return localStorage.getItem('pcp_fullscreen_mode') === 'true';
@@ -4558,7 +4565,10 @@ const App: React.FC = () => {
         let cancelled = false;
         const syncPendingRequests = async () => {
             try {
-                const all = await loadEpiRequests();
+                const [all, allAtt] = await Promise.all([
+                    loadEpiRequests(),
+                    loadAttitudeActions(),
+                ]);
                 if (cancelled) return;
                 const pending = all.filter(r => r.status === 'pendente');
                 const urgentCount = pending.filter(r => r.priority === 'Urgente').length;
@@ -4583,6 +4593,22 @@ const App: React.FC = () => {
                     latestItem: latest ? `${latest.quantity}x ${latest.item}` : undefined,
                     latestRequester: latest?.employeeName,
                 });
+
+                const pendingAtt = allAtt.filter(a => a.status === 'pendente');
+                const latestAtt = pendingAtt[0];
+                const latestAttCat = latestAtt ? getCategoryMeta(latestAtt.category) : null;
+                if (prevPendingAttCountRef.current !== null && pendingAtt.length > prevPendingAttCountRef.current && latestAtt) {
+                    showNotification(
+                        `🌟 Nova Melhoria/5S: ${latestAtt.employeeName} enviou ${latestAttCat?.label || 'ação'} para validar!`,
+                        'success'
+                    );
+                }
+                prevPendingAttCountRef.current = pendingAtt.length;
+                setPendingAttitudeInfo({
+                    count: pendingAtt.length,
+                    latestSender: latestAtt?.employeeName,
+                    latestLabel: latestAttCat ? `${latestAttCat.emoji} ${latestAttCat.label}` : undefined,
+                });
             } catch {
                 // ignore
             }
@@ -4595,6 +4621,13 @@ const App: React.FC = () => {
             .on(
                 'postgres_changes',
                 { event: '*', schema: 'public', table: 'pcp_shift_config', filter: 'id=eq.epi_requests_v1' },
+                () => {
+                    syncPendingRequests();
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'pcp_shift_config', filter: 'id=eq.employee_attitude_actions_v1' },
                 () => {
                     syncPendingRequests();
                 }
@@ -4661,6 +4694,22 @@ const App: React.FC = () => {
                         </div>
 
                         <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+                            {isGestorUser && pendingAttitudeInfo.count > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        try { sessionStorage.setItem('msm_people_open_tab', 'cha'); } catch { }
+                                        setPage('peopleManagement');
+                                    }}
+                                    title={`${pendingAttitudeInfo.count} melhoria(s) / 5S aguardando validação para somar pontos na Atitude`}
+                                    className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wide shadow-sm transition cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white animate-pulse"
+                                >
+                                    <span>🌟</span>
+                                    <span>
+                                        {pendingAttitudeInfo.count} 5S
+                                    </span>
+                                </button>
+                            )}
                             {isGestorUser && pendingRequestsInfo.count > 0 && (
                                 <button
                                     type="button"
@@ -4686,6 +4735,38 @@ const App: React.FC = () => {
                         </div>
                     </header>
                 )}
+                {/* Faixa de Alerta no Dashboard / Quadro PCP quando houver Melhorias/5S aguardando validação */}
+                {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && pendingAttitudeInfo.count > 0 && (
+                    <div className="no-print px-4 pt-3">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                try { sessionStorage.setItem('msm_people_open_tab', 'cha'); } catch { }
+                                setPage('peopleManagement');
+                            }}
+                            className="w-full rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-left shadow-sm border bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-950 transition cursor-pointer"
+                        >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="text-lg shrink-0 animate-bounce">🌟</span>
+                                <div className="min-w-0 text-xs sm:text-sm">
+                                    <span className="font-black uppercase">
+                                        {pendingAttitudeInfo.count}{' '}
+                                        {pendingAttitudeInfo.count === 1 ? 'Melhoria / 5S para Validar' : 'Melhorias / 5S para Validar'}
+                                    </span>
+                                    {pendingAttitudeInfo.latestSender && (
+                                        <span className="hidden sm:inline text-xs font-semibold opacity-85 ml-2">
+                                            — Última: <strong>{pendingAttitudeInfo.latestSender}</strong> ({pendingAttitudeInfo.latestLabel})
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                            <span className="px-3 py-1 rounded-lg text-xs font-black uppercase shrink-0 bg-emerald-600 text-white">
+                                Validar ›
+                            </span>
+                        </button>
+                    </div>
+                )}
+
                 {/* Faixa de Alerta no Dashboard / Quadro PCP quando houver requisições pendentes */}
                 {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && pendingRequestsInfo.count > 0 && (
                     <div className="no-print px-4 pt-3">

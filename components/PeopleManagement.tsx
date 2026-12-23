@@ -5970,7 +5970,18 @@ const PeopleManagement: React.FC<PeopleManagementProps> = ({ setPage, currentUse
     const [absences, setAbsences] = useState<EmployeeAbsence[]>([]);
     const [vacations, setVacations] = useState<EmployeeVacation[]>([]);
     const [selectedEmployee, setSelectedEmployee] = useState<{ emp: Employee, tab?: any } | null>(null);
-    const [viewMode, setViewMode] = useState<'dashboard' | 'cards' | 'orgChart' | 'cha' | 'messages'>('dashboard');
+    const [viewMode, setViewMode] = useState<'dashboard' | 'cards' | 'orgChart' | 'cha' | 'messages'>(() => {
+        try {
+            const target = sessionStorage.getItem('msm_people_open_tab');
+            if (target === 'cha') {
+                sessionStorage.removeItem('msm_people_open_tab');
+                return 'cha';
+            }
+        } catch {
+            // ignore
+        }
+        return 'dashboard';
+    });
     const [orgUnits, setOrgUnits] = useState<OrgUnit[]>([]);
     const [orgPositions, setOrgPositions] = useState<OrgPosition[]>([]);
 
