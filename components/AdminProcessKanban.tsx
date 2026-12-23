@@ -412,17 +412,23 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
 
     // Linhas (Swimlanes) por Máquina
     const machineLanes = useMemo(() => {
-        const defaultLanes: { name: string; sector: AdminMachineSector; accent: string; alwaysShow: boolean }[] = [
-            { name: 'Trefila 1', sector: 'Trefila', accent: 'border-l-sky-500', alwaysShow: true },
-            { name: 'Trefila 2', sector: 'Trefila', accent: 'border-l-sky-400', alwaysShow: false },
-            { name: 'Treliça 1', sector: 'Treliça', accent: 'border-l-indigo-500', alwaysShow: true },
-            { name: 'Treliça 2', sector: 'Treliça', accent: 'border-l-indigo-400', alwaysShow: true },
-            { name: 'Malha 1', sector: 'Malha', accent: 'border-l-purple-500', alwaysShow: true },
-            { name: 'Malha 2', sector: 'Malha', accent: 'border-l-purple-400', alwaysShow: false },
+        const defaultLanes: {
+            name: string;
+            sector: AdminMachineSector;
+            gradient: string;
+            icon: string;
+            alwaysShow: boolean;
+        }[] = [
+            { name: 'Trefila 1', sector: 'Trefila', gradient: 'from-[#1B3B59] to-[#2F6487]', icon: '⚙️', alwaysShow: true },
+            { name: 'Trefila 2', sector: 'Trefila', gradient: 'from-[#0F4C75] to-[#3282B8]', icon: '⚙️', alwaysShow: false },
+            { name: 'Treliça 1', sector: 'Treliça', gradient: 'from-[#6366F1] to-[#A855F7]', icon: '🏗️', alwaysShow: true },
+            { name: 'Treliça 2', sector: 'Treliça', gradient: 'from-[#3B82F6] to-[#6366F1]', icon: '🏗️', alwaysShow: true },
+            { name: 'Malha 1', sector: 'Malha', gradient: 'from-[#EC4899] to-[#F97316]', icon: '▦', alwaysShow: true },
+            { name: 'Malha 2', sector: 'Malha', gradient: 'from-[#DB2777] to-[#EA580C]', icon: '▦', alwaysShow: false },
         ];
 
         const activeMachineNames = new Set(
-            filteredCards.map((c) => (c.machineLabel || `${c.sector} 1`).trim())
+            filteredCards.map((c) => getCardMachineLaneName(c))
         );
 
         return defaultLanes.filter((lane) => {
@@ -461,14 +467,18 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     };
 
     return (
-        <div className="space-y-4 pb-8">
-            {/* Header Banner */}
-            <div className="bg-gradient-to-r from-[#0A2A3D] via-[#0F3F5C] to-[#145374] rounded-2xl p-4 sm:p-5 text-white shadow-lg">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <span className="px-2.5 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/40 text-cyan-200 text-[10px] font-black uppercase tracking-wider">
-                                Kanban Ponta a Ponta • Trefila • Treliça • Malha
+        <div className="space-y-3 pb-6">
+            {/* Header Banner Enxuto */}
+            <div className="bg-gradient-to-r from-[#0A2A3D] via-[#0F3F5C] to-[#145374] rounded-2xl px-4 py-3 text-white shadow-md">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <h1 className="text-base sm:text-lg font-black tracking-tight flex items-center gap-2 !text-white">
+                                <span>📋</span>
+                                <span>Processos ADM</span>
+                            </h1>
+                            <span className="px-2 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/30 text-cyan-200 text-[9px] font-black uppercase tracking-wider">
+                                Trefila • Treliça • Malha
                             </span>
                             {saving && (
                                 <span className="text-[11px] font-bold text-amber-300 animate-pulse">
@@ -476,20 +486,16 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                 </span>
                             )}
                         </div>
-                        <h1 className="text-xl sm:text-2xl font-black tracking-tight mt-1 flex items-center gap-2 !text-white">
-                            <span>📋</span>
-                            <span>Processos ADM — Ciclo Completo da OP</span>
-                        </h1>
-                        <p className="text-xs sm:text-sm text-sky-100/85 mt-0.5">
+                        <p className="text-[11px] text-sky-100/80 truncate mt-0.5">
                             Recebimento (Samuel) → MSM → Máquina → Em Produção → Fechamento → Merco → PCP → Baixa MSM → Arquivo
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                             type="button"
                             onClick={() => setIsNewModalOpen(true)}
-                            className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm shadow-md flex items-center gap-2 transition cursor-pointer"
+                            className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-sm flex items-center gap-1.5 transition cursor-pointer"
                         >
                             <span>➕</span>
                             <span>Receber Nova OP (Samuel)</span>
@@ -497,7 +503,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         <button
                             type="button"
                             onClick={() => setShowCutoffConfig((v) => !v)}
-                            className="px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                            className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-[11px] flex items-center gap-1.5 transition cursor-pointer"
                             title="Definir a partir de qual data puxar OPs finalizadas automaticamente"
                         >
                             <span>📅</span>
@@ -507,7 +513,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                 </div>
 
                 {showCutoffConfig && (
-                    <div className="mt-3 pt-3 border-t border-white/15 flex flex-wrap items-center gap-3 text-xs">
+                    <div className="mt-2.5 pt-2.5 border-t border-white/15 flex flex-wrap items-center gap-3 text-xs">
                         <span className="text-sky-100 font-semibold">
                             Puxar OPs finalizadas automaticamente a partir de:
                         </span>
@@ -523,65 +529,65 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                     </div>
                 )}
 
-                {/* KPI Strip */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4">
+                {/* KPI Strip Compacto */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2.5">
                     <button
                         type="button"
                         onClick={() => setPhaseFilter(phaseFilter === 'abertura' ? 'all' : 'abertura')}
-                        className={`rounded-xl p-3 text-left border transition cursor-pointer ${
+                        className={`rounded-xl px-3 py-2 text-left border transition cursor-pointer flex items-center justify-between ${
                             phaseFilter === 'abertura'
-                                ? 'bg-sky-500/35 border-sky-300 ring-2 ring-sky-300/60'
+                                ? 'bg-sky-500/35 border-sky-300 ring-1 ring-sky-300/60'
                                 : 'bg-white/10 border-white/15 hover:bg-white/15'
                         }`}
                     >
-                        <div className="text-[10px] font-black uppercase tracking-wider text-sky-200">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-sky-200">
                             📩 Abertura (1–3)
-                        </div>
-                        <div className="text-2xl font-black mt-0.5">{kpis.abertura}</div>
+                        </span>
+                        <span className="text-lg font-black">{kpis.abertura}</span>
                     </button>
                     <button
                         type="button"
                         onClick={() => setPhaseFilter(phaseFilter === 'producao' ? 'all' : 'producao')}
-                        className={`rounded-xl p-3 text-left border transition cursor-pointer ${
+                        className={`rounded-xl px-3 py-2 text-left border transition cursor-pointer flex items-center justify-between ${
                             phaseFilter === 'producao'
-                                ? 'bg-violet-500/35 border-violet-300 ring-2 ring-violet-300/60'
+                                ? 'bg-violet-500/35 border-violet-300 ring-1 ring-violet-300/60'
                                 : 'bg-white/10 border-white/15 hover:bg-white/15'
                         }`}
                     >
-                        <div className="text-[10px] font-black uppercase tracking-wider text-violet-200">
-                            ⚙️ Em Produção (4)
-                        </div>
-                        <div className="text-2xl font-black mt-0.5">{kpis.producao}</div>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-violet-200">
+                            ⚙️ Produção (4)
+                        </span>
+                        <span className="text-lg font-black">{kpis.producao}</span>
                     </button>
                     <button
                         type="button"
                         onClick={() => setPhaseFilter(phaseFilter === 'fechamento' ? 'all' : 'fechamento')}
-                        className={`rounded-xl p-3 text-left border transition cursor-pointer ${
+                        className={`rounded-xl px-3 py-2 text-left border transition cursor-pointer flex items-center justify-between ${
                             phaseFilter === 'fechamento'
-                                ? 'bg-amber-500/35 border-amber-300 ring-2 ring-amber-300/60'
+                                ? 'bg-amber-500/35 border-amber-300 ring-1 ring-amber-300/60'
                                 : kpis.fechamento > 0
                                     ? 'bg-amber-500/20 border-amber-300/60 hover:bg-amber-500/30'
                                     : 'bg-white/10 border-white/15 hover:bg-white/15'
                         }`}
                     >
-                        <div className="text-[10px] font-black uppercase tracking-wider text-amber-200">
-                            📊 Fechamento ADM (5–9)
-                        </div>
-                        <div className="text-2xl font-black mt-0.5">{kpis.fechamento}</div>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-amber-200">
+                            📊 Fechamento (5–9)
+                        </span>
+                        <span className="text-lg font-black">{kpis.fechamento}</span>
                     </button>
                     <button
                         type="button"
                         onClick={() => setPhaseFilter(phaseFilter === 'concluido' ? 'all' : 'concluido')}
-                        className={`rounded-xl p-3 text-left border transition cursor-pointer ${
+                        className={`rounded-xl px-3 py-2 text-left border transition cursor-pointer flex items-center justify-between ${
                             phaseFilter === 'concluido'
-                                ? 'bg-emerald-500/35 border-emerald-300 ring-2 ring-emerald-300/60'
+                                ? 'bg-emerald-500/35 border-emerald-300 ring-1 ring-emerald-300/60'
                                 : 'bg-white/10 border-white/15 hover:bg-white/15'
                         }`}
                     >
-                        <div className="text-[10px] font-black uppercase tracking-wider text-emerald-200">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-emerald-200">
                             ✅ Zeradas (10)
-                        </div>
-                        <div className="text-2xl font-black mt-0.5">{kpis.concluido}</div>
+                        </span>
+                        <span className="text-lg font-black">{kpis.concluido}</span>
                     </button>
                 </div>
             </div>
@@ -681,253 +687,198 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                     Carregando quadro Processos ADM...
                 </div>
             ) : viewMode === 'lanes' ? (
-                /* MODO LINHAS POR MÁQUINA (SWIMLANES — estilo PCP, empurrando da esquerda para a direita) */
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                    <div className="overflow-x-auto">
-                        <div className="min-w-max">
-                            {/* Cabeçalho fixo das Etapas */}
-                            <div className="flex border-b-2 border-slate-200 bg-slate-100">
-                                <div className="sticky left-0 z-20 w-[140px] sm:w-[160px] shrink-0 bg-[#0A2A3D] text-white px-3 py-2.5 flex items-center justify-between border-r border-slate-700">
-                                    <span className="text-[11px] font-black uppercase tracking-wider">🏭 Máquina</span>
-                                    <span className="text-[10px] text-cyan-300 font-bold">Linha ›</span>
-                                </div>
-                                {visibleStages.map((stage) => {
-                                    const colTotal = filteredCards.filter((c) => c.stage === stage.id).length;
-                                    return (
-                                        <div
-                                            key={stage.id}
-                                            className={`w-[225px] sm:w-[240px] shrink-0 ${stage.headerBg} text-white px-2.5 py-2 border-r border-white/20 flex items-center justify-between gap-1.5`}
-                                        >
-                                            <div className="min-w-0 flex items-center gap-1.5">
-                                                <span className="text-sm shrink-0">{stage.emoji}</span>
-                                                <div className="min-w-0">
-                                                    <div className="text-[9px] font-black uppercase tracking-wider opacity-80 leading-none">
-                                                        Etapa {stage.order}/10
-                                                    </div>
-                                                    <div className="text-[11px] font-black truncate mt-0.5">
-                                                        {stage.label}
-                                                    </div>
-                                                </div>
+                /* MODO LINHAS POR MÁQUINA ENXUTO — Uma OP ao lado da outra, máquina fixa à esquerda */
+                <div className="space-y-2.5">
+                    {machineLanes.map((lane) => {
+                        const visibleStageIds = new Set(visibleStages.map((s) => s.id));
+                        const laneCards = filteredCards
+                            .filter((c) => getCardMachineLaneName(c) === lane.name && visibleStageIds.has(c.stage))
+                            .sort((a, b) => STAGE_INDEX_MAP[a.stage] - STAGE_INDEX_MAP[b.stage]);
+                        const activeCount = laneCards.filter((c) => c.stage !== 'concluido').length;
+                        const isOperating = laneCards.some((c) => c.stage === 'em_producao');
+
+                        return (
+                            <div
+                                key={lane.name}
+                                className="bg-white rounded-2xl border border-slate-200 shadow-sm flex items-stretch overflow-hidden"
+                            >
+                                {/* Bloco Fixo da Máquina à Esquerda */}
+                                <div
+                                    className={`w-[138px] sm:w-[175px] shrink-0 bg-gradient-to-br ${lane.gradient} text-white p-3 sm:p-3.5 flex flex-col justify-between gap-2`}
+                                >
+                                    <div className="flex items-start justify-between gap-1">
+                                        <div className="min-w-0">
+                                            <div className="text-sm sm:text-base font-black tracking-tight uppercase leading-tight">
+                                                {lane.name}
                                             </div>
-                                            <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-white/25 text-white text-[11px] font-black flex items-center justify-center shrink-0">
-                                                {colTotal}
-                                            </span>
+                                            <div className="text-[11px] font-semibold text-white/85 mt-0.5">
+                                                {activeCount} {activeCount === 1 ? 'OP' : 'OPs'} •{' '}
+                                                {isOperating ? 'Operando' : activeCount > 0 ? 'Ativa' : 'Livre'}
+                                            </div>
                                         </div>
-                                    );
-                                })}
-                            </div>
-
-                            {/* Linhas por Máquina */}
-                            {machineLanes.map((lane, laneIdx) => {
-                                const laneCards = filteredCards.filter((c) => getCardMachineLaneName(c) === lane.name);
-                                const activeCount = laneCards.filter((c) => c.stage !== 'concluido').length;
-
-                                return (
-                                    <div
-                                        key={lane.name}
-                                        className={`flex border-b border-slate-200 ${
-                                            laneIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'
-                                        }`}
+                                        <span className="text-lg opacity-80 shrink-0">{lane.icon}</span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => openNewModalForMachine(lane.sector, lane.name)}
+                                        className="w-full py-1 px-2 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[10px] font-black uppercase tracking-wide transition cursor-pointer text-center"
                                     >
-                                        {/* Coluna fixa da Máquina */}
-                                        <div
-                                            className={`sticky left-0 z-10 w-[140px] sm:w-[160px] shrink-0 px-3 py-3 border-r-2 border-slate-200 border-l-4 ${lane.accent} ${
-                                                laneIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50'
-                                            } flex flex-col justify-between gap-2`}
-                                        >
-                                            <div>
-                                                <div className="text-xs sm:text-sm font-black text-slate-900 leading-tight">
-                                                    {lane.name}
-                                                </div>
-                                                <div className="mt-1 flex items-center gap-1">
-                                                    <span
-                                                        className={`text-[10px] font-black px-1.5 py-0.5 rounded-full ${
-                                                            activeCount > 0
-                                                                ? 'bg-sky-100 text-sky-800'
-                                                                : 'bg-slate-100 text-slate-500'
-                                                        }`}
-                                                    >
-                                                        {activeCount} {activeCount === 1 ? 'OP ativa' : 'OPs ativas'}
-                                                    </span>
-                                                </div>
-                                            </div>
+                                        + Receber OP
+                                    </button>
+                                </div>
+
+                                {/* Cards em Linha Horizontal (uma OP ao lado da outra) */}
+                                <div className="flex-1 overflow-x-auto p-2.5 bg-slate-50/50">
+                                    {laneCards.length === 0 ? (
+                                        <div className="h-full min-h-[92px] flex items-center justify-between px-4 rounded-xl border border-dashed border-slate-200 bg-white/70 text-xs font-semibold text-slate-400">
+                                            <span>Nenhuma OP neste filtro para {lane.name}</span>
                                             <button
                                                 type="button"
                                                 onClick={() => openNewModalForMachine(lane.sector, lane.name)}
-                                                className="w-full py-1 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-black transition cursor-pointer text-center"
+                                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black cursor-pointer"
                                             >
-                                                + Receber OP
+                                                + Adicionar
                                             </button>
                                         </div>
+                                    ) : (
+                                        <div className="flex items-stretch gap-2.5 min-w-max">
+                                            {laneCards.map((card) => {
+                                                const stageDef =
+                                                    ADMIN_PROCESS_STAGES.find((s) => s.id === card.stage) ||
+                                                    ADMIN_PROCESS_STAGES[0];
+                                                const waiting = formatTimeWaiting(card.stageEnteredAt);
+                                                const nextStage = getNextStage(card.stage);
+                                                const prevStage = getPrevStage(card.stage);
+                                                const nextDef = nextStage
+                                                    ? ADMIN_PROCESS_STAGES.find((s) => s.id === nextStage)
+                                                    : null;
 
-                                        {/* Células das Etapas na Linha */}
-                                        {visibleStages.map((stage) => {
-                                            const cellKey = `${lane.name}::${stage.id}`;
-                                            const cellCards = laneCards.filter((c) => c.stage === stage.id);
-                                            const isOver = dragOverCell === cellKey;
-
-                                            return (
-                                                <div
-                                                    key={stage.id}
-                                                    onDragOver={(e) => {
-                                                        e.preventDefault();
-                                                        if (dragOverCell !== cellKey) setDragOverCell(cellKey);
-                                                    }}
-                                                    onDragLeave={() => {
-                                                        if (dragOverCell === cellKey) setDragOverCell(null);
-                                                    }}
-                                                    onDrop={(e) => {
-                                                        e.preventDefault();
-                                                        handleDropOnStage(stage.id);
-                                                    }}
-                                                    className={`w-[225px] sm:w-[240px] shrink-0 p-2 border-r border-slate-200/80 min-h-[118px] space-y-2 transition ${
-                                                        isOver ? 'bg-sky-100/80 ring-2 ring-inset ring-sky-400' : ''
-                                                    }`}
-                                                >
-                                                    {cellCards.length === 0 ? (
-                                                        <div className="h-full min-h-[96px] flex items-center justify-center text-slate-300 text-lg select-none">
-                                                            →
-                                                        </div>
-                                                    ) : (
-                                                        cellCards.map((card) => {
-                                                            const waiting = formatTimeWaiting(card.stageEnteredAt);
-                                                            const nextStage = getNextStage(card.stage);
-                                                            const prevStage = getPrevStage(card.stage);
-                                                            const nextDef = nextStage
-                                                                ? ADMIN_PROCESS_STAGES.find((s) => s.id === nextStage)
-                                                                : null;
-
-                                                            return (
-                                                                <div
-                                                                    key={card.id}
-                                                                    draggable
-                                                                    onDragStart={() => setDraggedCardId(card.id)}
-                                                                    onDragEnd={() => {
-                                                                        setDraggedCardId(null);
-                                                                        setDragOverCell(null);
-                                                                    }}
-                                                                    className={`bg-white rounded-xl border p-2.5 shadow-sm hover:shadow-md transition flex flex-col gap-1.5 cursor-grab active:cursor-grabbing ${
-                                                                        card.stage !== 'concluido' && waiting.severity === 'late'
-                                                                            ? 'border-rose-300 ring-1 ring-rose-200'
-                                                                            : card.stage !== 'concluido' && waiting.severity === 'warn'
-                                                                                ? 'border-amber-300'
-                                                                                : 'border-slate-200'
-                                                                    }`}
+                                                return (
+                                                    <div
+                                                        key={card.id}
+                                                        className={`w-[255px] sm:w-[270px] shrink-0 bg-white rounded-xl border p-2.5 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-2 ${
+                                                            card.stage !== 'concluido' && waiting.severity === 'late'
+                                                                ? 'border-rose-300 ring-1 ring-rose-200'
+                                                                : card.stage !== 'concluido' && waiting.severity === 'warn'
+                                                                    ? 'border-amber-300'
+                                                                    : 'border-slate-200'
+                                                        }`}
+                                                    >
+                                                        <div>
+                                                            {/* Badge da Etapa + Tempo */}
+                                                            <div className="flex items-center justify-between gap-1.5 mb-1.5">
+                                                                <span
+                                                                    className={`px-2 py-0.5 rounded-md text-[10px] font-black truncate ${stageDef.badgeBg}`}
+                                                                    title={`ETAPA ${stageDef.order}/10 - ${stageDef.label}`}
                                                                 >
-                                                                    {/* OP + Tempo */}
-                                                                    <div className="flex items-center justify-between gap-1">
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setDetailCard(card)}
-                                                                            className="text-xs font-black text-slate-900 hover:text-sky-700 truncate cursor-pointer"
-                                                                        >
-                                                                            OP #{card.orderNumber}
-                                                                        </button>
-                                                                        {card.stage !== 'concluido' && (
-                                                                            <span
-                                                                                className={`text-[9px] font-black px-1.5 py-0.5 rounded shrink-0 ${
-                                                                                    waiting.severity === 'late'
-                                                                                        ? 'bg-rose-100 text-rose-700 animate-pulse'
-                                                                                        : waiting.severity === 'warn'
-                                                                                            ? 'bg-amber-100 text-amber-800'
-                                                                                            : 'bg-slate-100 text-slate-500'
-                                                                                }`}
-                                                                            >
-                                                                                ⏱ {waiting.text}
-                                                                            </span>
-                                                                        )}
-                                                                    </div>
-
-                                                                    {/* Produto + Código + Qtd */}
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => setDetailCard(card)}
-                                                                        className="text-left cursor-pointer"
+                                                                    ETAPA {stageDef.order}/10 - {stageDef.label}
+                                                                </span>
+                                                                {card.stage !== 'concluido' && (
+                                                                    <span
+                                                                        className={`text-[9px] font-black px-1.5 py-0.5 rounded shrink-0 ${
+                                                                            waiting.severity === 'late'
+                                                                                ? 'bg-rose-100 text-rose-700 animate-pulse'
+                                                                                : waiting.severity === 'warn'
+                                                                                    ? 'bg-amber-100 text-amber-800'
+                                                                                    : 'bg-slate-100 text-slate-500'
+                                                                        }`}
                                                                     >
-                                                                        {card.sector === 'Trefila' && card.inputProductLabel ? (
-                                                                            <div className="space-y-0.5 text-[10px] leading-tight">
-                                                                                <div className="text-slate-600 font-semibold truncate">
-                                                                                    <span className="font-black">E:</span>{' '}
-                                                                                    {card.inputProductCode ? `[${card.inputProductCode}] ` : ''}
-                                                                                    {card.inputProductLabel}
-                                                                                </div>
-                                                                                <div className="text-sky-900 font-bold truncate">
-                                                                                    <span className="font-black text-sky-600">S:</span>{' '}
-                                                                                    {card.productCode ? `[${card.productCode}] ` : ''}
-                                                                                    {card.productLabel}
-                                                                                </div>
-                                                                            </div>
-                                                                        ) : (
-                                                                            <div className="text-[11px] font-semibold text-slate-600 line-clamp-2 leading-tight">
-                                                                                {card.productCode && (
-                                                                                    <span className="inline-block px-1 rounded bg-slate-200 text-slate-800 text-[9px] font-black mr-1">
-                                                                                        {card.productCode}
-                                                                                    </span>
-                                                                                )}
-                                                                                {card.productLabel}
-                                                                            </div>
-                                                                        )}
-                                                                        {card.quantityLabel && (
-                                                                            <div className="mt-1 text-[10px] font-extrabold text-slate-700">
-                                                                                📦 {card.quantityLabel}
-                                                                            </div>
-                                                                        )}
-                                                                    </button>
+                                                                        {waiting.text}
+                                                                    </span>
+                                                                )}
+                                                            </div>
 
-                                                                    {/* Botões Empurrar pra Frente */}
-                                                                    <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-100">
-                                                                        <div className="flex items-center gap-1">
-                                                                            {prevStage && (
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() => handleMoveCard(card, prevStage)}
-                                                                                    className="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-black cursor-pointer"
-                                                                                    title="Voltar etapa"
-                                                                                >
-                                                                                    ‹
-                                                                                </button>
-                                                                            )}
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => setDetailCard(card)}
-                                                                                className="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold cursor-pointer"
-                                                                                title="Histórico e detalhes"
-                                                                            >
-                                                                                📜
-                                                                            </button>
+                                                            {/* OP + Qtd + Produto */}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setDetailCard(card)}
+                                                                className="w-full text-left group cursor-pointer"
+                                                            >
+                                                                <div className="flex items-center justify-between gap-2">
+                                                                    <span className="text-sm font-black text-slate-900 group-hover:text-sky-700 truncate">
+                                                                        OP #{card.orderNumber}
+                                                                    </span>
+                                                                    {card.quantityLabel && (
+                                                                        <span className="text-[11px] font-extrabold text-slate-600 shrink-0">
+                                                                            {card.quantityLabel}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+
+                                                                {card.sector === 'Trefila' && card.inputProductLabel ? (
+                                                                    <div className="mt-0.5 space-y-0.5 text-[10px] leading-tight">
+                                                                        <div className="text-slate-600 font-semibold truncate">
+                                                                            <span className="font-black">E:</span>{' '}
+                                                                            {card.inputProductCode ? `[${card.inputProductCode}] ` : ''}
+                                                                            {card.inputProductLabel}
                                                                         </div>
-
-                                                                        {nextStage && nextDef ? (
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleMoveCard(card, nextStage)}
-                                                                                className={`flex-1 px-2 py-1 rounded-lg text-[10px] font-black text-white shadow-sm transition cursor-pointer truncate ${
-                                                                                    nextStage === 'concluido'
-                                                                                        ? 'bg-emerald-600 hover:bg-emerald-500'
-                                                                                        : 'bg-[#0F3F5C] hover:bg-[#145374]'
-                                                                                }`}
-                                                                                title={`Empurrar para: ${nextDef.label}`}
-                                                                            >
-                                                                                {nextDef.shortLabel} ›
-                                                                            </button>
-                                                                        ) : (
-                                                                            <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                                                                                ✅ Zerada
+                                                                        <div className="text-sky-900 font-bold truncate">
+                                                                            <span className="font-black text-sky-600">S:</span>{' '}
+                                                                            {card.productCode ? `[${card.productCode}] ` : ''}
+                                                                            {card.productLabel}
+                                                                        </div>
+                                                                    </div>
+                                                                ) : (
+                                                                    <div className="text-[11px] font-semibold text-slate-500 truncate mt-0.5">
+                                                                        {card.productCode && (
+                                                                            <span className="font-black text-slate-700 mr-1">
+                                                                                [{card.productCode}]
                                                                             </span>
                                                                         )}
+                                                                        {card.productLabel}
                                                                     </div>
-                                                                </div>
-                                                            );
-                                                        })
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
+                                                                )}
+                                                            </button>
+                                                        </div>
+
+                                                        {/* Rodapé: Voltar, Histórico e Botão Principal de Avançar */}
+                                                        <div className="flex items-center gap-1.5 pt-1.5 border-t border-slate-100">
+                                                            {prevStage && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleMoveCard(card, prevStage)}
+                                                                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-black transition cursor-pointer"
+                                                                    title="Voltar etapa"
+                                                                >
+                                                                    ‹
+                                                                </button>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setDetailCard(card)}
+                                                                className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold transition cursor-pointer"
+                                                                title="Ver histórico e observações"
+                                                            >
+                                                                📜
+                                                            </button>
+                                                            {nextStage && nextDef ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleMoveCard(card, nextStage)}
+                                                                    className={`flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-black text-white shadow-sm transition cursor-pointer truncate ${
+                                                                        nextStage === 'concluido'
+                                                                            ? 'bg-emerald-600 hover:bg-emerald-500'
+                                                                            : 'bg-[#0F3F5C] hover:bg-[#145374]'
+                                                                    }`}
+                                                                    title={`Avançar para: ${nextDef.label}`}
+                                                                >
+                                                                    {nextDef.emoji} {nextDef.shortLabel} ›
+                                                                </button>
+                                                            ) : (
+                                                                <span className="flex-1 text-center text-[11px] font-black text-emerald-700 bg-emerald-50 py-1 rounded-lg">
+                                                                    ✅ OP Zerada
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
                 </div>
             ) : (
                 <div className="overflow-x-auto pb-4">
