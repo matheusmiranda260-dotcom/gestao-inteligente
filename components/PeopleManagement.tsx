@@ -4516,13 +4516,25 @@ const EmployeeSelfDashboard: React.FC<{
             .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')));
 
         const periodMap: Record<string, number> = {};
+        let nextAcqDate: Date | null = null;
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
         if (employee.admissionDate) {
             const parts = employee.admissionDate.split('T')[0].split('-');
             if (parts.length === 3) {
                 const admDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-                const completedYears = Math.floor((Date.now() - admDate.getTime()) / (1000 * 60 * 60 * 24 * 365.25));
-                for (let i = 0; i < completedYears; i++) {
-                    periodMap[String(admDate.getFullYear() + i)] = 0;
+                if (today.getTime() >= admDate.getTime()) {
+                    let y = admDate.getFullYear();
+                    while (new Date(y, admDate.getMonth(), admDate.getDate()).getTime() <= today.getTime()) {
+                        const clt = getCltPeriodInfo(employee.admissionDate, String(y));
+                        if (clt.isAcquired) {
+                            periodMap[String(y)] = 0;
+                        } else if (clt.acqEnd) {
+                            nextAcqDate = clt.acqEnd;
+                        }
+                        y++;
+                    }
                 }
             }
         }
@@ -4535,14 +4547,34 @@ const EmployeeSelfDashboard: React.FC<{
             periodMap[p] = (periodMap[p] || 0) + d;
         });
 
-        const periods = Object.keys(periodMap);
+        const periods = Object.keys(periodMap).sort((a, b) => a.localeCompare(b));
         const remaining =
             periods.length > 0
                 ? periods.reduce((acc, p) => acc + Math.max(0, 30 - periodMap[p]), 0)
                 : 0;
 
+        // Período adquirido mais antigo que ainda tem saldo em haver
+        const openPeriodKey = periods.find(p => Math.max(0, 30 - periodMap[p]) > 0) || null;
+        const openPeriodClt = openPeriodKey ? getCltPeriodInfo(employee.admissionDate, openPeriodKey) : null;
+        const dueDate = openPeriodClt?.concessiveDeadline || null;
+        const isOverdue = Boolean(dueDate && dueDate.getTime() < today.getTime());
+
+        // Última férias tirada (Gozada ou Vendida)
+        const takenVacs = validVacs.filter(v => v.status === 'Gozada' || v.status === 'Vendida');
+        const lastTaken = takenVacs.length > 0 ? takenVacs[takenVacs.length - 1] : null;
+
         const upcoming = validVacs.find(v => v.status === 'Agendada' || v.status === 'Programada' || v.status === 'Em Gozo');
-        return { usedDays, remaining, upcoming, totalRecords: validVacs.length, validVacs };
+        return {
+            usedDays,
+            remaining,
+            upcoming,
+            lastTaken,
+            dueDate,
+            isOverdue,
+            nextAcqDate,
+            totalRecords: validVacs.length,
+            validVacs,
+        };
     }, [vacations, employee.admissionDate]);
 
     const latestEvalScore = useMemo(() => {
@@ -4655,6 +4687,15 @@ const EmployeeSelfDashboard: React.FC<{
         if (!iso) return '—';
         const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
         return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+    };
+
+    const fmtDateShort = (isoOrDate?: string | Date | null) => {
+        if (!isoOrDate) return '—';
+        if (isoOrDate instanceof Date) {
+            return `${String(isoOrDate.getDate()).padStart(2, '0')}/${String(isoOrDate.getMonth() + 1).padStart(2, '0')}/${String(isoOrDate.getFullYear()).slice(-2)}`;
+        }
+        const m = isoOrDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        return m ? `${m[3]}/${m[2]}/${m[1].slice(-2)}` : isoOrDate;
     };
 
     return (
@@ -4853,40 +4894,75 @@ const EmployeeSelfDashboard: React.FC<{
                                 )}
                             </div>
 
-                            {/* Férias */}
-                            <div className="space-y-1">
+                            {/* Férias (Resumo Abreviado para Celular) */}
+                            <div className="space-y-1.5">
                                 <div className="flex items-center justify-between text-[10px] font-black uppercase text-[#0F3F5C]">
-                                    <span>Férias (Saldo: {vacationSummary.remaining}d)</span>
-                                    <span>{vacationSummary.usedDays}d tirados</span>
+                                    <span>Férias</span>
+                                    <span>Saldo: {vacationSummary.remaining}d</span>
                                 </div>
-                                {vacationSummary.validVacs.length === 0 ? (
-                                    <div className="text-xs text-slate-500 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
-                                        Nenhum período de férias registrado ainda.
-                                    </div>
-                                ) : (
-                                    vacationSummary.validVacs.map(v => {
-                                        const days = Math.max(0, getDurationDays(v.startDate, v.endDate));
+
+                                {/* Status: Vencida / A vencer + Data */}
+                                <div
+                                    className={`px-2.5 py-2 rounded-lg border text-xs font-bold flex items-center justify-between gap-2 ${
+                                        vacationSummary.remaining > 0 && vacationSummary.isOverdue
+                                            ? 'bg-rose-50 border-rose-300 text-rose-800'
+                                            : vacationSummary.remaining > 0
+                                                ? 'bg-amber-50 border-amber-200 text-amber-900'
+                                                : 'bg-sky-50 border-sky-200 text-[#0F3F5C]'
+                                    }`}
+                                >
+                                    {vacationSummary.remaining > 0 ? (
+                                        <>
+                                            <span>
+                                                {vacationSummary.isOverdue ? '⚠️ Vencida' : '⏰ A vencer'}
+                                            </span>
+                                            <span className="font-mono font-black">
+                                                {vacationSummary.dueDate
+                                                    ? fmtDateShort(vacationSummary.dueDate)
+                                                    : `${vacationSummary.remaining}d em haver`}
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <span>📆 Próx. 30d</span>
+                                            <span className="font-mono font-black">
+                                                {vacationSummary.nextAcqDate ? fmtDateShort(vacationSummary.nextAcqDate) : 'Em dia'}
+                                            </span>
+                                        </>
+                                    )}
+                                </div>
+
+                                {/* Última férias tirada (bem abreviada) */}
+                                <div className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] flex items-center justify-between gap-2">
+                                    <span className="font-bold text-slate-500 shrink-0">Última tirada:</span>
+                                    {vacationSummary.lastTaken ? (() => {
+                                        const lt = vacationSummary.lastTaken;
+                                        const days = Math.max(0, getDurationDays(lt.startDate, lt.endDate));
                                         return (
-                                            <div key={v.id} className="flex items-center justify-between gap-2 text-xs bg-white border border-sky-200 rounded-lg px-2.5 py-1.5">
-                                                <div className="min-w-0">
-                                                    <span className="font-bold text-slate-800 block">
-                                                        {v.status === 'Vendida'
-                                                            ? `💰 Abono (${days}d)`
-                                                            : `${fmtDate(v.startDate)} a ${fmtDate(v.endDate)} (${days}d)`}
-                                                    </span>
-                                                    {v.period && (
-                                                        <span className="text-[10px] text-slate-400 font-semibold">
-                                                            Aquisitivo: {getCltPeriodInfo(employee.admissionDate, v.period).label}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[10px] font-black text-[#0F3F5C] uppercase shrink-0">
-                                                    {v.status}
-                                                </span>
-                                            </div>
+                                            <span className="font-black text-slate-800 font-mono text-right">
+                                                {lt.status === 'Vendida'
+                                                    ? `Abono ${days}d (${fmtDateShort(lt.startDate)})`
+                                                    : `${fmtDateShort(lt.startDate)} a ${fmtDateShort(lt.endDate)} (${days}d)`}
+                                            </span>
                                         );
-                                    })
-                                )}
+                                    })() : (
+                                        <span className="text-slate-400 font-semibold">Nenhuma ainda</span>
+                                    )}
+                                </div>
+
+                                {/* Se houver férias agendada */}
+                                {vacationSummary.upcoming && (() => {
+                                    const up = vacationSummary.upcoming;
+                                    const days = Math.max(0, getDurationDays(up.startDate, up.endDate));
+                                    return (
+                                        <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] flex items-center justify-between gap-2">
+                                            <span className="font-bold text-emerald-700 shrink-0">📅 Agendada:</span>
+                                            <span className="font-black text-emerald-900 font-mono text-right">
+                                                {fmtDateShort(up.startDate)} a {fmtDateShort(up.endDate)} ({days}d)
+                                            </span>
+                                        </div>
+                                    );
+                                })()}
                             </div>
                         </div>
                     )}
