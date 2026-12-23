@@ -42,6 +42,7 @@ import MaintenanceManager from './components/MaintenanceManager';
 import QualitySGQManager from './components/QualitySGQManager';
 import StatisticalControlManager from './components/StatisticalControlManager';
 import EpiRequestsManager from './components/EpiRequestsManager';
+import AdminProcessKanban from './components/AdminProcessKanban';
 import { loadEpiRequests } from './services/epiRequestService';
 import { loadAttitudeActions, getCategoryMeta } from './services/attitudeActionService';
 import ShiftMotivationPrompt from './components/ShiftMotivationPrompt';
@@ -4544,6 +4545,14 @@ const App: React.FC = () => {
             case 'qualitySgq': return <QualitySGQManager setPage={setPage} currentUser={currentUser} />;
             case 'statisticalControl': return <StatisticalControlManager setPage={setPage} currentUser={currentUser} />;
             case 'epiRequests': return <EpiRequestsManager setPage={setPage} currentUser={currentUser} />;
+            case 'adminProcesses': return (
+                <AdminProcessKanban
+                    productionOrders={productionOrders}
+                    currentUser={currentUser}
+                    setPage={setPage}
+                    showNotification={showNotification}
+                />
+            );
             case 'pcpBoard': return <PCPBoard
                 setPage={setPage}
                 productionOrders={productionOrders}
@@ -4723,7 +4732,8 @@ const App: React.FC = () => {
                                         page === 'trefilaControl' ? 'Controle Trefila' :
                                             page === 'trelicaControl' ? 'Controle Treliça' :
                                                 page === 'pcpBoard' ? 'Quadro PCP' :
-                                                    page === 'maintenance' ? 'Manutenção Preventiva' :
+                                                    page === 'adminProcesses' ? 'Processos ADM (Kanban)' :
+                                                        page === 'maintenance' ? 'Manutenção Preventiva' :
                                                         page === 'qualitySgq' ? 'ISO 9001 / SGQ' :
                                                             page === 'statisticalControl' ? 'Controle Estatístico (QLP)' :
                                                                 page === 'epiRequests' ? 'Requisições (EPI / Peças)' :

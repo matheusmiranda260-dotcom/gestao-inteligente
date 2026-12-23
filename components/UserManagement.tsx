@@ -27,6 +27,7 @@ const permissionCategories = [
         title: '📊 Planejamento & PCP',
         permissions: [
             { page: 'pcpBoard', label: '📊 Quadro PCP (Dashboard Planejamento Semanal)' },
+            { page: 'adminProcesses', label: '📋 Processos ADM (Kanban Ciclo da OP)' },
             { page: 'productionDashboard', label: '📈 Dashboard Geral de Produção' },
         ]
     },

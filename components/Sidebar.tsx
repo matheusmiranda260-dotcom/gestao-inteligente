@@ -117,7 +117,7 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
         );
     };
 
-    const hasVisaoGeral = hasPermission('pcpBoard') || hasPermission('productionDashboard');
+    const hasVisaoGeral = hasPermission('pcpBoard') || hasPermission('adminProcesses') || hasPermission('productionDashboard');
     const hasProducao = hasPermission('trefilaInProgress') || hasPermission('trefilaWeighing') || hasPermission('trefilaPending') || hasPermission('trefilaCompleted') || hasPermission('trefilaReports') || hasPermission('trefilaRings') || hasPermission('trefilaBitolaCheck') || hasPermission('maintenance') || hasPermission('trelicaInProgress') || hasPermission('trelicaPending') || hasPermission('trelicaCompleted') || hasPermission('trelicaReports') || hasPermission('malhaInProgress') || hasPermission('malhaPending') || hasPermission('malhaCompleted') || hasPermission('malhaReports') || hasPermission('laboratory') || hasPermission('productsManagement');
     const hasEstoque = hasPermission('stock') || hasPermission('stockAdd') || hasPermission('stockTransfer') || hasPermission('finishedGoods') || hasPermission('trelicaStock');
     const hasPessoas = hasPermission('peopleManagement') || hasPermission('continuousImprovement') || hasPermission('epiRequests');
@@ -148,6 +148,7 @@ const Sidebar: React.FC<SidebarProps> = ({ page, setPage, currentUser, notificat
                     <div className="sidebar-category">
                         <div className="sidebar-category-title">{isCollapsed ? '📊' : '📊 Visão Geral'}</div>
                         <MenuItem target="pcpBoard" label="Quadro PCP" icon={ClipboardListIcon} highlight />
+                        <MenuItem target="adminProcesses" label="Processos ADM" icon={DocumentTextIcon} />
                     </div>
                 )}
 
