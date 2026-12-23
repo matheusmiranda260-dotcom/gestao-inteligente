@@ -1,5 +1,5 @@
 // Service Worker PWA - Network-First (sempre prioriza versão atualizada da Vercel)
-const CACHE_NAME = 'gestao-ita-pwa-v2';
+const CACHE_NAME = 'gestao-ita-pwa-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
