@@ -509,21 +509,24 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         );
     };
 
-    const handleToggleNoOpAlert = async (machineName: string) => {
+    const handleToggleNoOpAlert = async (machineName: string, isOperatingNow = false) => {
         const currentAlerts = { ...(store.machineNoOpAlerts || {}) };
         if (currentAlerts[machineName]) {
             delete currentAlerts[machineName];
             await persistStore({ ...store, machineNoOpAlerts: currentAlerts });
-            showNotification(`Alerta "Sem OP" removido de ${machineName}.`, 'info');
+            showNotification(`Alerta removido de ${machineName}.`, 'info');
         } else {
+            const msg = isOperatingNow
+                ? 'Sem próxima OP na fila — Verificar com PCP (Samuel)'
+                : 'Sem OP — Verificar com PCP (Samuel)';
             currentAlerts[machineName] = {
                 machineName,
-                message: 'Sem OP — Verificar com PCP (Samuel)',
+                message: msg,
                 triggeredAt: new Date().toISOString(),
                 triggeredBy: userName,
             };
             await persistStore({ ...store, machineNoOpAlerts: currentAlerts });
-            showNotification(`🚨 Alerta enviado ao Quadro PCP: ${machineName} sem OP (Verificar com PCP Samuel)!`, 'warning');
+            showNotification(`🚨 Alerta enviado ao Quadro PCP: ${machineName} (${msg})!`, 'warning');
         }
     };
 
@@ -857,8 +860,12 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                             );
                                             const activeCount = allLaneCards.filter((c) => c.stage !== 'concluido').length;
                                             const isOperating = allLaneCards.some((c) => c.stage === 'em_producao');
+                                            const hasNextOpInAbertura = allLaneCards.some((c) => {
+                                                const st = ADMIN_PROCESS_STAGES.find((s) => s.id === c.stage);
+                                                return st?.phase === 'abertura';
+                                            });
                                             const hasNoOpAlert = Boolean(store.machineNoOpAlerts?.[lane.name]);
-                                            const needsOpWarning = !isOperating && activeCount === 0;
+                                            const missingNextOp = !hasNextOpInAbertura;
 
                                             return (
                                                 <div key={lane.name} className={`grid items-stretch ${hasNoOpAlert ? 'ring-2 ring-inset ring-rose-500' : ''}`} style={gridColsStyle}>
@@ -874,7 +881,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                 <div className="text-[10px] font-semibold text-white/90 mt-0.5">
                                                                     {hasNoOpAlert ? (
                                                                         <span className="font-black text-amber-200 animate-pulse">
-                                                                            🚨 SEM OP (PCP)
+                                                                            🚨 {isOperating ? 'SEM PRÓX. OP' : 'SEM OP (PCP)'}
                                                                         </span>
                                                                     ) : (
                                                                         <>
@@ -894,10 +901,10 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                             >
                                                                 + Receber OP
                                                             </button>
-                                                            {(needsOpWarning || hasNoOpAlert) && (
+                                                            {(missingNextOp || hasNoOpAlert) && (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => handleToggleNoOpAlert(lane.name)}
+                                                                    onClick={() => handleToggleNoOpAlert(lane.name, isOperating)}
                                                                     className={`w-full py-1 px-2 rounded-lg text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center ${
                                                                         hasNoOpAlert
                                                                             ? 'bg-white text-rose-700 hover:bg-rose-50 shadow-sm'
@@ -906,7 +913,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                     title={
                                                                         hasNoOpAlert
                                                                             ? 'Clique para remover o alerta do Quadro PCP'
-                                                                            : 'Enviar alerta para o Quadro PCP avisando que esta máquina está sem OP (Verificar com Samuel)'
+                                                                            : 'Enviar alerta para o Quadro PCP avisando que esta máquina está sem próxima OP (Verificar com Samuel)'
                                                                     }
                                                                 >
                                                                     {hasNoOpAlert ? '✓ Tirar Alerta PCP' : '🚨 Avisar Sem OP'}
@@ -931,13 +938,50 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                         const card = cellCards[safeIdx];
 
                                                         if (!card) {
+                                                            const isAberturaCell = col.phase === 'abertura';
+                                                            const showInlineAlertControl = isAberturaCell;
+
                                                             return (
                                                                 <div
                                                                     key={col.phase}
                                                                     className={`${col.cellBg} p-2.5 border-r border-slate-200/80 flex flex-col items-center justify-center gap-1.5 min-h-[118px]`}
                                                                 >
-                                                                    {hasNoOpAlert && (col.phase === 'abertura' || col.phase === 'producao') ? (
-                                                                        <div className="text-center px-2 py-1.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-800 text-[10px] font-black animate-pulse">
+                                                                    {showInlineAlertControl ? (
+                                                                        hasNoOpAlert ? (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleToggleNoOpAlert(lane.name, isOperating)}
+                                                                                className="w-full max-w-[230px] text-center px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 border-2 border-rose-400 text-white shadow-md shadow-rose-500/30 transition cursor-pointer animate-pulse"
+                                                                                title="Clique para tirar o alerta"
+                                                                            >
+                                                                                <div className="text-[11px] font-black uppercase tracking-wide">
+                                                                                    🚨 {isOperating ? 'SEM PRÓXIMA OP!' : 'SEM OP!'}
+                                                                                </div>
+                                                                                <div className="text-[10px] font-bold text-rose-100 mt-0.5">
+                                                                                    Verificar c/ PCP (Samuel)
+                                                                                </div>
+                                                                                <div className="mt-1.5 inline-block px-2 py-0.5 rounded bg-white text-rose-700 text-[9px] font-black uppercase">
+                                                                                    ✓ Tirar Alerta
+                                                                                </div>
+                                                                            </button>
+                                                                        ) : (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleToggleNoOpAlert(lane.name, isOperating)}
+                                                                                className="group px-3 py-2 rounded-xl border border-dashed border-slate-300 hover:border-rose-400 bg-white/80 hover:bg-rose-50 text-center transition cursor-pointer"
+                                                                                title="Clique para ativar alerta no Quadro PCP avisando que não há próxima OP"
+                                                                            >
+                                                                                <div className="text-[11px] font-bold text-slate-400 group-hover:text-rose-700">
+                                                                                    — Sem próxima OP —
+                                                                                </div>
+                                                                                <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100/80 group-hover:bg-rose-600 text-rose-700 group-hover:text-white text-[9px] font-black uppercase transition">
+                                                                                    <span>🚨</span>
+                                                                                    <span>Dar Alerta PCP</span>
+                                                                                </div>
+                                                                            </button>
+                                                                        )
+                                                                    ) : hasNoOpAlert && col.phase === 'producao' ? (
+                                                                        <div className="text-center px-2.5 py-1.5 rounded-xl bg-rose-100 border border-rose-300 text-rose-800 text-[10px] font-black animate-pulse">
                                                                             🚨 Sem OP — Verificar c/ PCP (Samuel)
                                                                         </div>
                                                                     ) : (
