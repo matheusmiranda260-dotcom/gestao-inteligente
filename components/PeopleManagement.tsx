@@ -327,15 +327,101 @@ const getAvailablePeriods = (admissionDateStr: string | null | undefined): strin
 
 const getPeriodDeadline = (admissionDateStr: string | null | undefined, periodYearStr: string): Date | null => {
     if (!admissionDateStr || !periodYearStr) return null;
-    const parts = admissionDateStr.split('-');
+    const parts = admissionDateStr.split('T')[0].split('-');
     if (parts.length !== 3) return null;
-    const admMonth = parseInt(parts[1]) - 1;
-    const admDay = parseInt(parts[2]);
-    const periodYear = parseInt(periodYearStr);
-    
+    const admMonth = parseInt(parts[1], 10) - 1;
+    const admDay = parseInt(parts[2], 10);
+    const periodYear = parseInt(periodYearStr, 10);
+    if (isNaN(periodYear)) return null;
+
     const deadline = new Date(periodYear + 2, admMonth, admDay);
     deadline.setDate(deadline.getDate() - 1);
     return deadline;
+};
+
+interface CltPeriodInfo {
+    yearKey: string;
+    label: string;           // ex: "12/02/2025 a 11/02/2026"
+    acqStart: Date | null;
+    acqEnd: Date | null;
+    concessiveDeadline: Date | null;
+    isAcquired: boolean;     // true quando já completou 12 meses (direito aos 30 dias)
+    monthsWorked: number;    // 0..12
+    proportionalDays: number; // 2,5 dias por mês (Art. 146 CLT)
+}
+
+const getCltPeriodInfo = (
+    admissionDateStr: string | null | undefined,
+    periodYearStr: string
+): CltPeriodInfo => {
+    const cleanPeriod = String(periodYearStr || '').trim();
+    const yearMatch = cleanPeriod.match(/^(\d{4})$/);
+    if (!admissionDateStr || !yearMatch) {
+        return {
+            yearKey: cleanPeriod,
+            label: cleanPeriod || 'Sem Período',
+            acqStart: null,
+            acqEnd: null,
+            concessiveDeadline: null,
+            isAcquired: true,
+            monthsWorked: 12,
+            proportionalDays: 30,
+        };
+    }
+
+    const parts = admissionDateStr.split('T')[0].split('-');
+    if (parts.length !== 3) {
+        return {
+            yearKey: cleanPeriod,
+            label: cleanPeriod,
+            acqStart: null,
+            acqEnd: null,
+            concessiveDeadline: null,
+            isAcquired: true,
+            monthsWorked: 12,
+            proportionalDays: 30,
+        };
+    }
+
+    const admMonth = parseInt(parts[1], 10) - 1;
+    const admDay = parseInt(parts[2], 10);
+    const startYear = parseInt(yearMatch[1], 10);
+
+    const acqStart = new Date(startYear, admMonth, admDay);
+    const acqEnd = new Date(startYear + 1, admMonth, admDay);
+    acqEnd.setDate(acqEnd.getDate() - 1); // 12 meses exatos (ex: 12/02/2025 a 11/02/2026)
+
+    const concessiveDeadline = new Date(startYear + 2, admMonth, admDay);
+    concessiveDeadline.setDate(concessiveDeadline.getDate() - 1);
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const isAcquired = today.getTime() >= acqEnd.getTime();
+    let monthsWorked = 12;
+    if (!isAcquired) {
+        if (today.getTime() < acqStart.getTime()) {
+            monthsWorked = 0;
+        } else {
+            const diffDays = Math.floor((today.getTime() - acqStart.getTime()) / (1000 * 60 * 60 * 24));
+            monthsWorked = Math.min(11, Math.max(0, Math.floor(diffDays / 30)));
+        }
+    }
+    const proportionalDays = isAcquired ? 30 : Math.min(30, Math.round(monthsWorked * 2.5));
+
+    const fmt = (d: Date) =>
+        `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+
+    return {
+        yearKey: cleanPeriod,
+        label: `${fmt(acqStart)} a ${fmt(acqEnd)}`,
+        acqStart,
+        acqEnd,
+        concessiveDeadline,
+        isAcquired,
+        monthsWorked,
+        proportionalDays,
+    };
 };
 
 const MobileFriendlyDateInput: React.FC<{
@@ -2980,14 +3066,20 @@ const EmployeeDetailModal: React.FC<{
                                 const nowDate = new Date();
 
                                 if (employee.admissionDate) {
-                                    const admParts = employee.admissionDate.split('-');
+                                    const admParts = employee.admissionDate.split('T')[0].split('-');
                                     if (admParts.length === 3) {
-                                        const admDate = new Date(parseInt(admParts[0]), parseInt(admParts[1]) - 1, parseInt(admParts[2]));
-                                        const completedYears = Math.floor((nowDate.getTime() - admDate.getTime()) / (1000 * 60 * 60 * 24 * 365.25));
-                                        for (let i = 0; i < completedYears; i++) {
-                                            const yStr = String(admDate.getFullYear() + i);
-                                            if (!periodStatsMap[yStr]) {
-                                                periodStatsMap[yStr] = { gozados: 0, agendados: 0, vendidos: 0 };
+                                        const admDate = new Date(parseInt(admParts[0], 10), parseInt(admParts[1], 10) - 1, parseInt(admParts[2], 10));
+                                        const today = new Date();
+                                        today.setHours(0, 0, 0, 0);
+                                        if (today.getTime() >= admDate.getTime()) {
+                                            // Gera todos os períodos aquisitivos desde a admissão até o período em curso
+                                            let y = admDate.getFullYear();
+                                            while (new Date(y, admDate.getMonth(), admDate.getDate()).getTime() <= today.getTime()) {
+                                                const yStr = String(y);
+                                                if (!periodStatsMap[yStr]) {
+                                                    periodStatsMap[yStr] = { gozados: 0, agendados: 0, vendidos: 0 };
+                                                }
+                                                y++;
                                             }
                                         }
                                     }
@@ -3009,27 +3101,30 @@ const EmployeeDetailModal: React.FC<{
                                 });
 
                                 const periodEntries = Object.entries(periodStatsMap)
-                                    .sort((a, b) => b[0].localeCompare(a[0]))
+                                    .sort((a, b) => a[0].localeCompare(b[0]))
                                     .map(([period, stats]) => {
+                                        const clt = getCltPeriodInfo(employee.admissionDate, period);
                                         const totalUsed = stats.gozados + stats.agendados + stats.vendidos;
                                         const balance = Math.max(0, 30 - totalUsed);
-                                        const deadline = getPeriodDeadline(employee.admissionDate, period);
+                                        const deadline = clt.concessiveDeadline;
                                         let daysToDeadline: number | null = null;
-                                        let alertStatus: 'overdue' | 'warning' | 'ok' | 'settled' = 'settled';
-                                        if (balance > 0) {
-                                            if (deadline) {
+                                        let alertStatus: 'overdue' | 'warning' | 'ok' | 'acquiring' | 'settled' = 'settled';
+                                        if (!clt.isAcquired && totalUsed === 0) {
+                                            alertStatus = 'acquiring';
+                                        } else if (balance > 0) {
+                                            if (deadline && clt.isAcquired) {
                                                 daysToDeadline = Math.ceil((deadline.getTime() - nowDate.getTime()) / (1000 * 60 * 60 * 24));
                                                 if (daysToDeadline < 0) alertStatus = 'overdue';
                                                 else if (daysToDeadline <= 120) alertStatus = 'warning';
                                                 else alertStatus = 'ok';
                                             } else {
-                                                alertStatus = 'ok';
+                                                alertStatus = clt.isAcquired ? 'ok' : 'acquiring';
                                             }
                                         }
-                                        return { period, stats, totalUsed, balance, deadline, daysToDeadline, alertStatus };
+                                        return { period, clt, stats, totalUsed, balance, deadline, daysToDeadline, alertStatus };
                                     });
 
-                                const pendingReminders = periodEntries.filter(e => e.balance > 0);
+                                const pendingReminders = periodEntries.filter(e => e.balance > 0 && e.clt.isAcquired);
                                 const overdueCount = pendingReminders.filter(e => e.alertStatus === 'overdue').length;
                                 const warningCount = pendingReminders.filter(e => e.alertStatus === 'warning').length;
 
@@ -3070,7 +3165,7 @@ const EmployeeDetailModal: React.FC<{
                                             {pendingReminders.map(rem => (
                                                 <div key={rem.period} className="flex flex-wrap items-center justify-between gap-2 bg-white/75 px-3 py-1.5 rounded-lg border border-black/5">
                                                     <div>
-                                                        <strong>Período {rem.period}</strong>: restam{' '}
+                                                        <strong>Período {rem.clt.label}</strong>: restam{' '}
                                                         <strong className="text-blue-800">{rem.balance} {rem.balance === 1 ? 'dia' : 'dias'} em haver</strong>
                                                         {rem.stats.gozados > 0 && <span className="text-slate-500"> (já tirou {rem.stats.gozados}d)</span>}
                                                         {rem.stats.vendidos > 0 && <span className="text-amber-700"> (vendeu {rem.stats.vendidos}d)</span>}
@@ -3124,12 +3219,19 @@ const EmployeeDetailModal: React.FC<{
                                         )}
                                         <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
                                             <div>
-                                                <label className="text-xs font-bold text-slate-500 uppercase">Período Aquisitivo</label>
-                                                <select className="w-full mt-1 p-2 border rounded-lg bg-white" value={newVacation.period} onChange={e => setNewVacation({ ...newVacation, period: e.target.value })}>
+                                                <label className="text-xs font-bold text-slate-500 uppercase">Período Aquisitivo (CLT)</label>
+                                                <select className="w-full mt-1 p-2 border rounded-lg bg-white text-xs font-bold" value={newVacation.period} onChange={e => setNewVacation({ ...newVacation, period: e.target.value })}>
                                                     <option value="">Selecione</option>
-                                                    {Array.from(new Set([...periodsOptions, ...(newVacation.period ? [newVacation.period] : [])])).map(p => (
-                                                        <option key={p} value={p}>{p}</option>
-                                                    ))}
+                                                    {Array.from(new Set([...periodsOptions, ...(newVacation.period ? [newVacation.period] : [])])).map(p => {
+                                                        const info = getCltPeriodInfo(employee.admissionDate, p);
+                                                        return (
+                                                            <option key={p} value={p}>
+                                                                {info.acqStart
+                                                                    ? `${info.label} (${info.isAcquired ? '30d' : `Em aquisição ${info.monthsWorked}/12m`})`
+                                                                    : p}
+                                                            </option>
+                                                        );
+                                                    })}
                                                 </select>
                                             </div>
                                             <div>
@@ -3200,7 +3302,9 @@ const EmployeeDetailModal: React.FC<{
                                                 const durationDays = getDurationDays(vac.startDate, vac.endDate);
                                                 return (
                                                     <tr key={vac.id} className={`border-b hover:bg-slate-50 ${editingVacationId === vac.id ? 'bg-emerald-50/50' : ''}`}>
-                                                        <td className="p-3 font-semibold text-slate-700">{vac.period || '-'}</td>
+                                                        <td className="p-3 font-semibold text-slate-700">
+                                                            {vac.period ? getCltPeriodInfo(employee.admissionDate, vac.period).label : '-'}
+                                                        </td>
                                                         <td className="p-3 text-slate-600">
                                                             {vac.status === 'Vendida'
                                                                 ? <span className="text-amber-700 font-semibold">💰 Abono / Recebido ({formatDbDate(vac.startDate)})</span>
@@ -3279,23 +3383,41 @@ const EmployeeDetailModal: React.FC<{
                                     <div className="mt-6 bg-slate-50 p-4 rounded-xl border border-slate-200">
                                         <h4 className="font-bold text-slate-700 text-sm mb-3 uppercase tracking-wider">Saldo por Período Aquisitivo (Base: 30 dias)</h4>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                            {periodEntries.map(({ period, stats, balance, deadline, daysToDeadline, alertStatus }) => (
+                                            {periodEntries.map(({ period, clt, stats, balance, deadline, daysToDeadline, alertStatus }) => (
                                                 <div key={period} className={`bg-white p-4 rounded-xl border shadow-sm flex flex-col justify-between ${
                                                     alertStatus === 'overdue' ? 'border-red-300 ring-1 ring-red-200' :
                                                     alertStatus === 'warning' ? 'border-amber-300 ring-1 ring-amber-200' :
+                                                    alertStatus === 'acquiring' ? 'border-sky-200 bg-sky-50/30' :
                                                     'border-slate-200'
                                                 }`}>
                                                     <div>
-                                                        <div className="flex justify-between items-center mb-1.5">
-                                                            <span className="font-extrabold text-slate-800">Período {period}</span>
-                                                            <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                                                                balance <= 0 ? 'bg-emerald-100 text-emerald-700' : balance === 30 ? 'bg-slate-100 text-slate-700' : 'bg-blue-100 text-blue-700'
+                                                        <div className="flex justify-between items-start gap-2 mb-1.5">
+                                                            <div>
+                                                                <span className="font-extrabold text-slate-800 block text-sm">
+                                                                    {clt.label}
+                                                                </span>
+                                                                <span className="text-[10px] font-bold text-slate-400 uppercase">
+                                                                    {clt.isAcquired ? 'Período Aquisitivo Completo (30 dias CLT)' : `Em aquisição • ${clt.monthsWorked}/12 meses (~${clt.proportionalDays}d proporcionais)`}
+                                                                </span>
+                                                            </div>
+                                                            <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold shrink-0 ${
+                                                                !clt.isAcquired && balance === 30
+                                                                    ? 'bg-sky-100 text-sky-800'
+                                                                    : balance <= 0
+                                                                        ? 'bg-emerald-100 text-emerald-700'
+                                                                        : balance === 30
+                                                                            ? 'bg-slate-100 text-slate-700'
+                                                                            : 'bg-blue-100 text-blue-700'
                                                             }`}>
-                                                                {balance <= 0 ? '✓ Quitado (30d)' : `${balance} ${balance === 1 ? 'dia' : 'dias'} em haver`}
+                                                                {!clt.isAcquired && balance === 30
+                                                                    ? '⏳ Em aquisição'
+                                                                    : balance <= 0
+                                                                        ? '✓ Quitado (30d)'
+                                                                        : `${balance} ${balance === 1 ? 'dia' : 'dias'} em haver`}
                                                             </span>
                                                         </div>
 
-                                                        {deadline && balance > 0 && (
+                                                        {deadline && balance > 0 && clt.isAcquired && (
                                                             <div className="mb-2.5">
                                                                 <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-extrabold ${
                                                                     alertStatus === 'overdue'
@@ -3306,7 +3428,15 @@ const EmployeeDetailModal: React.FC<{
                                                                 }`}>
                                                                     {alertStatus === 'overdue'
                                                                         ? `⚠️ VENCIDAS desde ${deadline.toLocaleDateString('pt-BR')} (${Math.abs(daysToDeadline || 0)}d atraso)`
-                                                                        : `Prazo limite: ${deadline.toLocaleDateString('pt-BR')} (faltam ${daysToDeadline} dias)`}
+                                                                        : `Prazo concessivo CLT: até ${deadline.toLocaleDateString('pt-BR')} (faltam ${daysToDeadline} dias)`}
+                                                                </span>
+                                                            </div>
+                                                        )}
+
+                                                        {!clt.isAcquired && clt.acqEnd && (
+                                                            <div className="mb-2.5">
+                                                                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-extrabold bg-sky-100 text-sky-800">
+                                                                    📆 Completa 30 dias em {clt.acqEnd.toLocaleDateString('pt-BR')}
                                                                 </span>
                                                             </div>
                                                         )}
@@ -4746,7 +4876,7 @@ const EmployeeSelfDashboard: React.FC<{
                                                     </span>
                                                     {v.period && (
                                                         <span className="text-[10px] text-slate-400 font-semibold">
-                                                            Período {v.period}
+                                                            Aquisitivo: {getCltPeriodInfo(employee.admissionDate, v.period).label}
                                                         </span>
                                                     )}
                                                 </div>
