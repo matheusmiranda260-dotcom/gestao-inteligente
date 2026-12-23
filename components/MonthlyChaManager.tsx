@@ -32,6 +32,7 @@ import {
 } from '../services/dailyFeedbackService';
 import {
     MonthlyEngagementSummary,
+    PersonalBestRecord,
     computeMonthlyEngagement,
     formatIntervalFriendly,
 } from '../utils/engagementCalculator';
@@ -1377,6 +1378,7 @@ interface EmployeeChaEvolutionModalProps {
     evaluations: MonthlyChaEvaluation[];
     dailyFeedbacks?: EmployeeDailyFeedback[];
     engagement?: MonthlyEngagementSummary | null;
+    bestRecords?: PersonalBestRecord[];
     onAcknowledgeFeedback?: (id: string) => Promise<void>;
     onClose: () => void;
     onAcknowledged?: (updatedForEmployee: MonthlyChaEvaluation[]) => void;
@@ -1387,6 +1389,7 @@ export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps>
     evaluations,
     dailyFeedbacks = [],
     engagement = null,
+    bestRecords = [],
     onAcknowledgeFeedback,
     onClose,
     onAcknowledged,
@@ -1487,6 +1490,38 @@ export const EmployeeChaEvolutionModal: React.FC<EmployeeChaEvolutionModalProps>
                 </div>
 
                 <div className="p-4 space-y-3.5 overflow-y-auto">
+                    {/* 🏆 Meu Melhor Recorde (Trefila kg • Treliça pçs • Malha pçs) */}
+                    {bestRecords.length > 0 && (
+                        <div className="bg-gradient-to-br from-amber-50 to-yellow-50 border border-amber-300 rounded-2xl p-3 space-y-2 shadow-2xs">
+                            <div className="text-[10px] font-black uppercase tracking-wider text-amber-900">
+                                🏆 Meu Melhor Recorde em 1 Dia
+                            </div>
+                            <div className="space-y-1.5">
+                                {bestRecords.map(rec => (
+                                    <div
+                                        key={rec.category}
+                                        className="bg-white rounded-xl border border-amber-200 px-3 py-2 flex items-center justify-between gap-2"
+                                    >
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <span className="text-lg shrink-0">{rec.emoji}</span>
+                                            <div className="min-w-0">
+                                                <div className="text-xs font-black text-slate-900 truncate">
+                                                    {rec.category}
+                                                </div>
+                                                <div className="text-[10px] text-slate-500 font-semibold truncate">
+                                                    Em {rec.dateLabel}{rec.detail ? ` • ${rec.detail}` : ''}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <span className="text-base font-black text-amber-700 tabular-nums shrink-0">
+                                            {rec.value.toLocaleString('pt-BR')} <span className="text-[11px] font-bold">{rec.unit}</span>
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
                     {/* Meu Engajamento no App (Mês Atual + Histórico Dia a Dia) */}
                     {engagement && (
                         <div className={`rounded-2xl border p-3 space-y-2 ${engagement.overallTier.bgCls}`}>

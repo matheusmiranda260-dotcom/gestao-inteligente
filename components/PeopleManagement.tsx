@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import html2canvas from 'html2canvas';
 import { ArrowLeftIcon, PlusIcon, StarIcon, ChartBarIcon, TrophyIcon, SearchIcon, FilterIcon, UserIcon, BookOpenIcon, ClockIcon, DocumentTextIcon, PencilIcon, TrashIcon, UserGroupIcon, ExclamationIcon, SaveIcon, XIcon, DownloadIcon, PrinterIcon, CheckCircleIcon } from './icons';
-import type { Page, Employee, Evaluation, TechnicalEvaluation, Achievement, User, UserAccessLog, EmployeeCourse, EmployeeAbsence, EmployeeVacation, EmployeeResponsibility, OrgUnit, OrgPosition, EmployeeDocument, KaizenProblem } from '../types';
+import type { Page, Employee, Evaluation, TechnicalEvaluation, Achievement, User, UserAccessLog, ShiftReport, EmployeeCourse, EmployeeAbsence, EmployeeVacation, EmployeeResponsibility, OrgUnit, OrgPosition, EmployeeDocument, KaizenProblem } from '../types';
 import { fetchTable, insertItem, updateItem, deleteItem, deleteItemByColumn, fetchByColumn, uploadFile } from '../services/supabaseService';
 import {
     MonthlyEngagementSummary,
+    PersonalBestRecord,
     computeMonthlyEngagement,
+    computeEmployeeBestRecords,
     formatIntervalFriendly,
 } from '../utils/engagementCalculator';
 import {
@@ -942,6 +944,7 @@ const EmployeeDetailModal: React.FC<{
     const [absences, setAbsences] = useState<EmployeeAbsence[]>([]);
     const [vacations, setVacations] = useState<EmployeeVacation[]>([]);
     const [empEngagement, setEmpEngagement] = useState<MonthlyEngagementSummary | null>(null);
+    const [empBestRecords, setEmpBestRecords] = useState<PersonalBestRecord[]>([]);
     const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
     const [kaizenTasks, setKaizenTasks] = useState<KaizenProblem[]>([]);
     const [newResp, setNewResp] = useState('');
@@ -1414,11 +1417,12 @@ const EmployeeDetailModal: React.FC<{
                 setKaizenTasks(employeeTasks);
             } catch (kErr) { console.error('Error fetching kaizen tasks', kErr); }
 
-            // Engajamento no App (Mês Atual) para o Prontuário
+            // Engajamento no App + Melhor Recorde de Produção para o Prontuário
             try {
-                const [allUsers, allLogs] = await Promise.all([
+                const [allUsers, allLogs, allShifts] = await Promise.all([
                     fetchTable<User>('app_users'),
                     fetchTable<UserAccessLog>('user_access_logs'),
+                    fetchTable<ShiftReport>('shift_reports').catch(() => []),
                 ]);
                 const linkedUser = allUsers.find(
                     u =>
@@ -1433,6 +1437,7 @@ const EmployeeDetailModal: React.FC<{
                     )
                     : [];
                 setEmpEngagement(computeMonthlyEngagement(empLogs, getCurrentMonthKey()));
+                setEmpBestRecords(computeEmployeeBestRecords(employee.name, linkedUser?.username, allShifts));
             } catch {
                 // ignore
             }
@@ -1819,6 +1824,35 @@ const EmployeeDetailModal: React.FC<{
                                     {!readOnly && <div className="pt-4 flex justify-end"><button type="submit" className="bg-[#0F3F5C] text-white font-bold py-2 px-6 rounded-lg hover:bg-[#0A2A3D] transition">Salvar Alterações</button></div>}
                                 </div>
                             </div>
+
+                            {/* 🏆 Melhor Recorde Pessoal (Prontuário do Colaborador) */}
+                            {empBestRecords.length > 0 && (
+                                <div className="md:col-span-2 p-5 rounded-xl shadow-sm border border-amber-300 bg-gradient-to-r from-amber-50 to-yellow-50 space-y-3">
+                                    <h3 className="text-base font-black text-amber-950 flex items-center gap-2 border-b border-amber-200 pb-2">
+                                        <span>🏆 Melhor Recorde Pessoal em 1 Dia</span>
+                                    </h3>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        {empBestRecords.map(rec => (
+                                            <div
+                                                key={rec.category}
+                                                className="bg-white rounded-xl border border-amber-200 p-3.5 flex items-center justify-between gap-2 shadow-2xs"
+                                            >
+                                                <div className="min-w-0">
+                                                    <div className="text-xs font-black uppercase text-slate-500">
+                                                        {rec.emoji} {rec.category}
+                                                    </div>
+                                                    <div className="text-xl font-black text-amber-700 tabular-nums mt-0.5">
+                                                        {rec.value.toLocaleString('pt-BR')} <span className="text-xs font-bold">{rec.unit}</span>
+                                                    </div>
+                                                    <div className="text-[11px] text-slate-500 font-semibold truncate mt-0.5">
+                                                        Em {rec.dateLabel}{rec.detail ? ` • ${rec.detail}` : ''}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
 
                             {/* Engajamento no App (Prontuário do Colaborador) */}
                             {empEngagement && (
@@ -4532,6 +4566,7 @@ const EmployeeSelfDashboard: React.FC<{
     const [myAttitudeActions, setMyAttitudeActions] = useState<EmployeeAttitudeAction[]>([]);
     const [myDailyFeedbacks, setMyDailyFeedbacks] = useState<EmployeeDailyFeedback[]>([]);
     const [myEngagement, setMyEngagement] = useState<MonthlyEngagementSummary | null>(null);
+    const [myBestRecords, setMyBestRecords] = useState<PersonalBestRecord[]>([]);
     const [showInconsistencies, setShowInconsistencies] = useState(false);
     const [isMyDataModalOpen, setIsMyDataModalOpen] = useState(false);
     const [isChaModalOpen, setIsChaModalOpen] = useState(false);
@@ -4567,7 +4602,7 @@ const EmployeeSelfDashboard: React.FC<{
     useEffect(() => {
         const loadPortalData = async () => {
             try {
-                const [allProblems, allEpi, allCha, allAtt, allFbs, allUsers, allLogs] = await Promise.all([
+                const [allProblems, allEpi, allCha, allAtt, allFbs, allUsers, allLogs, allShifts] = await Promise.all([
                     fetchTable<KaizenProblem>('kaizen_problems'),
                     loadEpiRequests(),
                     loadMonthlyChaEvaluations(),
@@ -4575,6 +4610,7 @@ const EmployeeSelfDashboard: React.FC<{
                     loadDailyFeedbacks(),
                     fetchTable<User>('app_users').catch(() => []),
                     fetchTable<UserAccessLog>('user_access_logs').catch(() => []),
+                    fetchTable<ShiftReport>('shift_reports').catch(() => []),
                 ]);
                 const myTasks = allProblems.filter(p => {
                     const isResponsibleId = p.responsibleIds?.includes(employee.id);
@@ -4603,6 +4639,7 @@ const EmployeeSelfDashboard: React.FC<{
                     )
                     : [];
                 setMyEngagement(computeMonthlyEngagement(myLogs, getCurrentMonthKey()));
+                setMyBestRecords(computeEmployeeBestRecords(employee.name, linkedUser?.username, allShifts));
             } catch (e) {
                 console.error('Error fetching employee portal data', e);
             }
@@ -5512,6 +5549,7 @@ const EmployeeSelfDashboard: React.FC<{
                     evaluations={monthlyChaEvals}
                     dailyFeedbacks={myDailyFeedbacks}
                     engagement={myEngagement}
+                    bestRecords={myBestRecords}
                     onAcknowledgeFeedback={async (id) => {
                         const updated = await acknowledgeDailyFeedback(id);
                         setMyDailyFeedbacks(updated.filter(x => x.employeeId === employee.id));

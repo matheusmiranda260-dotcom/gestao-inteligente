@@ -1,4 +1,4 @@
-import type { UserAccessLog } from '../types';
+import type { ShiftReport, UserAccessLog } from '../types';
 
 export type EngagementLevel = 'excelente' | 'bom' | 'ruim_2h' | 'ruim_3h' | 'sem_acesso';
 
@@ -200,4 +200,104 @@ export const computeMonthlyEngagement = (
         overallTier,
         daily,
     };
+};
+
+export interface PersonalBestRecord {
+    category: 'Trefila' | 'Treliça' | 'Malha';
+    emoji: string;
+    value: number;
+    unit: 'kg' | 'pçs';
+    dateKey: string;
+    dateLabel: string; // DD/MM/AA
+    detail?: string;   // bitola ou modelo
+}
+
+export const computeEmployeeBestRecords = (
+    employeeName: string,
+    linkedUsername: string | undefined,
+    shiftReports: ShiftReport[]
+): PersonalBestRecord[] => {
+    const fullLower = String(employeeName || '').trim().toLowerCase();
+    const firstLower = fullLower.split(' ')[0] || '';
+    const userLower = String(linkedUsername || '').trim().toLowerCase();
+
+    const matchesOperator = (op?: string): boolean => {
+        const clean = String(op || '').trim().toLowerCase();
+        if (!clean) return false;
+        if (fullLower && clean === fullLower) return true;
+        if (userLower && clean === userLower) return true;
+        if (firstLower.length >= 3 && (clean === firstLower || clean.includes(firstLower))) return true;
+        return false;
+    };
+
+    const dayTotals = new Map<
+        string,
+        { category: 'Trefila' | 'Treliça' | 'Malha'; dateKey: string; value: number; detail?: string }
+    >();
+
+    shiftReports.forEach(sr => {
+        if (!matchesOperator(sr.operator)) return;
+        const mach = String(sr.machine || '').toLowerCase();
+        let category: 'Trefila' | 'Treliça' | 'Malha' | null = null;
+        if (mach.includes('trefila')) category = 'Trefila';
+        else if (mach.includes('treliça') || mach.includes('trelica')) category = 'Treliça';
+        else if (mach.includes('malha')) category = 'Malha';
+        if (!category) return;
+
+        const rawDate = String(sr.date || sr.shiftStartTime || sr.startTime || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return;
+
+        const value =
+            category === 'Trefila'
+                ? Number(sr.totalProducedWeight || sr.totalWeight) || 0
+                : Number(sr.totalProducedQuantity || sr.totalPcs) || 0;
+
+        if (value <= 0) return;
+
+        const key = `${category}|${rawDate}`;
+        const existing = dayTotals.get(key);
+        const detail = sr.trelicaModel || (sr.targetBitola ? `Ø ${sr.targetBitola}` : undefined);
+        if (existing) {
+            existing.value += value;
+        } else {
+            dayTotals.set(key, { category, dateKey: rawDate, value, detail });
+        }
+    });
+
+    const bestByCat = new Map<'Trefila' | 'Treliça' | 'Malha', { dateKey: string; value: number; detail?: string }>();
+    dayTotals.forEach(entry => {
+        const cur = bestByCat.get(entry.category);
+        if (!cur || entry.value > cur.value) {
+            bestByCat.set(entry.category, {
+                dateKey: entry.dateKey,
+                value: Math.round(entry.value),
+                detail: entry.detail,
+            });
+        }
+    });
+
+    const order: Array<{ cat: 'Trefila' | 'Treliça' | 'Malha'; emoji: string; unit: 'kg' | 'pçs' }> = [
+        { cat: 'Trefila', emoji: '⚡', unit: 'kg' },
+        { cat: 'Treliça', emoji: '🏗️', unit: 'pçs' },
+        { cat: 'Malha', emoji: '🕸️', unit: 'pçs' },
+    ];
+
+    const records: PersonalBestRecord[] = [];
+    order.forEach(({ cat, emoji, unit }) => {
+        const best = bestByCat.get(cat);
+        if (best) {
+            const [yy, mm, dd] = best.dateKey.split('-');
+            records.push({
+                category: cat,
+                emoji,
+                value: best.value,
+                unit,
+                dateKey: best.dateKey,
+                dateLabel: `${dd}/${mm}/${yy.slice(-2)}`,
+                detail: best.detail,
+            });
+        }
+    });
+
+    return records;
 };
