@@ -57,6 +57,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     productionOrders,
     gauges,
     currentUser,
+    setPage,
     showNotification,
 }) => {
     const [store, setStore] = useState<AdminProcessStore>(getDefaultAdminProcessStore);
@@ -228,6 +229,37 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         const concluido = base.filter((c) => c.stage === 'concluido').length;
         return { abertura, producao, fechamento, concluido };
     }, [allCards, sectorFilter]);
+
+    const handleLaunchPcpCreateForCard = (card: AdminProcessCard) => {
+        const machine = getCardMachineLaneName(card);
+        try {
+            sessionStorage.setItem(
+                'msm_pcp_prefill_op',
+                JSON.stringify({
+                    adminCardId: card.id,
+                    orderNumber: card.orderNumber,
+                    machine,
+                    sector: card.sector,
+                    productCode: card.productCode || '',
+                    productLabel: card.productLabel || '',
+                    inputProductCode: card.inputProductCode || '',
+                    inputProductLabel: card.inputProductLabel || '',
+                    quantityLabel: card.quantityLabel || '',
+                })
+            );
+        } catch (_) {}
+        setPage('pcpBoard');
+    };
+
+    const handleAdvanceButton = (card: AdminProcessCard, nextStage: AdminProcessStageId) => {
+        // Quando sair de "Recebimento OP (Samuel)" para "Gerado OP no MSM",
+        // abre o modal de Programação de OP no Quadro PCP já preenchido!
+        if (card.stage === 'recebimento_samuel' && nextStage === 'gerado_msm' && !card.linkedOrderId) {
+            handleLaunchPcpCreateForCard(card);
+            return;
+        }
+        handleMoveCard(card, nextStage);
+    };
 
     const handleMoveCard = async (card: AdminProcessCard, targetStage: AdminProcessStageId, note?: string) => {
         const now = new Date().toISOString();
@@ -1111,13 +1143,17 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                         {nextStage && nextDef ? (
                                                                             <button
                                                                                 type="button"
-                                                                                onClick={() => handleMoveCard(card, nextStage)}
+                                                                                onClick={() => handleAdvanceButton(card, nextStage)}
                                                                                 className={`flex-1 px-2 py-1 rounded-lg text-[10px] font-black text-white shadow-sm transition cursor-pointer truncate ${
                                                                                     nextStage === 'concluido'
                                                                                         ? 'bg-emerald-600 hover:bg-emerald-500'
                                                                                         : 'bg-[#0F3F5C] hover:bg-[#145374]'
                                                                                 }`}
-                                                                                title={`Avançar para: ${nextDef.label}`}
+                                                                                title={
+                                                                                    card.stage === 'recebimento_samuel' && nextStage === 'gerado_msm' && !card.linkedOrderId
+                                                                                        ? 'Abrir programação de OP no Quadro PCP já preenchida'
+                                                                                        : `Avançar para: ${nextDef.label}`
+                                                                                }
                                                                             >
                                                                                 {nextDef.emoji} {nextDef.shortLabel} ›
                                                                             </button>
@@ -1361,7 +1397,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                             {nextStage && nextDef ? (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => handleMoveCard(card, nextStage)}
+                                                                    onClick={() => handleAdvanceButton(card, nextStage)}
                                                                     className={`flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-black text-white shadow-sm transition cursor-pointer truncate ${
                                                                         nextStage === 'concluido'
                                                                             ? 'bg-emerald-600 hover:bg-emerald-500'
@@ -1912,7 +1948,10 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                     {nextStage && nextDef ? (
                                                         <button
                                                             type="button"
-                                                            onClick={() => handleMoveCard(card, nextStage)}
+                                                            onClick={() => {
+                                                                setQueueModalCell(null);
+                                                                handleAdvanceButton(card, nextStage);
+                                                            }}
                                                             className="flex-1 px-3 py-1.5 rounded-lg bg-[#0F3F5C] hover:bg-[#145374] text-white text-xs font-black cursor-pointer truncate"
                                                         >
                                                             {nextDef.emoji} Avançar p/ {nextDef.shortLabel} ›

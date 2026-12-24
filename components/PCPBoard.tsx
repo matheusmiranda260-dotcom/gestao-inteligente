@@ -21,6 +21,7 @@ import {
     DEFAULT_MACHINE_SHIFTS,
     DEFAULT_GLOBAL_SHIFT_CONFIG
 } from '../services/shiftConfigService';
+import { loadAdminProcessStore, saveAdminProcessStore } from '../services/adminProcessService';
 import TrelicaSpoolStands from './TrelicaSpoolStands';
 import TrelicaWeldingHead, { getLocalMachineElectrodes, getLocalElectrodeHistory } from './TrelicaWeldingHead';
 import PCPLabDrakoRow from './PCPLabDrakoRow';
@@ -1658,6 +1659,7 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
     // ESTADOS DO MODAL DE NOVA OP DIRETA
     // ==========================================
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+    const pendingAdminCardIdRef = useRef<string | null>(null);
     const [isMachineLocked, setIsMachineLocked] = useState(false);
     const [createCategory, setCreateCategory] = useState<'Trefila' | 'Treliça' | 'Malha'>('Trefila');
     const [createOrderNumber, setCreateOrderNumber] = useState('');
@@ -3159,6 +3161,78 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
         setIsCreateModalOpen(true);
     };
 
+    // Recebe pré-preenchimento vindo do módulo Processos ADM ("Gerado MSM ›")
+    useEffect(() => {
+        try {
+            const raw = sessionStorage.getItem('msm_pcp_prefill_op');
+            if (!raw) return;
+            sessionStorage.removeItem('msm_pcp_prefill_op');
+            const prefill = JSON.parse(raw) as {
+                adminCardId?: string;
+                orderNumber?: string;
+                machine?: string;
+                sector?: 'Trefila' | 'Treliça' | 'Malha';
+                productCode?: string;
+                productLabel?: string;
+                inputProductCode?: string;
+                inputProductLabel?: string;
+                quantityLabel?: string;
+            };
+            if (!prefill || !prefill.machine) return;
+
+            pendingAdminCardIdRef.current = prefill.adminCardId || null;
+            handleOpenCreateModal(prefill.machine);
+
+            if (prefill.orderNumber) {
+                setCreateOrderNumber(prefill.orderNumber);
+            }
+
+            // Extrai quantidade numérica (ex.: "1000 pçs" -> 1000)
+            const qtyDigits = (prefill.quantityLabel || '').replace(/[^\d]/g, '');
+            const qtyNum = qtyDigits ? parseInt(qtyDigits, 10) : 0;
+
+            if (prefill.sector === 'Treliça') {
+                const matched = trelicaModels.find(
+                    (m) =>
+                        (prefill.productCode && m.cod?.trim() === prefill.productCode.trim()) ||
+                        (prefill.productLabel && m.modelo?.toLowerCase() === prefill.productLabel.toLowerCase())
+                );
+                if (matched?.cod) setSelectedTrelicaCod(matched.cod);
+                if (qtyNum > 0) setTrelicaQuantity(qtyNum);
+            } else if (prefill.sector === 'Malha') {
+                const matched = availableMalhaModels.find(
+                    (m) =>
+                        (prefill.productCode && m.productCode?.trim() === prefill.productCode.trim()) ||
+                        (prefill.productLabel && m.description?.toLowerCase() === prefill.productLabel.toLowerCase())
+                );
+                if (matched?.description) setMalhaModel(matched.description);
+                if (qtyNum > 0) setMalhaPieces(qtyNum);
+            } else if (prefill.sector === 'Trefila') {
+                const extractGauge = (txt?: string) => {
+                    const match = (txt || '').match(/(\d+[.,]\d+|\d+)/);
+                    return match ? match[1].replace(',', '.') : '';
+                };
+                const inG = extractGauge(prefill.inputProductLabel);
+                const outG = extractGauge(prefill.productLabel);
+                if (inG) {
+                    const foundIn = FioMaquinaBitolaOptions.find(
+                        (b) => parseFloat(b) === parseFloat(inG)
+                    );
+                    if (foundIn) setInputBitolaFilter(foundIn);
+                }
+                if (outG) {
+                    const foundOut = TrefilaBitolaOptions.find(
+                        (b) => parseFloat(b) === parseFloat(outG)
+                    );
+                    if (foundOut) setTargetBitola(foundOut);
+                }
+            }
+        } catch (err) {
+            console.error('Erro ao aplicar pré-preenchimento do Processos ADM:', err);
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
     // Alterna categoria no modal de criação
     const handleChangeCategory = (cat: 'Trefila' | 'Treliça' | 'Malha') => {
         setCreateCategory(cat);
@@ -3555,6 +3629,41 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                 const saved = await addProductionOrder(orderData);
                 if (saved?.id) createdOpId = saved.id;
             }
+
+            // Se veio do Processos ADM ("Gerado MSM ›"), avança o card automaticamente no Kanban ADM!
+            if (pendingAdminCardIdRef.current) {
+                const cardIdToAdvance = pendingAdminCardIdRef.current;
+                pendingAdminCardIdRef.current = null;
+                try {
+                    const adminStore = await loadAdminProcessStore();
+                    const existingCard = adminStore.cards[cardIdToAdvance];
+                    if (existingCard) {
+                        const nowIso = new Date().toISOString();
+                        const nextStage = mode === 'sendToMachine' ? 'enviado_maquina' : 'gerado_msm';
+                        adminStore.cards[cardIdToAdvance] = {
+                            ...existingCard,
+                            linkedOrderId: createdOpId,
+                            orderNumber: createOrderNumber.trim(),
+                            machineLabel: createMachine,
+                            stage: nextStage,
+                            stageEnteredAt: nowIso,
+                            history: [
+                                ...existingCard.history,
+                                {
+                                    stage: nextStage,
+                                    at: nowIso,
+                                    by: currentUser?.username || 'gestor',
+                                    note: `OP #${createOrderNumber.trim()} programada no PCP (${createMachine})`,
+                                },
+                            ],
+                        };
+                        await saveAdminProcessStore(adminStore);
+                    }
+                } catch (admErr) {
+                    console.error('Erro ao sincronizar card do Processos ADM:', admErr);
+                }
+            }
+
             setIsCreateModalOpen(false);
 
             if (mode === 'sendToMachine') {
