@@ -749,9 +749,9 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                     ? 'bg-[#0F3F5C] text-white shadow-sm'
                                     : 'text-slate-600 hover:text-slate-900'
                             }`}
-                            title="Uma linha por máquina para empurrar as OPs para frente"
+                            title="4 colunas coloridas por máquina (tudo na tela sem rolar pro lado)"
                         >
-                            📏 Linhas
+                            📏 4 Fases
                         </button>
                         <button
                             type="button"
@@ -761,9 +761,9 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                     ? 'bg-[#0F3F5C] text-white shadow-sm'
                                     : 'text-slate-600 hover:text-slate-900'
                             }`}
-                            title="Colunas agrupadas"
+                            title="Abrir todas as 10 etapas separadas em colunas individuais"
                         >
-                            📋 Colunas
+                            📋 10 Etapas
                         </button>
                     </div>
 
@@ -798,7 +798,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         {
                             phase: 'abertura',
                             title: 'Abertura / Recebimento',
-                            subtitle: 'Etapas 1 a 3',
+                            subtitle: '1. Samuel → 2. MSM → 3. Máquina',
                             emoji: '📩',
                             headerClass: 'bg-sky-600 text-white',
                             cellBg: 'bg-sky-50/45',
@@ -808,7 +808,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         {
                             phase: 'producao',
                             title: 'Em Produção',
-                            subtitle: 'Etapa 4',
+                            subtitle: '4. Rodando na Máquina',
                             emoji: '⚙️',
                             headerClass: 'bg-violet-600 text-white',
                             cellBg: 'bg-violet-50/45',
@@ -818,7 +818,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         {
                             phase: 'fechamento',
                             title: 'Fechamento ADM',
-                            subtitle: 'Etapas 5 a 9',
+                            subtitle: '5. Planilha → 6. Merco → 7. PCP → 8. Baixa → 9. Arquivo',
                             emoji: '📊',
                             headerClass: 'bg-amber-500 text-slate-950',
                             cellBg: 'bg-amber-50/50',
@@ -828,7 +828,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         {
                             phase: 'concluido',
                             title: 'Zeradas / Concluídas',
-                            subtitle: 'Etapa 10',
+                            subtitle: '10. OP Arquivada e Zerada',
                             emoji: '✅',
                             headerClass: 'bg-emerald-600 text-white',
                             cellBg: 'bg-emerald-50/40',
@@ -1119,6 +1119,40 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                             )}
                                                                         </button>
                                                                     </div>
+
+                                                                    {/* Mini-trilha clicável das sub-etapas (mostra todas as etapas da fase) */}
+                                                                    {(col.phase === 'abertura' || col.phase === 'fechamento') && (
+                                                                        <div className="flex flex-wrap items-center gap-1 pt-1">
+                                                                            {ADMIN_PROCESS_STAGES.filter((s) => s.phase === col.phase).map((sub) => {
+                                                                                const isCurrent = card.stage === sub.id;
+                                                                                const isDone = STAGE_INDEX_MAP[card.stage] > STAGE_INDEX_MAP[sub.id];
+                                                                                return (
+                                                                                    <button
+                                                                                        key={sub.id}
+                                                                                        type="button"
+                                                                                        onClick={() => {
+                                                                                            if (isCurrent) return;
+                                                                                            if (card.stage === 'recebimento_samuel' && sub.id === 'gerado_msm' && !card.linkedOrderId) {
+                                                                                                handleLaunchPcpCreateForCard(card);
+                                                                                            } else {
+                                                                                                handleMoveCard(card, sub.id);
+                                                                                            }
+                                                                                        }}
+                                                                                        title={`Etapa ${sub.order}/10: ${sub.label}`}
+                                                                                        className={`px-1.5 py-0.5 rounded text-[8.5px] font-black transition cursor-pointer ${
+                                                                                            isCurrent
+                                                                                                ? `${sub.headerBg} text-white shadow-sm`
+                                                                                                : isDone
+                                                                                                    ? 'bg-emerald-100 text-emerald-800 line-through opacity-80'
+                                                                                                    : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                                                                                        }`}
+                                                                                    >
+                                                                                        {isDone ? '✓' : `${sub.order}.`} {sub.shortLabel}
+                                                                                    </button>
+                                                                                );
+                                                                            })}
+                                                                        </div>
+                                                                    )}
 
                                                                     {/* Botões de Ação */}
                                                                     <div className="flex items-center gap-1 pt-1 border-t border-slate-100">
