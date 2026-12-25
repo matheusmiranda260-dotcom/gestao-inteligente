@@ -17,6 +17,8 @@ import {
     AdminProcessStore,
     STAGE_INDEX_MAP,
     buildMergedKanbanCards,
+    computeCardStageTimings,
+    formatDurationMs,
     formatTimeWaiting,
     getDefaultAdminProcessStore,
     getNextStage,
@@ -1175,6 +1177,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                             ADMIN_PROCESS_STAGES.find((s) => s.id === card.stage) ||
                                                             ADMIN_PROCESS_STAGES[0];
                                                         const waiting = formatTimeWaiting(card.stageEnteredAt);
+                                                        const timings = computeCardStageTimings(card);
                                                         const nextStage = getNextStage(card.stage);
                                                         const prevStage = getPrevStage(card.stage);
                                                         const nextDef = nextStage
@@ -1219,19 +1222,22 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                     {stageDef.order}/10 • {stageDef.label}
                                                                                 </span>
                                                                             </div>
-                                                                            {card.stage !== 'concluido' && (
-                                                                                <span
-                                                                                    className={`text-[9px] font-black px-1 py-0.5 rounded shrink-0 ${
-                                                                                        waiting.severity === 'late'
+                                                                            <span
+                                                                                className={`text-[9px] font-black px-1 py-0.5 rounded shrink-0 ${
+                                                                                    card.stage === 'concluido'
+                                                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                                                        : waiting.severity === 'late'
                                                                                             ? 'bg-rose-100 text-rose-700 animate-pulse'
                                                                                             : waiting.severity === 'warn'
                                                                                                 ? 'bg-amber-100 text-amber-800'
-                                                                                                : 'bg-slate-100 text-slate-500'
-                                                                                    }`}
-                                                                                >
-                                                                                    {waiting.text}
-                                                                                </span>
-                                                                            )}
+                                                                                                : 'bg-slate-100 text-slate-600'
+                                                                                }`}
+                                                                                title={`Tempo nesta etapa: ${formatDurationMs(timings.currentStageMs)} | Ciclo total: ${formatDurationMs(timings.totalCycleMs)}`}
+                                                                            >
+                                                                                {card.stage === 'concluido'
+                                                                                    ? `⏱ Total ${formatDurationMs(timings.totalCycleMs)}`
+                                                                                    : `⏱ ${formatDurationMs(timings.currentStageMs)} • Tot ${formatDurationMs(timings.totalCycleMs)}`}
+                                                                            </span>
                                                                         </div>
 
                                                                         {/* OP + Qtd + Produto */}
@@ -2044,6 +2050,50 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                 </div>
                             </div>
 
+                            {/* Resumo de Tempos por Processo (Lead Time) */}
+                            {(() => {
+                                const t = computeCardStageTimings(detailCard);
+                                const workSec = Number(detailCard.closingSheetDraft?.workSeconds || 0);
+                                return (
+                                    <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[11px] font-black uppercase text-slate-600">
+                                                ⏱️ Tempo Gasto nos Processos
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-black">
+                                                Ciclo Total: {formatDurationMs(t.totalCycleMs)}
+                                            </span>
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {t.stages.map((stItem) => {
+                                                const stDef = ADMIN_PROCESS_STAGES.find((s) => s.id === stItem.stage);
+                                                return (
+                                                    <div
+                                                        key={stItem.stage}
+                                                        className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 ${
+                                                            stItem.isCurrent
+                                                                ? 'bg-sky-50 border-sky-300 text-sky-900'
+                                                                : 'bg-white border-slate-200 text-slate-700'
+                                                        }`}
+                                                    >
+                                                        <span>{stDef?.emoji}</span>
+                                                        <span>{stDef?.shortLabel}:</span>
+                                                        <strong className="text-slate-950">
+                                                            {formatDurationMs(stItem.durationMs)}
+                                                        </strong>
+                                                    </div>
+                                                );
+                                            })}
+                                            {workSec > 0 && (
+                                                <div className="px-2 py-1 rounded-lg border bg-amber-50 border-amber-300 text-amber-900 text-[10px] font-bold">
+                                                    📝 Editando Planilha: <strong>{formatDurationMs(workSec * 1000)}</strong>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })()}
+
                             {/* Timeline History */}
                             <div>
                                 <div className="text-[11px] font-black uppercase text-slate-500 mb-2">
@@ -2525,9 +2575,9 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                         <button
                                             type="button"
                                             onClick={() => handleSaveClosingDraft(false)}
-                                            className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black cursor-pointer"
+                                            className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-black cursor-pointer"
                                         >
-                                            💾 Não — Salvar Rascunho
+                                            💾 Salvar sem Finalizar e Voltar p/ ADM
                                         </button>
                                         <button
                                             type="button"

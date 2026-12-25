@@ -50,6 +50,7 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
     } | null>(null);
     const [isExitConfirmOpen, setIsExitConfirmOpen] = useState<boolean>(false);
     const [isSavingAdmin, setIsSavingAdmin] = useState<boolean>(false);
+    const sheetOpenedAtRef = useRef<number>(Date.now());
 
     // 2. Report States
     const [ordemProducao, setOrdemProducao] = useState<string>('');
@@ -255,6 +256,9 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
             if (card) {
                 const nowIso = new Date().toISOString();
                 const nextStage = finalize ? 'etiqueta_merco' : 'planilha_fechamento';
+                const elapsedSec = Math.max(1, Math.round((Date.now() - sheetOpenedAtRef.current) / 1000));
+                const prevWorkSec = Number(card.closingSheetDraft?.workSeconds || 0);
+                sheetOpenedAtRef.current = Date.now();
                 adminStore.cards[adminContext.adminCardId] = {
                     ...card,
                     stage: nextStage,
@@ -270,6 +274,7 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                         updatedAt: nowIso,
                         updatedBy: currentUser?.username || 'gestor',
                         finalized: finalize,
+                        workSeconds: prevWorkSec + elapsedSec,
                     },
                     history: [
                         ...card.history,
@@ -279,7 +284,7 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                             by: currentUser?.username || 'gestor',
                             note: finalize
                                 ? `Planilha de Fechamento finalizada (OP #${ordemProducao || card.orderNumber})`
-                                : `Rascunho da Planilha de Fechamento salvo`,
+                                : `Alterações salvas sem finalizar (Planilha de Fechamento)`,
                         },
                     ],
                 };
@@ -290,7 +295,7 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
             showToast(
                 finalize
                     ? '✅ Planilha finalizada! OP avançou para 6. Etiqueta Merco.'
-                    : '💾 Rascunho salvo! Suas alterações foram guardadas.',
+                    : '💾 Alterações salvas sem finalizar! Voltando para Processos ADM...',
                 'success'
             );
 
@@ -1012,10 +1017,10 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                         <button
                             type="button"
                             disabled={isSavingAdmin}
-                            onClick={() => saveClosingSheetToAdmin(false, false)}
-                            className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-black transition cursor-pointer"
+                            onClick={() => saveClosingSheetToAdmin(false, true)}
+                            className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-sm transition cursor-pointer"
                         >
-                            💾 Salvar Rascunho
+                            💾 Salvar sem Finalizar e Voltar p/ ADM
                         </button>
                         <button
                             type="button"
@@ -1029,9 +1034,9 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                             type="button"
                             disabled={isSavingAdmin}
                             onClick={() => setIsExitConfirmOpen(true)}
-                            className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition cursor-pointer"
+                            className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-black transition cursor-pointer"
                         >
-                            ↩️ Fechar / Voltar
+                            ↩️ Fechar
                         </button>
                     </div>
                 </div>
@@ -1071,7 +1076,7 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                                     onClick={() => saveClosingSheetToAdmin(false, true)}
                                     className="w-full py-2.5 px-4 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-black text-xs cursor-pointer"
                                 >
-                                    💾 Não, Salvar Rascunho e Voltar (Manter na Etapa 5)
+                                    💾 Salvar sem Finalizar e Voltar p/ ADM
                                 </button>
                                 <button
                                     type="button"

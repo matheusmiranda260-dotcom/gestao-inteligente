@@ -505,3 +505,100 @@ export const formatTimeWaiting = (isoDate?: string): { text: string; severity: '
     if (mins >= 1) return { text: `há ${mins}m`, severity: 'ok' };
     return { text: 'agora', severity: 'ok' };
 };
+
+export const formatDurationMs = (ms: number): string => {
+    const safeMs = Math.max(0, ms);
+    const totalSec = Math.floor(safeMs / 1000);
+    if (totalSec < 60) return `${totalSec}s`;
+    const totalMin = Math.floor(totalSec / 60);
+    const hours = Math.floor(totalMin / 60);
+    const days = Math.floor(hours / 24);
+    if (days >= 1) {
+        const remH = hours % 24;
+        return remH > 0 ? `${days}d ${remH}h` : `${days}d`;
+    }
+    if (hours >= 1) {
+        const remM = totalMin % 60;
+        return remM > 0 ? `${hours}h ${remM}m` : `${hours}h`;
+    }
+    return `${totalMin}m`;
+};
+
+export interface StageTimingSummary {
+    stage: AdminProcessStageId;
+    durationMs: number;
+    isCurrent: boolean;
+}
+
+/**
+ * Calcula o tempo gasto em cada etapa do processo e o tempo total do ciclo da OP no ADM.
+ */
+export const computeCardStageTimings = (
+    card: AdminProcessCard
+): {
+    stages: StageTimingSummary[];
+    currentStageMs: number;
+    totalCycleMs: number;
+    admClosingMs: number;
+} => {
+    const now = Date.now();
+    const sorted = [...(card.history || [])]
+        .filter((h) => h && h.at)
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+    const totalsByStage = new Map<AdminProcessStageId, number>();
+
+    // Consolidar apenas transições reais de etapa para medir tempo exato em cada etapa
+    const transitions: { stage: AdminProcessStageId; atMs: number }[] = [];
+    for (const h of sorted) {
+        const t = new Date(h.at).getTime();
+        if (isNaN(t)) continue;
+        const last = transitions[transitions.length - 1];
+        if (!last || last.stage !== h.stage) {
+            transitions.push({ stage: h.stage, atMs: t });
+        }
+    }
+
+    if (transitions.length === 0) {
+        const start = new Date(card.stageEnteredAt || card.createdAt || now).getTime();
+        transitions.push({ stage: card.stage, atMs: isNaN(start) ? now : start });
+    }
+
+    for (let i = 0; i < transitions.length; i++) {
+        const cur = transitions[i];
+        const next = transitions[i + 1];
+        if (cur.stage === 'concluido') continue;
+        const endMs = next ? next.atMs : now;
+        const dur = Math.max(0, endMs - cur.atMs);
+        totalsByStage.set(cur.stage, (totalsByStage.get(cur.stage) || 0) + dur);
+    }
+
+    const stages: StageTimingSummary[] = ADMIN_PROCESS_STAGES.filter((s) =>
+        totalsByStage.has(s.id)
+    ).map((s) => ({
+        stage: s.id,
+        durationMs: totalsByStage.get(s.id) || 0,
+        isCurrent: card.stage === s.id && card.stage !== 'concluido',
+    }));
+
+    const firstStartMs = transitions[0]?.atMs || now;
+    const lastTransition = transitions[transitions.length - 1];
+    const cycleEndMs =
+        card.stage === 'concluido' && lastTransition ? lastTransition.atMs : now;
+    const totalCycleMs = Math.max(0, cycleEndMs - firstStartMs);
+
+    const currentStageStartMs = new Date(card.stageEnteredAt || card.createdAt || now).getTime();
+    const currentStageMs =
+        card.stage === 'concluido' ? 0 : Math.max(0, now - (isNaN(currentStageStartMs) ? now : currentStageStartMs));
+
+    const closingStageIds: AdminProcessStageId[] = [
+        'planilha_fechamento',
+        'etiqueta_merco',
+        'levar_pcp_samuel',
+        'baixar_estoque_msm',
+        'arquivar_documento',
+    ];
+    const admClosingMs = closingStageIds.reduce((sum, id) => sum + (totalsByStage.get(id) || 0), 0);
+
+    return { stages, currentStageMs, totalCycleMs, admClosingMs };
+};
