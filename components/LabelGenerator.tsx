@@ -279,7 +279,11 @@ const LabelCard: React.FC<{
 const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = [], setPage }) => {
     const [labelWidth, setLabelWidth] = useState<number>(10);
     const [labelHeight, setLabelHeight] = useState<number>(15);
-    const [autoOpBanner, setAutoOpBanner] = useState<{ orderNumber: string; count: number } | null>(null);
+    const [autoOpBanner, setAutoOpBanner] = useState<{
+        orderNumber: string;
+        count: number;
+        lotIds: string[];
+    } | null>(null);
 
     // Filtros de busca no estoque
     const [searchQuery, setSearchQuery] = useState<string>('');
@@ -331,9 +335,26 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = []
                 sessionStorage.removeItem('msm_auto_select_label_lots');
                 return;
             }
-            const matchedIds = stockLots
-                .filter((l) => targetLots.has(l.lot.toLowerCase()))
-                .map((l) => l.id);
+
+            // Prioriza lotes vinculados exatamente à OP (conferenceNumber === 'OP-<orderNumber>') para não duplicar com lotes antigos
+            const opConfTag = parsed.orderNumber ? `OP-${parsed.orderNumber}` : '';
+            const exactOpIds = opConfTag
+                ? (stock || [])
+                      .filter(
+                          (item) =>
+                              item &&
+                              item.conferenceNumber === opConfTag &&
+                              targetLots.has(formatLotDisplay(item.internalLot).toLowerCase())
+                      )
+                      .map((item) => item.id)
+                : [];
+
+            const matchedIds =
+                exactOpIds.length > 0
+                    ? exactOpIds
+                    : stockLots
+                          .filter((l) => targetLots.has(l.lot.toLowerCase()))
+                          .map((l) => l.id);
 
             if (matchedIds.length > 0) {
                 sessionStorage.removeItem('msm_auto_select_label_lots');
@@ -343,12 +364,13 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = []
                 setAutoOpBanner({
                     orderNumber: parsed.orderNumber || '',
                     count: matchedIds.length,
+                    lotIds: matchedIds,
                 });
             }
         } catch (err) {
             console.error('Erro ao auto-selecionar etiquetas da OP:', err);
         }
-    }, [stockLots]);
+    }, [stockLots, stock]);
 
     const availableBitolas = useMemo(() => {
         const map = new Map<string, string>();
@@ -366,9 +388,13 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = []
 
     const filteredStockLots = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
+        const opOnlyIds = autoOpBanner?.lotIds ? new Set(autoOpBanner.lotIds) : null;
         return (stock || [])
             .filter(item => {
                 if (!item || !item.internalLot) return false;
+                if (opOnlyIds) {
+                    return opOnlyIds.has(item.id);
+                }
                 if (!isAllowedMaterial(item.materialType)) return false;
                 const matLabel = normalizeMaterialLabel(item.materialType);
                 if (onlyAvailable) {
@@ -412,7 +438,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = []
                 };
             })
             .sort((a, b) => b.lot.localeCompare(a.lot, undefined, { numeric: true }));
-    }, [stock, gauges, searchQuery, materialFilter, bitolaFilter, onlyAvailable]);
+    }, [stock, gauges, searchQuery, materialFilter, bitolaFilter, onlyAvailable, autoOpBanner]);
 
     const toggleSelectId = (id: string) => {
         setSelectedIds(prev => {
@@ -782,13 +808,21 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = []
                                     </div>
                                 </div>
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
                                 <button
                                     type="button"
                                     onClick={handlePrintSelected}
                                     className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-sm cursor-pointer"
                                 >
                                     🖨️ Imprimir Etiquetas ({selectedIds.size})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setAutoOpBanner(null)}
+                                    className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+                                    title="Mostrar todos os lotes do estoque"
+                                >
+                                    Ver todo estoque
                                 </button>
                                 {setPage && (
                                     <button
