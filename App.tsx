@@ -4559,7 +4559,7 @@ const App: React.FC = () => {
                     currentUser={currentUser}
                     setPage={setPage}
                     deleteProductionOrder={deleteProductionOrder}
-                    onConvertStockToCa60={async ({ orderNumber, conversions, performedBy, productionStartDate, productionEndDate }) => {
+                    onConvertStockToCa60={async ({ orderNumber, machineName, conversions, performedBy, productionStartDate, productionEndDate }) => {
                         const nowIso = new Date().toISOString();
                         const todayDate = nowIso.slice(0, 10);
                         const fmtBrDate = (iso?: string) => {
@@ -4586,31 +4586,64 @@ const App: React.FC = () => {
                             const fioEntradaTxt = `Fio Máquina ${conv.sourceBitola || srcItem?.bitola || ''}`.trim();
                             const pesoEntradaTxt = `${Math.round(conv.sourceWeight || srcItem?.initialQuantity || 0).toLocaleString('pt-BR')} kg`;
                             const pesoSaidaTxt = `${Math.round(conv.outputWeight).toLocaleString('pt-BR')} kg`;
+                            const confNum = srcItem?.conferenceNumber || '-';
+
+                            const prodEvent = {
+                                type: `Produção ${machineName || 'Trefila 1'}`,
+                                date: nowIso,
+                                details: {
+                                    'Máquina': machineName || 'Trefila 1',
+                                    'Ordem de Produção': `OP #${orderNumber}`,
+                                    'Produzido': produzidoPeriodo,
+                                    'Fio de Entrada': `${fioEntradaTxt} • Lote ${conv.sourceLotNumber || '-'} • ${pesoEntradaTxt}`,
+                                    'Virou Lote': `${conv.newLotNumber} (CA-60 ${conv.outputBitola}mm • ${pesoSaidaTxt})`,
+                                    'Responsável': performedBy,
+                                },
+                            };
 
                             if (conv.sourceLotId && !consumedIds.has(conv.sourceLotId) && srcItem) {
                                 consumedIds.add(conv.sourceLotId);
-                                const histEntry = {
-                                    type: 'Conversão Fio Máquina → CA-60',
-                                    date: nowIso,
-                                    details: {
-                                        'Fio de Entrada': fioEntradaTxt,
-                                        'Peso Entrada': pesoEntradaTxt,
-                                        'Lote Entrada': conv.sourceLotNumber || srcItem.internalLot,
-                                        'Data de Entrada': entradaDateBr,
-                                        'Produzido': produzidoPeriodo,
-                                        'Virou Lote': `${conv.newLotNumber} (CA-60 ${conv.outputBitola}mm • ${pesoSaidaTxt})`,
-                                        'Nº da Ordem (OP)': `#${orderNumber}`,
-                                        'Responsável': performedBy,
-                                    },
-                                };
                                 const changes: Partial<StockItem> = {
                                     status: 'Consumido',
                                     remainingQuantity: 0,
                                     lastMovement: nowIso,
-                                    history: [...(srcItem.history || []), histEntry],
+                                    history: [...(srcItem.history || []), prodEvent],
                                 };
                                 await updateItem<StockItem>('stock_items', srcItem.id, changes);
                                 updatedStockMap.set(srcItem.id, changes);
+                            }
+
+                            // Herda histórico de entrada original do Fio Máquina (Conferência + Peso Entrada)
+                            const inheritedHistory = Array.isArray(srcItem?.history) && srcItem.history.length > 0
+                                ? srcItem.history.map((h: any) => ({ ...h }))
+                                : [
+                                    {
+                                        type: 'Entrada (Conferência)',
+                                        date: srcItem?.entryDate ? `${srcItem.entryDate}T12:00:00.000Z` : nowIso,
+                                        details: {
+                                            'Conferência Nº': confNum,
+                                            'Lote Entrada': conv.sourceLotNumber || '-',
+                                            'Fio de Entrada': fioEntradaTxt,
+                                            'Peso de Entrada': pesoEntradaTxt,
+                                            'Data de Entrada': entradaDateBr,
+                                            'Fornecedor': srcItem?.supplier || '-',
+                                        },
+                                    },
+                                ];
+
+                            // Se o histórico herdado não mencionava conferência, adiciona o resumo da conferência no evento de entrada
+                            if (inheritedHistory.length > 0 && inheritedHistory[0].details && typeof inheritedHistory[0].details === 'object') {
+                                if (!inheritedHistory[0].details['Conferência Nº'] && confNum !== '-') {
+                                    inheritedHistory[0] = {
+                                        ...inheritedHistory[0],
+                                        details: {
+                                            'Conferência Nº': confNum,
+                                            'Lote Entrada': conv.sourceLotNumber || '-',
+                                            'Peso de Entrada': pesoEntradaTxt,
+                                            ...inheritedHistory[0].details,
+                                        },
+                                    };
+                                }
                             }
 
                             const newId = generateId('LOT');
@@ -4632,24 +4665,9 @@ const App: React.FC = () => {
                                 status: 'Disponível',
                                 sector: 'Trefila',
                                 productCode: conv.outputProductCode || undefined,
-                                description: conv.outputDescription || `CA-60 ${conv.outputBitola}mm (OP #${orderNumber})`,
+                                description: conv.outputDescription || `CA-60 ${conv.outputBitola}mm`,
                                 lastMovement: nowIso,
-                                history: [
-                                    {
-                                        type: 'Conversão Fio Máquina → CA-60',
-                                        date: nowIso,
-                                        details: {
-                                            'Fio de Entrada': fioEntradaTxt,
-                                            'Peso Entrada': pesoEntradaTxt,
-                                            'Lote Entrada': conv.sourceLotNumber || '-',
-                                            'Data de Entrada': entradaDateBr,
-                                            'Produzido': produzidoPeriodo,
-                                            'Virou Lote': `${conv.newLotNumber} (CA-60 ${conv.outputBitola}mm • ${pesoSaidaTxt})`,
-                                            'Nº da Ordem (OP)': `#${orderNumber}`,
-                                            'Responsável': performedBy,
-                                        },
-                                    },
-                                ],
+                                history: [...inheritedHistory, prodEvent],
                             };
                             const inserted = await insertItem<StockItem>('stock_items', newLot);
                             createdItems.push(inserted || newLot);

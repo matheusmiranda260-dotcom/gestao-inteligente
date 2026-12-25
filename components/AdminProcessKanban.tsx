@@ -30,6 +30,7 @@ import {
 
 export interface StockConversionPayload {
     orderNumber: string;
+    machineName: string;
     performedBy: string;
     productionStartDate?: string;
     productionEndDate?: string;
@@ -2815,12 +2816,21 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                     (stockBaixaCard.productLabel.match(/(\d+[.,]\d+)/)?.[1] || '').replace(',', '.');
                 const outputBitola = String(outputBitolaRaw || '').replace(',', '.').replace(/[^\d.]/g, '');
 
-                // Procura código/descrição do CA-60 cadastrado
-                const ca60Gauge = catalogCa60.find(
-                    (g) => parseFloat(String(g.gauge || '0').replace(',', '.')) === parseFloat(outputBitola || '0')
-                );
-                const outputProductCode = stockBaixaCard.productCode || ca60Gauge?.productCode || '';
-                const outputDescription = ca60Gauge?.description || stockBaixaCard.productLabel || `CA-60 ${outputBitola}mm`;
+                // Helper para resolver código, descrição e bitola exata do CA-60 cadastrado
+                const resolveCa60Meta = (rawBitola: string) => {
+                    const num = parseFloat(String(rawBitola || '0').replace(',', '.').replace(/[^\d.]/g, ''));
+                    const matchedGauge = !isNaN(num) && num > 0
+                        ? catalogCa60.find((g) => parseFloat(String(g.gauge || '0').replace(',', '.')) === num)
+                        : undefined;
+                    const exactBitola = matchedGauge?.gauge
+                        ? String(matchedGauge.gauge).replace(',', '.').replace(/[^\d.]/g, '')
+                        : String(rawBitola || '').replace(',', '.').replace(/[^\d.]/g, '');
+                    return {
+                        bitola: exactBitola || outputBitola,
+                        productCode: matchedGauge?.productCode || stockBaixaCard.productCode || '',
+                        description: matchedGauge?.description || stockBaixaCard.productLabel || `CA-60 ${exactBitola || outputBitola}mm`,
+                    };
+                };
 
                 // Monta lista de conversões (DE Fio Máquina → PARA CA-60) a partir da Planilha salva ou da OP
                 const conversions: StockConversionPayload['conversions'] = [];
@@ -2835,7 +2845,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                             );
                             const srcWeight = Number(r.pesoEtiqueta || srcLot?.initialQuantity || 0);
                             const srcBitola = String(srcLot?.bitola || draft.fioMaquinaEntrada || '');
-                            const rowOutBitola = String(r.bitola || outputBitola || '').replace(',', '.').replace(/[^\d.]/g, '');
+                            const meta = resolveCa60Meta(r.bitola || outputBitola || '');
 
                             if (draft.modoLancamento === 'simples') {
                                 const wOut = Number(r.pesoSaida || 0);
@@ -2846,10 +2856,10 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                         sourceBitola: srcBitola,
                                         sourceWeight: srcWeight,
                                         newLotNumber: `${loteNum}-1`,
-                                        outputBitola: rowOutBitola || outputBitola,
+                                        outputBitola: meta.bitola,
                                         outputWeight: wOut,
-                                        outputProductCode,
-                                        outputDescription,
+                                        outputProductCode: meta.productCode,
+                                        outputDescription: meta.description,
                                     });
                                 }
                             } else if (Array.isArray(r.subLotes)) {
@@ -2862,10 +2872,10 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                             sourceBitola: srcBitola,
                                             sourceWeight: srcWeight,
                                             newLotNumber: `${loteNum}-${idx + 1}`,
-                                            outputBitola: rowOutBitola || outputBitola,
+                                            outputBitola: meta.bitola,
                                             outputWeight: wOut,
-                                            outputProductCode,
-                                            outputDescription,
+                                            outputProductCode: meta.productCode,
+                                            outputDescription: meta.description,
                                         });
                                     }
                                 });
@@ -2876,6 +2886,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                             const srcLot = stock.find((s) => s.id === pl.lotId);
                             const wOut = Number(pl.finalWeight || 0);
                             const loteNum = srcLot?.internalLot || pl.internalLot || pl.lotId || '';
+                            const meta = resolveCa60Meta(outputBitola || String(linkedOrder.targetBitola || ''));
                             if (loteNum && wOut > 0) {
                                 conversions.push({
                                     sourceLotId: srcLot?.id,
@@ -2883,10 +2894,10 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                     sourceBitola: String(srcLot?.bitola || ''),
                                     sourceWeight: Number(srcLot?.initialQuantity || pl.initialWeight || 0),
                                     newLotNumber: `${loteNum}-1`,
-                                    outputBitola: outputBitola || String(linkedOrder.targetBitola || ''),
+                                    outputBitola: meta.bitola,
                                     outputWeight: wOut,
-                                    outputProductCode,
-                                    outputDescription,
+                                    outputProductCode: meta.productCode,
+                                    outputDescription: meta.description,
                                 });
                             }
                         });
@@ -2925,6 +2936,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                             const rawLinked = linkedOrder as any;
                             await onConvertStockToCa60({
                                 orderNumber: stockBaixaCard.orderNumber,
+                                machineName: stockBaixaCard.machineLabel || linkedOrder?.machine || 'Trefila 1',
                                 performedBy: userName,
                                 productionStartDate: linkedOrder?.startTime || rawLinked?.scheduledDate || linkedOrder?.creationDate,
                                 productionEndDate: linkedOrder?.endTime || new Date().toISOString(),
