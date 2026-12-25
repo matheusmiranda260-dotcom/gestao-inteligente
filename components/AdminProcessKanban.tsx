@@ -91,6 +91,8 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     const [queueIndexByCell, setQueueIndexByCell] = useState<Record<string, number>>({});
     const [queueModalCell, setQueueModalCell] = useState<{ laneName: string; phase: AdminProcessPhase } | null>(null);
     const [liveProcessCard, setLiveProcessCard] = useState<AdminProcessCard | null>(null);
+    const [closingReviewCard, setClosingReviewCard] = useState<AdminProcessCard | null>(null);
+    const [closingReviewNotes, setClosingReviewNotes] = useState('');
 
     const userName = currentUser?.username || 'gestor';
 
@@ -377,11 +379,38 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         setPage('pcpBoard');
     };
 
+    const handleLaunchFechamentoSheet = (card: AdminProcessCard) => {
+        if (card.sector === 'Trefila') {
+            try {
+                sessionStorage.setItem(
+                    'msm_fechamento_op_context',
+                    JSON.stringify({
+                        adminCardId: card.id,
+                        linkedOrderId: card.linkedOrderId || '',
+                        orderNumber: card.orderNumber,
+                        inputProductLabel: card.inputProductLabel || '',
+                        productLabel: card.productLabel || '',
+                    })
+                );
+            } catch (_) {}
+            setPage('trefilaFechamentoOP');
+            return;
+        }
+        // Para Treliça e Malha: abre modal de revisão/fechamento rápido integrado
+        setClosingReviewCard(card);
+        setClosingReviewNotes(card.closingSheetDraft?.notes || card.notes || '');
+    };
+
     const handleAdvanceButton = (card: AdminProcessCard, nextStage: AdminProcessStageId) => {
-        // Quando sair de "Recebimento OP (Samuel)" para "Gerado OP no MSM",
+        // Quando sair de "Recebimento OP (Samuel)" para "Criar OP (MSM)",
         // abre o modal de Programação de OP no Quadro PCP já preenchido!
         if (card.stage === 'recebimento_samuel' && nextStage === 'gerado_msm' && !card.linkedOrderId) {
             handleLaunchPcpCreateForCard(card);
+            return;
+        }
+        // Quando estiver em "5. Planilha de Fechamento", abre a Planilha preenchida automaticamente!
+        if (card.stage === 'planilha_fechamento' && nextStage === 'etiqueta_merco') {
+            handleLaunchFechamentoSheet(card);
             return;
         }
         handleMoveCard(card, nextStage);
@@ -1360,32 +1389,40 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                 👁️ Ver Processo
                                                                             </button>
                                                                         ) : nextStage && nextDef ? (
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleAdvanceButton(card, nextStage)}
-                                                                                className={`flex-1 px-2 py-1 rounded-md text-[10px] font-black text-white shadow-sm transition cursor-pointer truncate ${
-                                                                                    card.stage === 'recebimento_samuel'
-                                                                                        ? 'bg-sky-600 hover:bg-sky-500 ring-2 ring-sky-300 animate-pulse'
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleAdvanceButton(card, nextStage)}
+                                                                                    className={`flex-1 px-2 py-1 rounded-md text-[10px] font-black shadow-sm transition cursor-pointer truncate ${
+                                                                                        card.stage === 'recebimento_samuel'
+                                                                                            ? 'bg-sky-600 hover:bg-sky-500 text-white ring-2 ring-sky-300 animate-pulse'
+                                                                                            : card.stage === 'gerado_msm'
+                                                                                                ? 'bg-indigo-600 hover:bg-indigo-500 text-white ring-2 ring-indigo-300 animate-pulse'
+                                                                                                : card.stage === 'planilha_fechamento'
+                                                                                                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 ring-2 ring-amber-300 animate-pulse'
+                                                                                                    : nextStage === 'concluido'
+                                                                                                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                                                                                        : 'bg-[#0F3F5C] hover:bg-[#145374] text-white'
+                                                                                    }`}
+                                                                                    title={
+                                                                                        card.stage === 'recebimento_samuel' && !card.linkedOrderId
+                                                                                            ? 'Criar e programar OP no Quadro PCP'
+                                                                                            : card.stage === 'gerado_msm'
+                                                                                                ? 'Enviar OP para a máquina (vai para Em Produção aguardando operador)'
+                                                                                                : card.stage === 'planilha_fechamento'
+                                                                                                    ? 'Abrir Planilha de Fechamento preenchida automaticamente para revisar/editar'
+                                                                                                    : `Avançar para: ${nextDef.label}`
+                                                                                    }
+                                                                                >
+                                                                                    {card.stage === 'recebimento_samuel'
+                                                                                        ? '➕ Criar OP ›'
                                                                                         : card.stage === 'gerado_msm'
-                                                                                            ? 'bg-indigo-600 hover:bg-indigo-500 ring-2 ring-indigo-300 animate-pulse'
-                                                                                            : nextStage === 'concluido'
-                                                                                                ? 'bg-emerald-600 hover:bg-emerald-500'
-                                                                                                : 'bg-[#0F3F5C] hover:bg-[#145374]'
-                                                                                }`}
-                                                                                title={
-                                                                                    card.stage === 'recebimento_samuel' && !card.linkedOrderId
-                                                                                        ? 'Criar e programar OP no Quadro PCP'
-                                                                                        : card.stage === 'gerado_msm'
-                                                                                            ? 'Enviar OP para a máquina (vai para Em Produção aguardando operador)'
-                                                                                            : `Avançar para: ${nextDef.label}`
-                                                                                }
-                                                                            >
-                                                                                {card.stage === 'recebimento_samuel'
-                                                                                    ? '➕ Criar OP ›'
-                                                                                    : card.stage === 'gerado_msm'
-                                                                                        ? '🏭 Enviar p/ Máquina ›'
-                                                                                        : `${nextDef.emoji} ${nextDef.shortLabel} ›`}
-                                                                            </button>
+                                                                                            ? '🏭 Enviar p/ Máquina ›'
+                                                                                            : card.stage === 'planilha_fechamento'
+                                                                                                ? card.closingSheetDraft
+                                                                                                    ? '📊 Continuar Planilha ›'
+                                                                                                    : '📊 Abrir Planilha ›'
+                                                                                                : `${nextDef.emoji} ${nextDef.shortLabel} ›`}
+                                                                                </button>
                                                                         ) : (
                                                                             <span className="flex-1 text-center text-[10px] font-black text-emerald-700 bg-emerald-50 py-0.5 rounded-md">
                                                                                 ✅ Zerada
@@ -2365,6 +2402,142 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                 >
                                     Fechar
                                 </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* Modal: Revisão / Fechamento de Planilha (Treliça / Malha) */}
+            {closingReviewCard && (() => {
+                const live = getLiveProductionSnapshot(closingReviewCard);
+                const linked = live.linkedOrder;
+                const weighedPkgs = linked?.weighedPackages || [];
+                const totalPkgWeight = weighedPkgs.reduce((acc: number, p: any) => acc + Number(p.weight || 0), 0);
+
+                const handleSaveClosingDraft = async (finalize: boolean) => {
+                    const now = new Date().toISOString();
+                    const nextStage: AdminProcessStageId = finalize ? 'etiqueta_merco' : 'planilha_fechamento';
+                    const updated: AdminProcessCard = {
+                        ...closingReviewCard,
+                        stage: nextStage,
+                        stageEnteredAt: finalize ? now : closingReviewCard.stageEnteredAt,
+                        notes: closingReviewNotes.trim() || closingReviewCard.notes,
+                        closingSheetDraft: {
+                            notes: closingReviewNotes.trim(),
+                            updatedAt: now,
+                            updatedBy: userName,
+                        },
+                        history: [
+                            ...closingReviewCard.history,
+                            {
+                                stage: nextStage,
+                                at: now,
+                                by: userName,
+                                note: finalize
+                                    ? `Planilha de fechamento finalizada${closingReviewNotes.trim() ? `: ${closingReviewNotes.trim()}` : ''}`
+                                    : `Rascunho de fechamento salvo${closingReviewNotes.trim() ? `: ${closingReviewNotes.trim()}` : ''}`,
+                            },
+                        ],
+                    };
+                    await persistStore({
+                        ...store,
+                        cards: {
+                            ...store.cards,
+                            [closingReviewCard.id]: updated,
+                        },
+                    });
+                    setClosingReviewCard(null);
+                    showNotification(
+                        finalize
+                            ? `✅ Planilha da OP #${closingReviewCard.orderNumber} finalizada! Avançou para 6. Etiqueta Merco.`
+                            : `💾 Rascunho salvo! OP #${closingReviewCard.orderNumber} mantida em 5. Planilha de Fechamento.`,
+                        finalize ? 'success' : 'info'
+                    );
+                };
+
+                return (
+                    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+                            <div className="bg-gradient-to-r from-amber-600 to-orange-600 text-white px-5 py-4 flex items-center justify-between">
+                                <div>
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-amber-100">
+                                        Etapa 5/10 • Planilha de Fechamento ({closingReviewCard.machineLabel || closingReviewCard.sector})
+                                    </div>
+                                    <h2 className="text-lg font-black !text-white">
+                                        📊 Fechamento OP #{closingReviewCard.orderNumber}
+                                    </h2>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setClosingReviewCard(null)}
+                                    className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
+                                >
+                                    ×
+                                </button>
+                            </div>
+
+                            <div className="p-5 space-y-3.5">
+                                <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 text-xs space-y-1">
+                                    <div className="font-black text-slate-800">
+                                        {closingReviewCard.productCode ? `[CÓD ${closingReviewCard.productCode}] ` : ''}
+                                        {closingReviewCard.productLabel}
+                                    </div>
+                                    <div className="text-slate-600 font-semibold">
+                                        Produzido: <strong>{live.progressText || closingReviewCard.quantityLabel || '—'}</strong>
+                                        {weighedPkgs.length > 0 && (
+                                            <> • Pacotes pesados: <strong>{weighedPkgs.length}</strong> ({Math.round(totalPkgWeight).toLocaleString('pt-BR')} kg)</>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        Revisão / Observações do Fechamento (ADM)
+                                    </label>
+                                    <textarea
+                                        rows={3}
+                                        value={closingReviewNotes}
+                                        onChange={(e) => setClosingReviewNotes(e.target.value)}
+                                        placeholder="Anote ajustes de peso, pacotes, sobras ou pendências antes de finalizar..."
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                    />
+                                </div>
+
+                                {closingReviewCard.sector === 'Treliça' && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setClosingReviewCard(null);
+                                            setPage('trelicaFinalReport');
+                                        }}
+                                        className="w-full py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-black cursor-pointer"
+                                    >
+                                        📄 Abrir Relatório Final Completo da Treliça
+                                    </button>
+                                )}
+
+                                <div className="pt-2 border-t border-slate-200 space-y-2">
+                                    <div className="text-[11px] font-black text-slate-600 text-center">
+                                        Esta planilha de fechamento está finalizada?
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSaveClosingDraft(false)}
+                                            className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black cursor-pointer"
+                                        >
+                                            💾 Não — Salvar Rascunho
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSaveClosingDraft(true)}
+                                            className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-sm cursor-pointer"
+                                        >
+                                            ✅ Sim — Ir p/ Etiqueta Merco ›
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>

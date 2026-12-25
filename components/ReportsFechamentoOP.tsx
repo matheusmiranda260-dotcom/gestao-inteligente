@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import type { Page, StockItem } from '../types';
+import type { Page, ProductionOrderData, StockItem, User } from '../types';
 import { FioMaquinaBitolaOptions, CA60BitolaOptions } from '../types';
+import { loadAdminProcessStore, saveAdminProcessStore } from '../services/adminProcessService';
 import html2canvas from 'html2canvas';
 
 interface ReportsFechamentoOPProps {
     stock: StockItem[];
+    productionOrders?: ProductionOrderData[];
+    currentUser?: User | null;
     setPage: (page: Page) => void;
 }
 
@@ -31,12 +34,22 @@ interface Toast {
     id: string;
 }
 
-const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], setPage }) => {
+const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], productionOrders = [], currentUser = null, setPage }) => {
     // 1. Control States
     const [loading, setLoading] = useState<boolean>(false);
     const [toasts, setToasts] = useState<Toast[]>([]);
     const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toLocaleDateString('sv'));
     const dateInputRef = useRef<HTMLInputElement>(null);
+
+    // Vínculo com Processos ADM (quando aberta a partir da Etapa 5 - Planilha de Fechamento)
+    const [adminContext, setAdminContext] = useState<{
+        adminCardId: string;
+        linkedOrderId?: string;
+        orderNumber: string;
+        hasDraft?: boolean;
+    } | null>(null);
+    const [isExitConfirmOpen, setIsExitConfirmOpen] = useState<boolean>(false);
+    const [isSavingAdmin, setIsSavingAdmin] = useState<boolean>(false);
 
     // 2. Report States
     const [ordemProducao, setOrdemProducao] = useState<string>('');
@@ -68,6 +81,229 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], s
         const id = Math.random().toString(36).substring(2, 9);
         setToasts(prev => [...prev, { message, type, id }]);
         setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 5000);
+    };
+
+    // Preenchimento automático (ou restauração de rascunho) quando aberta pelo Processos ADM
+    useEffect(() => {
+        let active = true;
+        const initFromAdminContext = async () => {
+            try {
+                const raw = sessionStorage.getItem('msm_fechamento_op_context');
+                if (!raw) return;
+                sessionStorage.removeItem('msm_fechamento_op_context');
+                const ctx = JSON.parse(raw) as {
+                    adminCardId: string;
+                    linkedOrderId?: string;
+                    orderNumber: string;
+                    inputProductLabel?: string;
+                    productLabel?: string;
+                };
+                if (!ctx || !ctx.adminCardId) return;
+
+                const adminStore = await loadAdminProcessStore();
+                if (!active) return;
+
+                const card = adminStore.cards[ctx.adminCardId];
+                const draft = card?.closingSheetDraft;
+
+                if (draft && Array.isArray(draft.rows) && draft.rows.length > 0) {
+                    setOrdemProducao(draft.ordemProducao || ctx.orderNumber || '');
+                    setResponsavel(draft.responsavel || currentUser?.username || '');
+                    setFioMaquinaEntrada(draft.fioMaquinaEntrada || '');
+                    setBitolaProduzir(draft.bitolaProduzir || '');
+                    setModoLancamento(draft.modoLancamento === 'simples' ? 'simples' : 'sublote');
+                    if (draft.selectedDate) setSelectedDate(draft.selectedDate);
+                    setRows(draft.rows);
+                    setAdminContext({
+                        adminCardId: ctx.adminCardId,
+                        linkedOrderId: ctx.linkedOrderId,
+                        orderNumber: draft.ordemProducao || ctx.orderNumber,
+                        hasDraft: true,
+                    });
+                    showToast(`📝 Rascunho da OP #${ctx.orderNumber} restaurado!`, 'info');
+                    return;
+                }
+
+                // Primeira abertura: preenche automaticamente com os dados reais da OP + Lotes!
+                const normNum = (ctx.orderNumber || '').replace(/[#\s]/g, '').toUpperCase();
+                const linkedOrder = productionOrders.find(
+                    (o) =>
+                        (ctx.linkedOrderId && o.id === ctx.linkedOrderId) ||
+                        (normNum && (o.orderNumber || '').replace(/[#\s]/g, '').toUpperCase() === normNum)
+                );
+
+                setOrdemProducao(linkedOrder?.orderNumber || ctx.orderNumber || '');
+                setResponsavel(currentUser?.username || '');
+
+                const matchOption = (val: string | undefined, options: readonly string[]) => {
+                    if (!val) return '';
+                    const num = parseFloat(String(val).replace(',', '.').replace(/[^\d.]/g, ''));
+                    if (isNaN(num)) return '';
+                    const found = options.find((opt) => parseFloat(opt.replace(',', '.')) === num);
+                    return found || '';
+                };
+
+                const outBitola =
+                    matchOption(linkedOrder?.targetBitola, CA60BitolaOptions) ||
+                    matchOption(ctx.productLabel, CA60BitolaOptions);
+                if (outBitola) setBitolaProduzir(outBitola);
+
+                const formatShortBr = (iso?: string) => {
+                    const dt = iso ? new Date(iso) : new Date();
+                    if (isNaN(dt.getTime())) return '';
+                    const dd = String(dt.getDate()).padStart(2, '0');
+                    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+                    const yy = String(dt.getFullYear()).slice(-2);
+                    return `${dd}/${mm}/${yy}`;
+                };
+
+                const autoRows: FechamentoOPRow[] = [];
+                let detectedInBitola = '';
+
+                if (linkedOrder) {
+                    const procLots = linkedOrder.processedLots || [];
+                    if (procLots.length > 0) {
+                        procLots.forEach((pl: any) => {
+                            const stItem = stock.find((s) => s.id === pl.lotId);
+                            if (!detectedInBitola && stItem?.bitola) {
+                                detectedInBitola = matchOption(stItem.bitola, FioMaquinaBitolaOptions);
+                            }
+                            const entrada = Number(stItem?.initialQuantity || pl.initialWeight || 0);
+                            const saida = Number(pl.finalWeight || 0);
+                            const loteNum = stItem?.internalLot || pl.internalLot || pl.lotId || '';
+                            autoRows.push({
+                                id: Math.random().toString(36).substring(2, 9),
+                                data: formatShortBr(pl.endTime || pl.startTime || linkedOrder.endTime),
+                                lote: loteNum,
+                                pesoEtiqueta: entrada > 0 ? Math.round(entrada) : '',
+                                pesoSaida: saida > 0 ? Math.round(saida) : '',
+                                subLotes: [
+                                    {
+                                        id: Math.random().toString(36).substring(2, 9),
+                                        nome: loteNum ? `${loteNum}-1` : 'Sub-1',
+                                        pesoSaida: saida > 0 ? Math.round(saida) : '',
+                                    },
+                                ],
+                                bitola: outBitola || linkedOrder.targetBitola || '',
+                            });
+                        });
+                    } else if (Array.isArray(linkedOrder.selectedLotIds) && linkedOrder.selectedLotIds.length > 0) {
+                        linkedOrder.selectedLotIds.forEach((lotId: string) => {
+                            const stItem = stock.find((s) => s.id === lotId);
+                            if (!stItem) return;
+                            if (!detectedInBitola && stItem.bitola) {
+                                detectedInBitola = matchOption(stItem.bitola, FioMaquinaBitolaOptions);
+                            }
+                            const entrada = Number(stItem.initialQuantity || 0);
+                            autoRows.push({
+                                id: Math.random().toString(36).substring(2, 9),
+                                data: formatShortBr(linkedOrder.endTime || linkedOrder.startTime),
+                                lote: stItem.internalLot || '',
+                                pesoEtiqueta: entrada > 0 ? Math.round(entrada) : '',
+                                pesoSaida: '',
+                                subLotes: [
+                                    {
+                                        id: Math.random().toString(36).substring(2, 9),
+                                        nome: stItem.internalLot ? `${stItem.internalLot}-1` : 'Sub-1',
+                                        pesoSaida: '',
+                                    },
+                                ],
+                                bitola: outBitola || linkedOrder.targetBitola || '',
+                            });
+                        });
+                    }
+                }
+
+                const inBitola = detectedInBitola || matchOption(ctx.inputProductLabel, FioMaquinaBitolaOptions);
+                if (inBitola) setFioMaquinaEntrada(inBitola);
+
+                if (autoRows.length > 0) {
+                    // Garante pelo menos 2 linhas vazias extras para edição manual se precisar
+                    setRows([...autoRows, createEmptyRow(), createEmptyRow()]);
+                }
+
+                setAdminContext({
+                    adminCardId: ctx.adminCardId,
+                    linkedOrderId: ctx.linkedOrderId,
+                    orderNumber: linkedOrder?.orderNumber || ctx.orderNumber,
+                    hasDraft: false,
+                });
+                showToast(
+                    autoRows.length > 0
+                        ? `✨ Planilha da OP #${ctx.orderNumber} preenchida automaticamente com ${autoRows.length} lote(s)!`
+                        : `📋 OP #${ctx.orderNumber} carregada para fechamento!`,
+                    'success'
+                );
+            } catch (err) {
+                console.error('Erro ao carregar contexto do Processos ADM:', err);
+            }
+        };
+
+        initFromAdminContext();
+        return () => {
+            active = false;
+        };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const saveClosingSheetToAdmin = async (finalize: boolean, goBackToAdmin: boolean) => {
+        if (!adminContext) return;
+        setIsSavingAdmin(true);
+        try {
+            const adminStore = await loadAdminProcessStore();
+            const card = adminStore.cards[adminContext.adminCardId];
+            if (card) {
+                const nowIso = new Date().toISOString();
+                const nextStage = finalize ? 'etiqueta_merco' : 'planilha_fechamento';
+                adminStore.cards[adminContext.adminCardId] = {
+                    ...card,
+                    stage: nextStage,
+                    stageEnteredAt: finalize ? nowIso : card.stageEnteredAt,
+                    closingSheetDraft: {
+                        ordemProducao,
+                        responsavel,
+                        fioMaquinaEntrada,
+                        bitolaProduzir,
+                        modoLancamento,
+                        selectedDate,
+                        rows,
+                        updatedAt: nowIso,
+                        updatedBy: currentUser?.username || 'gestor',
+                        finalized: finalize,
+                    },
+                    history: [
+                        ...card.history,
+                        {
+                            stage: nextStage,
+                            at: nowIso,
+                            by: currentUser?.username || 'gestor',
+                            note: finalize
+                                ? `Planilha de Fechamento finalizada (OP #${ordemProducao || card.orderNumber})`
+                                : `Rascunho da Planilha de Fechamento salvo`,
+                        },
+                    ],
+                };
+                await saveAdminProcessStore(adminStore);
+                setAdminContext((prev) => (prev ? { ...prev, hasDraft: true } : prev));
+            }
+
+            showToast(
+                finalize
+                    ? '✅ Planilha finalizada! OP avançou para 6. Etiqueta Merco.'
+                    : '💾 Rascunho salvo! Suas alterações foram guardadas.',
+                'success'
+            );
+
+            if (goBackToAdmin) {
+                setIsExitConfirmOpen(false);
+                setPage('adminProcesses');
+            }
+        } catch (err) {
+            console.error('Erro ao salvar planilha no Processos ADM:', err);
+            showToast('Erro ao salvar alterações da planilha.', 'error');
+        } finally {
+            setIsSavingAdmin(false);
+        }
     };
 
     // Close suggestions on outside click
@@ -755,6 +991,100 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], s
                     </div>
                 ))}
             </div>
+
+            {/* Faixa de Integração com Processos ADM */}
+            {adminContext && (
+                <div className="mb-4 rounded-2xl bg-gradient-to-r from-[#0A2A3D] via-[#0F3F5C] to-[#145374] text-white p-3.5 shadow-lg border border-sky-400/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
+                    <div className="min-w-0">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                            📋 Processos ADM • Etapa 5/10 — Planilha de Fechamento
+                        </div>
+                        <div className="text-sm font-black truncate">
+                            OP #{ordemProducao || adminContext.orderNumber}{' '}
+                            {adminContext.hasDraft && (
+                                <span className="ml-1.5 px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/40 text-emerald-200 text-[10px] font-black">
+                                    📝 Rascunho salvo
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            disabled={isSavingAdmin}
+                            onClick={() => saveClosingSheetToAdmin(false, false)}
+                            className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-black transition cursor-pointer"
+                        >
+                            💾 Salvar Rascunho
+                        </button>
+                        <button
+                            type="button"
+                            disabled={isSavingAdmin}
+                            onClick={() => saveClosingSheetToAdmin(true, true)}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black shadow-md transition cursor-pointer"
+                        >
+                            ✅ Finalizar Planilha → Etiqueta Merco ›
+                        </button>
+                        <button
+                            type="button"
+                            disabled={isSavingAdmin}
+                            onClick={() => setIsExitConfirmOpen(true)}
+                            className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition cursor-pointer"
+                        >
+                            ↩️ Fechar / Voltar
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal de Confirmação ao Fechar/Sair da Planilha */}
+            {isExitConfirmOpen && adminContext && (
+                <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+                        <div className="bg-[#0F3F5C] text-white px-5 py-4">
+                            <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                                Processos ADM • OP #{ordemProducao || adminContext.orderNumber}
+                            </div>
+                            <h2 className="text-base font-black !text-white mt-0.5">
+                                A Planilha de Fechamento está finalizada?
+                            </h2>
+                        </div>
+                        <div className="p-5 space-y-3 text-xs text-slate-600">
+                            <p className="font-semibold">
+                                Se já conferiu todos os lotes e pesos, escolha <strong>Finalizada</strong> para avançar automaticamente para a etapa <strong>6. Gerar Etiqueta (Merco)</strong>.
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                                Caso ainda falte revisar algo, salve como rascunho — suas alterações ficarão guardadas e a OP continuará em <strong>5. Planilha de Fechamento</strong>.
+                            </p>
+                            <div className="flex flex-col gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    disabled={isSavingAdmin}
+                                    onClick={() => saveClosingSheetToAdmin(true, true)}
+                                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-sm cursor-pointer"
+                                >
+                                    ✅ Sim, Finalizada → Avançar p/ 6. Etiqueta Merco
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isSavingAdmin}
+                                    onClick={() => saveClosingSheetToAdmin(false, true)}
+                                    className="w-full py-2.5 px-4 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-black text-xs cursor-pointer"
+                                >
+                                    💾 Não, Salvar Rascunho e Voltar (Manter na Etapa 5)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsExitConfirmOpen(false)}
+                                    className="w-full py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs cursor-pointer"
+                                >
+                                    Continuar Editando
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Menu Admin */}
             <header className="flex flex-col md:flex-row items-start md:items-center justify-between mb-4 pb-4 border-b border-slate-200 no-print gap-4">

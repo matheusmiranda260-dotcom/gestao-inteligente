@@ -167,6 +167,7 @@ export interface AdminProcessCard {
     createdBy: string;
     notes?: string;
     queuePriority?: number; // Ordem de sequência na fila da máquina (menor = próxima a rodar)
+    closingSheetDraft?: any; // Rascunho/dados salvos da Planilha de Fechamento (editável pelo ADM)
     history: AdminStageHistoryEntry[];
     archived?: boolean; // hidden/dismissed manually
 }

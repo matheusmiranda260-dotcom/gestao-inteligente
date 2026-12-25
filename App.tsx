@@ -4485,7 +4485,7 @@ const App: React.FC = () => {
 
             case 'stockTransfer': return <StockTransfer stock={stock} transfers={transfers} setPage={setPage} createTransfer={createTransfer} gauges={gauges} />;
             case 'stockLabels': return <LabelGenerator stock={stock} gauges={gauges} />;
-            case 'trefilaFechamentoOP': return <ReportsFechamentoOP stock={stock} setPage={setPage} />;
+            case 'trefilaFechamentoOP': return <ReportsFechamentoOP stock={stock} productionOrders={productionOrders} currentUser={currentUser} setPage={setPage} />;
             case 'trelicaFinalReport': return <ReportsFinalTrelica stock={stock} setPage={setPage} gauges={gauges} />;
             case 'trefila': return <MachineControl machineType="Trefila" {...mcProps} initialView="dashboard" initialModal={null} />;
             case 'trefilaInProgress': return <MachineControl machineType="Trefila" {...mcProps} initialView="in_progress" initialModal={null} />;
