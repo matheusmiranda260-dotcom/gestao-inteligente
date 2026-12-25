@@ -482,6 +482,14 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     };
 
     const handleMoveCard = async (card: AdminProcessCard, targetStage: AdminProcessStageId, note?: string) => {
+        // Trava de segurança crítica: após Baixa/Conversão de estoque (etapa 9 ou 10), nunca permitir retroceder etapa!
+        if (
+            (card.stage === 'arquivar_documento' || card.stage === 'concluido') &&
+            STAGE_INDEX_MAP[targetStage] < STAGE_INDEX_MAP[card.stage]
+        ) {
+            showNotification('🔒 Esta OP já teve o estoque baixado/convertido e não pode retroceder etapas.', 'warning');
+            return;
+        }
         const now = new Date().toISOString();
         const updatedCard: AdminProcessCard = {
             ...card,
@@ -2090,68 +2098,71 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         </div>
 
                         <div className="p-5 overflow-y-auto space-y-4 flex-1">
-                            {/* Jump directly to allowed stages (locked when controlled by machine) */}
+                            {/* Etapas do Ciclo da OP (Somente Consulta/Reimpressão — nunca altera nem volta etapa!) */}
                             <div>
                                 <div className="flex items-center justify-between gap-2 mb-1.5">
                                     <label className="block text-[11px] font-black uppercase text-slate-500">
-                                        Etapas do Ciclo da OP:
+                                        Etapas do Ciclo da OP (clique em ✓ para consultar):
                                     </label>
-                                    {(detailCard.stage === 'enviado_maquina' || detailCard.stage === 'em_producao') && (
-                                        <span className="text-[10px] font-black text-violet-700 bg-violet-50 border border-violet-200 px-2 py-0.5 rounded-full">
-                                            🔒 Controlado pela Máquina/PCP
-                                        </span>
-                                    )}
+                                    <span className="text-[10px] font-black text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                        🔒 Fluxo Blindado
+                                    </span>
                                 </div>
                                 <div className="grid grid-cols-2 gap-1.5">
                                     {ADMIN_PROCESS_STAGES.map((st) => {
                                         const isCurrent = detailCard.stage === st.id;
                                         const isDone = STAGE_INDEX_MAP[detailCard.stage] > STAGE_INDEX_MAP[st.id];
-                                        const isInProductionPhase =
-                                            detailCard.stage === 'enviado_maquina' || detailCard.stage === 'em_producao';
-                                        const isInClosingOrDone = STAGE_INDEX_MAP[detailCard.stage] >= STAGE_INDEX_MAP.planilha_fechamento;
-                                        const isStageLocked =
-                                            isInProductionPhase ||
-                                            (isInClosingOrDone && STAGE_INDEX_MAP[st.id] < STAGE_INDEX_MAP.planilha_fechamento) ||
-                                            (detailCard.stage === 'gerado_msm' && Boolean(detailCard.linkedOrderId) && st.id === 'recebimento_samuel');
+
+                                        if (isDone) {
+                                            return (
+                                                <button
+                                                    key={st.id}
+                                                    type="button"
+                                                    onClick={() => setStageReviewModal({ card: detailCard, stageId: st.id })}
+                                                    title={`Consultar resumo / reimprimir: ${st.label} (somente visualização)`}
+                                                    className="px-2.5 py-1.5 rounded-xl text-left text-[11px] font-bold border transition flex items-center justify-between gap-1.5 bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                                                >
+                                                    <span className="truncate flex items-center gap-1.5">
+                                                        <span>✓</span>
+                                                        <span className="truncate">
+                                                            {st.order}. {st.shortLabel}
+                                                        </span>
+                                                    </span>
+                                                    <span className="text-[9px] font-black uppercase text-emerald-700 bg-white/80 px-1.5 py-0.5 rounded shrink-0">
+                                                        👁️ Ver
+                                                    </span>
+                                                </button>
+                                            );
+                                        }
 
                                         return (
-                                            <button
+                                            <div
                                                 key={st.id}
-                                                type="button"
-                                                disabled={isStageLocked || isCurrent}
-                                                onClick={() => {
-                                                    if (isStageLocked || isCurrent) return;
-                                                    if (detailCard.stage === 'recebimento_samuel' && st.id === 'gerado_msm' && !detailCard.linkedOrderId) {
-                                                        setDetailCard(null);
-                                                        handleLaunchPcpCreateForCard(detailCard);
-                                                        return;
-                                                    }
-                                                    handleMoveCard(detailCard, st.id);
-                                                }}
-                                                className={`px-2.5 py-1.5 rounded-xl text-left text-[11px] font-bold border transition flex items-center justify-between gap-1.5 ${
+                                                className={`px-2.5 py-1.5 rounded-xl text-left text-[11px] font-bold border flex items-center justify-between gap-1.5 select-none ${
                                                     isCurrent
                                                         ? `${st.headerBg} text-white border-transparent shadow-sm`
-                                                        : isStageLocked
-                                                            ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
-                                                            : isDone
-                                                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100 cursor-pointer'
-                                                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer'
+                                                        : 'bg-slate-100 border-slate-200 text-slate-400 opacity-75'
                                                 }`}
                                             >
                                                 <span className="truncate flex items-center gap-1.5">
-                                                    <span>{isDone ? '✓' : st.emoji}</span>
+                                                    <span>{st.emoji}</span>
                                                     <span className="truncate">
                                                         {st.order}. {st.shortLabel}
                                                     </span>
                                                 </span>
-                                                {isStageLocked && !isCurrent && <span className="text-[10px] shrink-0">🔒</span>}
-                                            </button>
+                                                {!isCurrent && <span className="text-[10px] shrink-0">🔒</span>}
+                                            </div>
                                         );
                                     })}
                                 </div>
                                 {(detailCard.stage === 'enviado_maquina' || detailCard.stage === 'em_producao') && (
                                     <p className="text-[11px] text-violet-800 bg-violet-50 border border-violet-200 rounded-xl p-2 mt-2">
                                         🔒 Esta OP já está integrada à máquina. Assim que for encerrada na máquina ou no Quadro PCP, ela avançará <strong>automaticamente</strong> para <strong>5. Planilha de Fechamento</strong>.
+                                    </p>
+                                )}
+                                {(detailCard.stage === 'arquivar_documento' || detailCard.stage === 'concluido') && (
+                                    <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-2 mt-2">
+                                        🔒 Fluxo finalizado e blindado — clique em qualquer etapa <strong>✓</strong> acima para consultar a planilha ou reimprimir etiquetas sem alterar o estoque.
                                     </p>
                                 )}
                             </div>
