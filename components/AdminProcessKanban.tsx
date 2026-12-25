@@ -47,8 +47,8 @@ const SECTOR_BADGE: Record<AdminMachineSector, string> = {
 
 const PHASE_FILTERS: { id: 'all' | AdminProcessPhase; label: string }[] = [
     { id: 'all', label: '📋 Fluxo Completo (1–10)' },
-    { id: 'abertura', label: '📩 Abertura OP (1–3)' },
-    { id: 'producao', label: '⚙️ Em Produção (4)' },
+    { id: 'abertura', label: '📩 Abertura OP (1–2)' },
+    { id: 'producao', label: '⚙️ Em Produção (3–4)' },
     { id: 'fechamento', label: '📊 Fechamento ADM (5–9)' },
     { id: 'concluido', label: '✅ Concluídas (10)' },
 ];
@@ -88,6 +88,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     const [showCutoffConfig, setShowCutoffConfig] = useState(false);
     const [queueIndexByCell, setQueueIndexByCell] = useState<Record<string, number>>({});
     const [queueModalCell, setQueueModalCell] = useState<{ laneName: string; phase: AdminProcessPhase } | null>(null);
+    const [liveProcessCard, setLiveProcessCard] = useState<AdminProcessCard | null>(null);
 
     const userName = currentUser?.username || 'gestor';
 
@@ -223,12 +224,135 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     // KPI counts (respecting sectorFilter)
     const kpis = useMemo(() => {
         const base = sectorFilter === 'Todas' ? allCards : allCards.filter((c) => c.sector === sectorFilter);
-        const abertura = base.filter((c) => STAGE_INDEX_MAP[c.stage] <= 2).length;
-        const producao = base.filter((c) => c.stage === 'em_producao').length;
+        const abertura = base.filter((c) => STAGE_INDEX_MAP[c.stage] <= 1).length;
+        const producao = base.filter((c) => c.stage === 'enviado_maquina' || c.stage === 'em_producao').length;
         const fechamento = base.filter((c) => STAGE_INDEX_MAP[c.stage] >= 4 && STAGE_INDEX_MAP[c.stage] <= 8).length;
         const concluido = base.filter((c) => c.stage === 'concluido').length;
         return { abertura, producao, fechamento, concluido };
     }, [allCards, sectorFilter]);
+
+    // Resumo ao vivo da OP na máquina (Trabalhando / Pausada / Aguardando Operador + Início + Previsão de Término)
+    const getLiveProductionSnapshot = (card: AdminProcessCard) => {
+        const normNum = (card.orderNumber || '').replace(/[#\s]/g, '').toUpperCase();
+        const linked = productionOrders.find(
+            (o) =>
+                (card.linkedOrderId && o.id === card.linkedOrderId) ||
+                (normNum && (o.orderNumber || '').replace(/[#\s]/g, '').toUpperCase() === normNum)
+        );
+
+        const formatShortDate = (iso?: string) => {
+            if (!iso) return '—';
+            if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+                const [y, m, d] = iso.split('-');
+                return `${d}/${m}`;
+            }
+            const dt = new Date(iso);
+            if (isNaN(dt.getTime())) return '—';
+            return dt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        };
+
+        const addDaysStr = (baseIso?: string, days = 1) => {
+            if (!baseIso) return '—';
+            const dt = /^\d{4}-\d{2}-\d{2}$/.test(baseIso) ? new Date(`${baseIso}T12:00:00`) : new Date(baseIso);
+            if (isNaN(dt.getTime())) return '—';
+            const out = new Date(dt);
+            out.setDate(out.getDate() + Math.max(0, days - 1));
+            return out.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+        };
+
+        if (!linked) {
+            return {
+                state: 'waiting' as const,
+                statusLabel: '⏳ Aguardando Operador',
+                badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+                startedAtText: 'Aguardando',
+                forecastEndText: '—',
+                progressText: card.quantityLabel || '',
+                progressPct: 0,
+                activeDowntimeReason: '',
+                linkedOrder: null as ProductionOrderData | null,
+            };
+        }
+
+        const rawAny = linked as any;
+        const openDowntime = (linked.downtimeEvents || []).find((d: any) => !d.endTime && !d.resumeTime);
+        const isPaused = Boolean(rawAny.isPaused || rawAny.status === 'paused' || openDowntime);
+        const startIso = linked.startTime || rawAny.scheduledDate || linked.creationDate;
+        const durationDays = Number(rawAny.durationDays || rawAny.scheduledDuration || 1);
+        const forecastEndText = addDaysStr(rawAny.scheduledDate || linked.startTime || linked.creationDate, durationDays);
+
+        let produced = 0;
+        let target = 0;
+        let unit = 'pçs';
+        if (card.sector === 'Trefila') {
+            produced = Number(linked.actualProducedWeight || 0);
+            target = Number(linked.totalWeight || 0);
+            unit = 'kg';
+        } else {
+            produced = Number(linked.actualProducedQuantity || 0);
+            target = Number(linked.quantityToProduce || 0);
+            unit = 'pçs';
+        }
+        const progressPct = target > 0 ? Math.min(100, Math.round((produced / target) * 100)) : 0;
+        const progressText =
+            target > 0
+                ? `${Math.round(produced).toLocaleString('pt-BR')} / ${Math.round(target).toLocaleString('pt-BR')} ${unit}`
+                : card.quantityLabel || '';
+
+        if (linked.status === 'completed') {
+            return {
+                state: 'completed' as const,
+                statusLabel: '✅ Finalizada na Máquina',
+                badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+                startedAtText: formatShortDate(startIso),
+                forecastEndText: formatShortDate(linked.endTime || forecastEndText),
+                progressText,
+                progressPct: 100,
+                activeDowntimeReason: '',
+                linkedOrder: linked,
+            };
+        }
+
+        if (linked.status === 'pending' || card.stage === 'enviado_maquina') {
+            return {
+                state: 'waiting' as const,
+                statusLabel: '⏳ Aguardando Operador',
+                badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+                startedAtText: rawAny.scheduledDate ? `Prev. ${formatShortDate(rawAny.scheduledDate)}` : 'Aguardando',
+                forecastEndText,
+                progressText,
+                progressPct,
+                activeDowntimeReason: '',
+                linkedOrder: linked,
+            };
+        }
+
+        if (isPaused) {
+            return {
+                state: 'paused' as const,
+                statusLabel: '⏸️ Pausada / Parada',
+                badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+                startedAtText: formatShortDate(startIso),
+                forecastEndText,
+                progressText,
+                progressPct,
+                activeDowntimeReason: openDowntime?.reason || 'Parada registrada',
+                linkedOrder: linked,
+            };
+        }
+
+        return {
+            state: 'running' as const,
+            statusLabel: '🟢 Trabalhando',
+            badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+            startedAtText: formatShortDate(startIso),
+            forecastEndText,
+            progressText,
+            progressPct,
+            activeDowntimeReason: '',
+            linkedOrder: linked,
+        };
+    };
 
     const handleLaunchPcpCreateForCard = (card: AdminProcessCard) => {
         const machine = getCardMachineLaneName(card);
@@ -637,7 +761,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         }`}
                     >
                         <span className="text-[10px] font-black uppercase tracking-wider text-sky-200">
-                            📩 Abertura (1–3)
+                            📩 Abertura (1–2)
                         </span>
                         <span className="text-lg font-black">{kpis.abertura}</span>
                     </button>
@@ -651,7 +775,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         }`}
                     >
                         <span className="text-[10px] font-black uppercase tracking-wider text-violet-200">
-                            ⚙️ Produção (4)
+                            ⚙️ Produção (3–4)
                         </span>
                         <span className="text-lg font-black">{kpis.producao}</span>
                     </button>
@@ -798,7 +922,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         {
                             phase: 'abertura',
                             title: 'Abertura / Recebimento',
-                            subtitle: '1. Samuel → 2. MSM → 3. Máquina',
+                            subtitle: '1. Receb. Samuel → 2. Criar OP (MSM)',
                             emoji: '📩',
                             headerClass: 'bg-sky-600 text-white',
                             cellBg: 'bg-sky-50/45',
@@ -807,8 +931,8 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         },
                         {
                             phase: 'producao',
-                            title: 'Em Produção',
-                            subtitle: '4. Rodando na Máquina',
+                            title: 'Em Produção (Máquina)',
+                            subtitle: '3. Aguardando Operador → 4. Rodando',
                             emoji: '⚙️',
                             headerClass: 'bg-violet-600 text-white',
                             cellBg: 'bg-violet-50/45',
@@ -1120,6 +1244,58 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                         </button>
                                                                     </div>
 
+                                                                    {/* Bloco ao vivo exclusivo da coluna EM PRODUÇÃO (Status + Início + Previsão + Progresso) */}
+                                                                    {col.phase === 'producao' && (() => {
+                                                                        const live = getLiveProductionSnapshot(card);
+                                                                        return (
+                                                                            <div className="mt-1 p-1.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
+                                                                                <div className="flex items-center justify-between gap-1">
+                                                                                    <span
+                                                                                        className={`px-1.5 py-0.5 rounded border text-[9px] font-black uppercase ${live.badgeClass} ${
+                                                                                            live.state === 'waiting' || live.state === 'paused' ? 'animate-pulse' : ''
+                                                                                        }`}
+                                                                                    >
+                                                                                        {live.statusLabel}
+                                                                                    </span>
+                                                                                    {live.progressPct > 0 && (
+                                                                                        <span className="text-[9px] font-black text-slate-700">
+                                                                                            {live.progressPct}%
+                                                                                        </span>
+                                                                                    )}
+                                                                                </div>
+                                                                                <div className="grid grid-cols-2 gap-1 text-[9.5px] text-slate-600 font-semibold">
+                                                                                    <div className="truncate">
+                                                                                        <span className="text-slate-400 font-bold">Início:</span>{' '}
+                                                                                        <strong className="text-slate-800">{live.startedAtText}</strong>
+                                                                                    </div>
+                                                                                    <div className="truncate text-right">
+                                                                                        <span className="text-slate-400 font-bold">Prev.:</span>{' '}
+                                                                                        <strong className="text-slate-800">{live.forecastEndText}</strong>
+                                                                                    </div>
+                                                                                </div>
+                                                                                {live.progressText && (
+                                                                                    <div className="space-y-0.5">
+                                                                                        <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                                                                            <div
+                                                                                                className={`h-full rounded-full transition-all ${
+                                                                                                    live.state === 'paused'
+                                                                                                        ? 'bg-rose-500'
+                                                                                                        : live.state === 'waiting'
+                                                                                                            ? 'bg-amber-400'
+                                                                                                            : 'bg-emerald-500'
+                                                                                                }`}
+                                                                                                style={{ width: `${Math.max(live.progressPct, live.state === 'running' ? 6 : 0)}%` }}
+                                                                                            />
+                                                                                        </div>
+                                                                                        <div className="text-[9px] font-bold text-slate-500 text-right">
+                                                                                            {live.progressText}
+                                                                                        </div>
+                                                                                    </div>
+                                                                                )}
+                                                                            </div>
+                                                                        );
+                                                                    })()}
+
                                                                     {/* Mini-trilha clicável das sub-etapas (mostra todas as etapas da fase) */}
                                                                     {(col.phase === 'abertura' || col.phase === 'fechamento') && (
                                                                         <div className="flex flex-wrap items-center gap-1 pt-1">
@@ -1174,22 +1350,51 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                         >
                                                                             📜
                                                                         </button>
-                                                                        {nextStage && nextDef ? (
+                                                                        {col.phase === 'producao' ? (
+                                                                            <>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => setLiveProcessCard(card)}
+                                                                                    className="flex-1 px-2 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-black shadow-sm transition cursor-pointer truncate"
+                                                                                    title="Ver status ao vivo da máquina (Trabalhando / Parada / Progresso)"
+                                                                                >
+                                                                                    👁️ Ver Processo
+                                                                                </button>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleMoveCard(card, 'planilha_fechamento')}
+                                                                                    className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black shadow-sm transition cursor-pointer shrink-0"
+                                                                                    title="Avançar para Planilha de Fechamento"
+                                                                                >
+                                                                                    📊 Fechar ›
+                                                                                </button>
+                                                                            </>
+                                                                        ) : nextStage && nextDef ? (
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={() => handleAdvanceButton(card, nextStage)}
                                                                                 className={`flex-1 px-2 py-1 rounded-lg text-[10px] font-black text-white shadow-sm transition cursor-pointer truncate ${
-                                                                                    nextStage === 'concluido'
-                                                                                        ? 'bg-emerald-600 hover:bg-emerald-500'
-                                                                                        : 'bg-[#0F3F5C] hover:bg-[#145374]'
+                                                                                    card.stage === 'recebimento_samuel'
+                                                                                        ? 'bg-sky-600 hover:bg-sky-500 ring-2 ring-sky-300 animate-pulse'
+                                                                                        : card.stage === 'gerado_msm'
+                                                                                            ? 'bg-indigo-600 hover:bg-indigo-500 ring-2 ring-indigo-300 animate-pulse'
+                                                                                            : nextStage === 'concluido'
+                                                                                                ? 'bg-emerald-600 hover:bg-emerald-500'
+                                                                                                : 'bg-[#0F3F5C] hover:bg-[#145374]'
                                                                                 }`}
                                                                                 title={
-                                                                                    card.stage === 'recebimento_samuel' && nextStage === 'gerado_msm' && !card.linkedOrderId
-                                                                                        ? 'Abrir programação de OP no Quadro PCP já preenchida'
-                                                                                        : `Avançar para: ${nextDef.label}`
+                                                                                    card.stage === 'recebimento_samuel' && !card.linkedOrderId
+                                                                                        ? 'Criar e programar OP no Quadro PCP'
+                                                                                        : card.stage === 'gerado_msm'
+                                                                                            ? 'Enviar OP para a máquina (vai para Em Produção aguardando operador)'
+                                                                                            : `Avançar para: ${nextDef.label}`
                                                                                 }
                                                                             >
-                                                                                {nextDef.emoji} {nextDef.shortLabel} ›
+                                                                                {card.stage === 'recebimento_samuel'
+                                                                                    ? '➕ Criar OP ›'
+                                                                                    : card.stage === 'gerado_msm'
+                                                                                        ? '🏭 Enviar p/ Máquina ›'
+                                                                                        : `${nextDef.emoji} ${nextDef.shortLabel} ›`}
                                                                             </button>
                                                                         ) : (
                                                                             <span className="flex-1 text-center text-[10px] font-black text-emerald-700 bg-emerald-50 py-1 rounded-lg">
@@ -2006,6 +2211,131 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                     type="button"
                                     onClick={() => setQueueModalCell(null)}
                                     className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-black cursor-pointer"
+                                >
+                                    Fechar
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* Modal: Acompanhamento Simples ao Vivo do Processo na Máquina (para o ADM) */}
+            {liveProcessCard && (() => {
+                const live = getLiveProductionSnapshot(liveProcessCard);
+                return (
+                    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+                            <div className="bg-gradient-to-r from-[#0A2A3D] to-[#0F3F5C] text-white px-5 py-4 flex items-center justify-between">
+                                <div>
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-cyan-200">
+                                        Acompanhamento em Tempo Real • {liveProcessCard.machineLabel || liveProcessCard.sector}
+                                    </div>
+                                    <h2 className="text-lg font-black !text-white">
+                                        OP #{liveProcessCard.orderNumber}
+                                    </h2>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setLiveProcessCard(null)}
+                                    className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
+                                >
+                                    ×
+                                </button>
+                            </div>
+
+                            <div className="p-5 space-y-4">
+                                {/* Status Grande e Claro */}
+                                <div
+                                    className={`rounded-xl p-3.5 border-2 text-center ${
+                                        live.state === 'running'
+                                            ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                                            : live.state === 'paused'
+                                                ? 'bg-rose-50 border-rose-400 text-rose-900'
+                                                : 'bg-amber-50 border-amber-400 text-amber-900'
+                                    }`}
+                                >
+                                    <div className="text-base font-black uppercase tracking-wide">
+                                        {live.statusLabel}
+                                    </div>
+                                    {live.activeDowntimeReason && (
+                                        <div className="text-xs font-bold mt-1 text-rose-700">
+                                            Motivo da parada: {live.activeDowntimeReason}
+                                        </div>
+                                    )}
+                                    {live.state === 'waiting' && (
+                                        <div className="text-[11px] font-semibold mt-1 opacity-80">
+                                            OP já enviada para a máquina — aguardando o operador iniciar o turno/OP no celular.
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Produto */}
+                                <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 text-xs">
+                                    <div className="text-[10px] font-black uppercase text-slate-400">Produto</div>
+                                    <div className="font-bold text-slate-800 mt-0.5">
+                                        {liveProcessCard.productCode ? `[CÓD ${liveProcessCard.productCode}] ` : ''}
+                                        {liveProcessCard.productLabel}
+                                    </div>
+                                </div>
+
+                                {/* Início e Previsão de Término */}
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
+                                        <div className="text-[10px] font-black uppercase text-slate-400">Início</div>
+                                        <div className="text-sm font-black text-slate-900 mt-0.5">
+                                            {live.startedAtText}
+                                        </div>
+                                    </div>
+                                    <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
+                                        <div className="text-[10px] font-black uppercase text-slate-400">Previsão de Término</div>
+                                        <div className="text-sm font-black text-slate-900 mt-0.5">
+                                            {live.forecastEndText}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Progresso */}
+                                {live.progressText && (
+                                    <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-1.5">
+                                        <div className="flex items-center justify-between text-xs">
+                                            <span className="font-black uppercase text-[10px] text-slate-500">Progresso da OP</span>
+                                            <span className="font-black text-slate-900">{live.progressPct}%</span>
+                                        </div>
+                                        <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                                            <div
+                                                className={`h-full rounded-full transition-all ${
+                                                    live.state === 'paused'
+                                                        ? 'bg-rose-500'
+                                                        : live.state === 'waiting'
+                                                            ? 'bg-amber-400'
+                                                            : 'bg-emerald-500'
+                                                }`}
+                                                style={{ width: `${live.progressPct}%` }}
+                                            />
+                                        </div>
+                                        <div className="text-xs font-extrabold text-slate-700 text-right">
+                                            {live.progressText}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setLiveProcessCard(null);
+                                        setPage('pcpBoard');
+                                    }}
+                                    className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black cursor-pointer"
+                                >
+                                    📊 Abrir Quadro PCP
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setLiveProcessCard(null)}
+                                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-black cursor-pointer"
                                 >
                                     Fechar
                                 </button>

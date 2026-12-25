@@ -1653,6 +1653,7 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
         machine: string;
         category: string;
         opData: any;
+        fromAdminCardId?: string;
     } | null>(null);
 
     // ==========================================
@@ -3630,17 +3631,17 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                 if (saved?.id) createdOpId = saved.id;
             }
 
-            // Se veio do Processos ADM ("Gerado MSM ›"), avança o card automaticamente no Kanban ADM!
-            if (pendingAdminCardIdRef.current) {
-                const cardIdToAdvance = pendingAdminCardIdRef.current;
+            // Se veio do Processos ADM ("Criar OP ›"), avança o card automaticamente no Kanban ADM!
+            const fromAdminCardId = pendingAdminCardIdRef.current || undefined;
+            if (fromAdminCardId) {
                 pendingAdminCardIdRef.current = null;
                 try {
                     const adminStore = await loadAdminProcessStore();
-                    const existingCard = adminStore.cards[cardIdToAdvance];
+                    const existingCard = adminStore.cards[fromAdminCardId];
                     if (existingCard) {
                         const nowIso = new Date().toISOString();
                         const nextStage = mode === 'sendToMachine' ? 'enviado_maquina' : 'gerado_msm';
-                        adminStore.cards[cardIdToAdvance] = {
+                        adminStore.cards[fromAdminCardId] = {
                             ...existingCard,
                             linkedOrderId: createdOpId,
                             orderNumber: createOrderNumber.trim(),
@@ -3667,8 +3668,12 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
             setIsCreateModalOpen(false);
 
             if (mode === 'sendToMachine') {
-                showNotification?.(`OP #${createOrderNumber} despachada para a ${createMachine}! Abrindo terminal do operador...`, 'success');
-                handleGoToProduction({ ...orderData, id: createdOpId });
+                showNotification?.(`OP #${createOrderNumber} despachada para a ${createMachine}!`, 'success');
+                if (fromAdminCardId) {
+                    setPage('adminProcesses');
+                } else {
+                    handleGoToProduction({ ...orderData, id: createdOpId });
+                }
             } else if (mode === 'print') {
                 showNotification?.(`OP #${createOrderNumber} criada! Abrindo Ficha A4...`, 'success');
                 handlePrintOP({ ...orderData, id: createdOpId });
@@ -3678,7 +3683,8 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                     orderNumber: createOrderNumber.trim(),
                     machine: createMachine,
                     category: createCategory,
-                    opData: { ...orderData, id: createdOpId }
+                    opData: { ...orderData, id: createdOpId },
+                    fromAdminCardId,
                 });
             }
         } catch (err: any) {
@@ -9131,9 +9137,35 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                             <button
                                 type="button"
-                                onClick={() => {
+                                onClick={async () => {
                                     const modalData = createdOPSuccessModal;
                                     setCreatedOPSuccessModal(null);
+                                    if (modalData.fromAdminCardId) {
+                                        try {
+                                            const adminStore = await loadAdminProcessStore();
+                                            const existingCard = adminStore.cards[modalData.fromAdminCardId];
+                                            if (existingCard) {
+                                                const nowIso = new Date().toISOString();
+                                                adminStore.cards[modalData.fromAdminCardId] = {
+                                                    ...existingCard,
+                                                    stage: 'enviado_maquina',
+                                                    stageEnteredAt: nowIso,
+                                                    history: [
+                                                        ...existingCard.history,
+                                                        {
+                                                            stage: 'enviado_maquina',
+                                                            at: nowIso,
+                                                            by: currentUser?.username || 'gestor',
+                                                            note: `OP #${modalData.orderNumber} enviada para a máquina (${modalData.machine}) — aguardando início do operador`,
+                                                        },
+                                                    ],
+                                                };
+                                                await saveAdminProcessStore(adminStore);
+                                            }
+                                        } catch (_) {}
+                                        setPage('adminProcesses');
+                                        return;
+                                    }
                                     handleGoToProduction(modalData.opData);
                                 }}
                                 className="w-full bg-gradient-to-r from-cyan-400 to-blue-500 hover:brightness-110 text-slate-950 font-black rounded-xl py-3 text-xs transition shadow-lg shadow-cyan-500/20 text-center active:scale-95 uppercase tracking-wider flex items-center justify-center gap-1.5"
@@ -9156,13 +9188,26 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                             </button>
                         </div>
 
-                        <button
-                            type="button"
-                            onClick={() => setCreatedOPSuccessModal(null)}
-                            className="w-full bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-2.5 text-xs font-bold text-slate-400 hover:text-white transition text-center uppercase tracking-wider"
-                        >
-                            Concluir e Ver no Quadro PCP
-                        </button>
+                        {createdOPSuccessModal.fromAdminCardId ? (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setCreatedOPSuccessModal(null);
+                                    setPage('adminProcesses');
+                                }}
+                                className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl py-3 text-xs transition text-center uppercase tracking-wider shadow-lg shadow-emerald-500/20"
+                            >
+                                ↩️ Concluir e Voltar p/ Processos ADM
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => setCreatedOPSuccessModal(null)}
+                                className="w-full bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-2.5 text-xs font-bold text-slate-400 hover:text-white transition text-center uppercase tracking-wider"
+                            >
+                                Concluir e Ver no Quadro PCP
+                            </button>
+                        )}
                     </div>
                 </div>
             )}
