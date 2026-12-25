@@ -138,7 +138,10 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
 
                 const matchOption = (val: string | undefined, options: readonly string[]) => {
                     if (!val) return '';
-                    const num = parseFloat(String(val).replace(',', '.').replace(/[^\d.]/g, ''));
+                    const cleaned = String(val).replace(/CA[-\s]?\d+/gi, '');
+                    const match = cleaned.match(/(\d+[.,]\d+|\d+)/);
+                    if (!match) return '';
+                    const num = parseFloat(match[1].replace(',', '.'));
                     if (isNaN(num)) return '';
                     const found = options.find((opt) => parseFloat(opt.replace(',', '.')) === num);
                     return found || '';
@@ -1200,11 +1203,19 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                                 </button>
                             </div>
                             <div className="flex items-center gap-2">
-                                <span className="text-[11px] font-black text-[#002060] uppercase tracking-wider op-label-print">Fio Máquina de Entrada:</span>
+                                <span className="text-[11px] font-black text-[#002060] uppercase tracking-wider op-label-print">
+                                    Fio Máquina de Entrada:{adminContext ? ' 🔒' : ''}
+                                </span>
                                 <select 
                                     value={fioMaquinaEntrada}
+                                    disabled={Boolean(adminContext && fioMaquinaEntrada)}
                                     onChange={e => setFioMaquinaEntrada(e.target.value)}
-                                    className="border-2 border-[#002060] rounded px-2 py-1 text-[11px] font-extrabold text-[#002060] bg-white outline-none cursor-pointer select-print-hide transition-colors hover:bg-slate-50"
+                                    title={adminContext ? 'Travado conforme a Ordem de Produção cadastrada' : ''}
+                                    className={`border-2 border-[#002060] rounded px-2 py-1 text-[11px] font-extrabold text-[#002060] outline-none select-print-hide transition-colors ${
+                                        adminContext && fioMaquinaEntrada
+                                            ? 'bg-slate-100 cursor-not-allowed opacity-90'
+                                            : 'bg-white cursor-pointer hover:bg-slate-50'
+                                    }`}
                                 >
                                     <option value="">Selecione...</option>
                                     {FioMaquinaBitolaOptions.map(option => (
@@ -1217,11 +1228,19 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                             </div>
 
                             <div className="flex items-center gap-2">
-                                <span className="text-[11px] font-black text-[#002060] uppercase tracking-wider op-label-print">Bitola a Produzir:</span>
+                                <span className="text-[11px] font-black text-[#002060] uppercase tracking-wider op-label-print">
+                                    Bitola a Produzir:{adminContext ? ' 🔒' : ''}
+                                </span>
                                 <select 
                                     value={bitolaProduzir}
+                                    disabled={Boolean(adminContext && bitolaProduzir)}
                                     onChange={e => setBitolaProduzir(e.target.value)}
-                                    className="border-2 border-[#002060] rounded px-2 py-1 text-[11px] font-extrabold text-[#002060] bg-white outline-none cursor-pointer select-print-hide transition-colors hover:bg-slate-50"
+                                    title={adminContext ? 'Travado conforme a Ordem de Produção cadastrada' : ''}
+                                    className={`border-2 border-[#002060] rounded px-2 py-1 text-[11px] font-extrabold text-[#002060] outline-none select-print-hide transition-colors ${
+                                        adminContext && bitolaProduzir
+                                            ? 'bg-slate-100 cursor-not-allowed opacity-90'
+                                            : 'bg-white cursor-pointer hover:bg-slate-50'
+                                    }`}
                                 >
                                     <option value="">Selecione...</option>
                                     {CA60BitolaOptions.map(option => (
@@ -1437,9 +1456,11 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                                         <td className="p-1 relative group">
                                             <input 
                                                 type="text" 
-                                                value={row.bitola} 
+                                                value={adminContext && bitolaProduzir ? bitolaProduzir : row.bitola} 
+                                                readOnly={Boolean(adminContext && bitolaProduzir)}
                                                 onChange={e => updateRowField(row.id, 'bitola', e.target.value)} 
-                                                className="op-editable-input text-center w-full font-black text-[13px]" 
+                                                className={`op-editable-input text-center w-full font-black text-[13px] ${adminContext && bitolaProduzir ? 'cursor-not-allowed' : ''}`} 
+                                                title={adminContext && bitolaProduzir ? 'Bitola travada conforme a OP' : ''}
                                                 placeholder="..." 
                                             />
                                             <button 

@@ -3210,7 +3210,9 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                 if (qtyNum > 0) setMalhaPieces(qtyNum);
             } else if (prefill.sector === 'Trefila') {
                 const extractGauge = (txt?: string) => {
-                    const match = (txt || '').match(/(\d+[.,]\d+|\d+)/);
+                    // Remove "CA-60", "CA 60", "CA-50" etc. antes de extrair a bitola para nunca pegar "60"!
+                    const cleaned = (txt || '').replace(/CA[-\s]?\d+/gi, '');
+                    const match = cleaned.match(/(\d+[.,]\d+|\d+)/);
                     return match ? match[1].replace(',', '.') : '';
                 };
                 const inG = extractGauge(prefill.inputProductLabel);
