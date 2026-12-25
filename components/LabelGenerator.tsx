@@ -785,7 +785,7 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = []
                             <div className="flex items-center gap-2">
                                 <button
                                     type="button"
-                                    onClick={handlePrint}
+                                    onClick={handlePrintSelected}
                                     className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-sm cursor-pointer"
                                 >
                                     🖨️ Imprimir Etiquetas ({selectedIds.size})
