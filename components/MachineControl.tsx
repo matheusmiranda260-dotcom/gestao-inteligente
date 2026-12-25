@@ -2496,36 +2496,44 @@ const MachineControl: React.FC<MachineControlProps> = ({
             }
         }
 
-        // Se o operador não digitou a bitola ou digitou 3 puro mas a OP tem targetBitola decimal (ex: 3.40), usar targetBitola
-        const targetGaugeNum = activeOrder.targetBitola ? parseFloat(activeOrder.targetBitola.replace(',', '.')) : 0;
-        if (parsedGauge === undefined && targetGaugeNum > 0) {
-            parsedGauge = targetGaugeNum;
-        } else if (parsedGauge === 3 && targetGaugeNum > 3.10 && targetGaugeNum < 3.90) {
-            parsedGauge = targetGaugeNum;
+        const finalWeight = (parsedWeight !== undefined && !isNaN(parsedWeight) && parsedWeight > 0) ? parsedWeight : undefined;
+        const measuredGauge = (parsedGauge !== undefined && !isNaN(parsedGauge) && parsedGauge > 0) ? parsedGauge : undefined;
+
+        // Obrigatório informar Peso de Saída e Bitola para salvar o lote
+        if (finalWeight === undefined) {
+            alert('⚠️ Informe o PESO DE SAÍDA (kg) deste lote antes de salvar.');
+            return;
+        }
+        if (measuredGauge === undefined) {
+            alert('⚠️ Informe a BITOLA (mm) medida deste lote antes de salvar.');
+            return;
         }
 
-        const finalWeight = (parsedWeight !== undefined && !isNaN(parsedWeight)) ? parsedWeight : undefined;
-        const measuredGauge = (parsedGauge !== undefined && !isNaN(parsedGauge)) ? parsedGauge : undefined;
-
-        if (finalWeight !== undefined || measuredGauge !== undefined) {
-            recordLotWeight(activeOrder.id, lotId, finalWeight, measuredGauge);
-
-            if (finalWeight !== undefined) {
-                setPendingWeights(prev => {
-                    const newMap = new Map(prev);
-                    newMap.delete(lotId);
-                    return newMap;
-                });
-            }
-            if (measuredGauge !== undefined) {
-                setPendingGauges(prev => {
-                    const newMap = new Map(prev);
-                    newMap.delete(lotId);
-                    return newMap;
-                });
-            }
-            setEditingLotId(null);
+        // Alerta crítico quando a bitola estiver acima do esperado (ex.: meta 3,20 e digitou 3,21+)
+        const targetGaugeNum = activeOrder.targetBitola ? parseFloat(String(activeOrder.targetBitola).replace(',', '.')) : 0;
+        if (targetGaugeNum > 0 && measuredGauge > targetGaugeNum) {
+            const proceed = window.confirm(
+                `⚠️ ATENÇÃO: BITOLA MUITO ACIMA! TREFILAR SEMPRE ABAIXO!\n\n` +
+                `Bitola esperada da OP: ${targetGaugeNum.toFixed(2).replace('.', ',')} mm\n` +
+                `Bitola informada: ${measuredGauge.toFixed(2).replace('.', ',')} mm\n\n` +
+                `Deseja realmente registrar esta bitola acima do esperado?`
+            );
+            if (!proceed) return;
         }
+
+        recordLotWeight(activeOrder.id, lotId, finalWeight, measuredGauge);
+
+        setPendingWeights(prev => {
+            const newMap = new Map(prev);
+            newMap.delete(lotId);
+            return newMap;
+        });
+        setPendingGauges(prev => {
+            const newMap = new Map(prev);
+            newMap.delete(lotId);
+            return newMap;
+        });
+        setEditingLotId(null);
     };
 
     const handleStartEditLot = (lot: any) => {
@@ -3441,7 +3449,15 @@ const MachineControl: React.FC<MachineControlProps> = ({
             return activeOrder.isGhostOrder === true;
         }
 
-        const weighedLots = (activeOrder.processedLots || []).filter(l => l.finalWeight !== null).length;
+        const weighedLots = (activeOrder.processedLots || []).filter(
+            l =>
+                l.finalWeight !== null &&
+                l.finalWeight !== undefined &&
+                Number(l.finalWeight) > 0 &&
+                l.measuredGauge !== null &&
+                l.measuredGauge !== undefined &&
+                Number(l.measuredGauge) > 0
+        ).length;
         return allKnownIds.length === weighedLots && weighedLots > 0;
     }, [activeOrder]);
 
@@ -3556,10 +3572,22 @@ const MachineControl: React.FC<MachineControlProps> = ({
     }
 
     const handleTrefilaComplete = () => {
-        if (activeOrder && completeProduction) {
-            setJustCompletedOrderId(activeOrder.id);
-            completeProduction(activeOrder.id, {});
+        if (!activeOrder || !completeProduction) return;
+        const missingLots = (activeOrder.processedLots || []).filter(
+            (l: any) =>
+                !l.finalWeight ||
+                Number(l.finalWeight) <= 0 ||
+                !l.measuredGauge ||
+                Number(l.measuredGauge) <= 0
+        );
+        if (missingLots.length > 0) {
+            alert(
+                `⚠️ Não é possível encerrar a OP ainda!\n\nFaltam lançar PESO DE SAÍDA e BITOLA em ${missingLots.length} lote(s). Salve todos os pesos e bitolas antes de fechar a ordem.`
+            );
+            return;
         }
+        setJustCompletedOrderId(activeOrder.id);
+        completeProduction(activeOrder.id, {});
     };
 
     const handleCompleteProduction = (data: { actualProducedQuantity?: number, pontas?: Ponta[] }) => {
@@ -3582,6 +3610,24 @@ const MachineControl: React.FC<MachineControlProps> = ({
     };
 
     const handleShiftEndRequest = (orderId: string) => {
+        // Na Trefila, impede encerrar turno se houver lote já finalizado aguardando peso ou bitola
+        if (activeMachine.startsWith('Trefila') && activeOrder && activeOrder.id === orderId) {
+            const pendingLots = (activeOrder.processedLots || []).filter(
+                (l: any) =>
+                    l.endTime &&
+                    (!l.finalWeight ||
+                        Number(l.finalWeight) <= 0 ||
+                        !l.measuredGauge ||
+                        Number(l.measuredGauge) <= 0)
+            );
+            if (pendingLots.length > 0) {
+                alert(
+                    `⚠️ Não é possível encerrar ainda!\n\nExistem ${pendingLots.length} lote(s) finalizado(s) sem PESO DE SAÍDA ou sem BITOLA lançados.\n\nPreencha e salve todos os pesos e bitolas na Pesagem de Lotes primeiro.`
+                );
+                return;
+            }
+        }
+
         setPendingShiftEnd(orderId);
 
         // Se o encerramento for antes do horário oficial e a máquina exigir autorização, pedir senha do gestor
@@ -6440,19 +6486,36 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                             )}
                                                                         </td>
                                                                         <td className="p-3">
-                                                                            {(isWaiting || isEditing) ? (
-                                                                                <div className="flex items-center gap-1">
-                                                                                    <input
-                                                                                        type="text"
-                                                                                        inputMode="decimal"
-                                                                                        className="w-3/4 p-2 border-2 border-slate-200 rounded-lg text-center focus:border-indigo-500 bg-white transition font-bold text-xs text-indigo-700"
-                                                                                        placeholder={targetBitolaPlaceholder}
-                                                                                        value={pendingGauges?.get(lot.lotId) ?? (isEditing && lot.measuredGauge ? Number(lot.measuredGauge).toFixed(2) : '')}
-                                                                                        onChange={e => handlePendingGaugeChange(lot.lotId, e.target.value)}
-                                                                                    />
-                                                                                    <span className="text-[10px] font-bold text-slate-400">mm</span>
-                                                                                </div>
-                                                                            ) : (
+                                                                            {(isWaiting || isEditing) ? (() => {
+                                                                                const currentGaugeVal = pendingGauges?.get(lot.lotId) ?? (isEditing && lot.measuredGauge ? Number(lot.measuredGauge).toFixed(2) : '');
+                                                                                const parsedVal = parseFloat(String(currentGaugeVal).replace(',', '.').replace(/[^\d.]/g, ''));
+                                                                                const targetVal = activeOrder.targetBitola ? parseFloat(String(activeOrder.targetBitola).replace(',', '.')) : 0;
+                                                                                const isAboveTarget = !isNaN(parsedVal) && targetVal > 0 && parsedVal > targetVal;
+                                                                                return (
+                                                                                    <div className="flex flex-col items-center gap-1">
+                                                                                        <div className="flex items-center gap-1 w-full justify-center">
+                                                                                            <input
+                                                                                                type="text"
+                                                                                                inputMode="decimal"
+                                                                                                className={`w-3/4 p-2 border-2 rounded-lg text-center bg-white transition font-bold text-xs ${
+                                                                                                    isAboveTarget
+                                                                                                        ? 'border-rose-500 text-rose-700 bg-rose-50 ring-2 ring-rose-300'
+                                                                                                        : 'border-slate-200 focus:border-indigo-500 text-indigo-700'
+                                                                                                }`}
+                                                                                                placeholder={targetBitolaPlaceholder}
+                                                                                                value={currentGaugeVal}
+                                                                                                onChange={e => handlePendingGaugeChange(lot.lotId, e.target.value)}
+                                                                                            />
+                                                                                            <span className="text-[10px] font-bold text-slate-400">mm</span>
+                                                                                        </div>
+                                                                                        {isAboveTarget && (
+                                                                                            <div className="text-[9.5px] font-black text-white bg-rose-600 px-2 py-0.5 rounded-md text-center animate-pulse leading-tight">
+                                                                                                ⚠️ ATENÇÃO: BITOLA MUITO ACIMA! TREFILAR SEMPRE ABAIXO
+                                                                                            </div>
+                                                                                        )}
+                                                                                    </div>
+                                                                                );
+                                                                            })() : (
                                                                                 <div className="text-center font-bold text-slate-700">{lot.measuredGauge?.toFixed(2) || '-'} mm</div>
                                                                             )}
                                                                         </td>
@@ -6584,41 +6647,61 @@ const MachineControl: React.FC<MachineControlProps> = ({
                                                                         )}
                                                                     </div>
 
-                                                                    <div className="flex items-center gap-1 w-full">
-                                                                        <input
-                                                                            type="text"
-                                                                            inputMode="decimal"
-                                                                            className="flex-1 min-w-0 py-1.5 px-1.5 bg-white border border-amber-300 rounded-lg text-center font-black text-[11px] text-slate-900 focus:border-[#0F3F5C] outline-none tabular-nums"
-                                                                            placeholder={`Peso (${lot.lotInfo?.initialQuantity ? String(lot.lotInfo.initialQuantity) : 'kg'})`}
-                                                                            value={pendingWeights?.get(lot.lotId) ?? (isEditing && lot.finalWeight ? String(lot.finalWeight) : '')}
-                                                                            onChange={e => handlePendingWeightChange(lot.lotId, e.target.value)}
-                                                                        />
-                                                                        <input
-                                                                            type="text"
-                                                                            inputMode="decimal"
-                                                                            className="w-16 shrink-0 py-1.5 px-1 bg-white border border-amber-300 rounded-lg text-center font-black text-[11px] text-indigo-700 focus:border-[#0F3F5C] outline-none tabular-nums"
-                                                                            placeholder={`${targetBitolaPlaceholder}mm`}
-                                                                            value={pendingGauges?.get(lot.lotId) ?? (isEditing && lot.measuredGauge ? Number(lot.measuredGauge).toFixed(2) : '')}
-                                                                            onChange={e => handlePendingGaugeChange(lot.lotId, e.target.value)}
-                                                                        />
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => handleRecordWeight(lot.lotId)}
-                                                                            disabled={!hasActiveShift && !isGestor}
-                                                                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] uppercase active:scale-95 disabled:opacity-40 shrink-0 shadow-sm"
-                                                                        >
-                                                                            OK
-                                                                        </button>
-                                                                        {isEditing && (
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleCancelEditLot(lot.lotId)}
-                                                                                className="px-2 py-1.5 rounded-lg bg-slate-200 text-slate-700 font-black text-[11px] shrink-0"
-                                                                            >
-                                                                                ✕
-                                                                            </button>
-                                                                        )}
-                                                                    </div>
+                                                                    {(() => {
+                                                                        const currentGaugeVal = pendingGauges?.get(lot.lotId) ?? (isEditing && lot.measuredGauge ? Number(lot.measuredGauge).toFixed(2) : '');
+                                                                        const parsedVal = parseFloat(String(currentGaugeVal).replace(',', '.').replace(/[^\d.]/g, ''));
+                                                                        const targetVal = activeOrder.targetBitola ? parseFloat(String(activeOrder.targetBitola).replace(',', '.')) : 0;
+                                                                        const isAboveTarget = !isNaN(parsedVal) && targetVal > 0 && parsedVal > targetVal;
+
+                                                                        return (
+                                                                            <>
+                                                                                <div className="flex items-center gap-1 w-full">
+                                                                                    <input
+                                                                                        type="text"
+                                                                                        inputMode="decimal"
+                                                                                        className="flex-1 min-w-0 py-1.5 px-1.5 bg-white border border-amber-300 rounded-lg text-center font-black text-[11px] text-slate-900 focus:border-[#0F3F5C] outline-none tabular-nums"
+                                                                                        placeholder={`Peso (${lot.lotInfo?.initialQuantity ? String(lot.lotInfo.initialQuantity) : 'kg'})`}
+                                                                                        value={pendingWeights?.get(lot.lotId) ?? (isEditing && lot.finalWeight ? String(lot.finalWeight) : '')}
+                                                                                        onChange={e => handlePendingWeightChange(lot.lotId, e.target.value)}
+                                                                                    />
+                                                                                    <input
+                                                                                        type="text"
+                                                                                        inputMode="decimal"
+                                                                                        className={`w-16 shrink-0 py-1.5 px-1 rounded-lg text-center font-black text-[11px] outline-none tabular-nums ${
+                                                                                            isAboveTarget
+                                                                                                ? 'bg-rose-50 border-2 border-rose-500 text-rose-700'
+                                                                                                : 'bg-white border border-amber-300 text-indigo-700 focus:border-[#0F3F5C]'
+                                                                                        }`}
+                                                                                        placeholder={`${targetBitolaPlaceholder}mm`}
+                                                                                        value={currentGaugeVal}
+                                                                                        onChange={e => handlePendingGaugeChange(lot.lotId, e.target.value)}
+                                                                                    />
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        onClick={() => handleRecordWeight(lot.lotId)}
+                                                                                        disabled={!hasActiveShift && !isGestor}
+                                                                                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] uppercase active:scale-95 disabled:opacity-40 shrink-0 shadow-sm"
+                                                                                    >
+                                                                                        OK
+                                                                                    </button>
+                                                                                    {isEditing && (
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={() => handleCancelEditLot(lot.lotId)}
+                                                                                            className="px-2 py-1.5 rounded-lg bg-slate-200 text-slate-700 font-black text-[11px] shrink-0"
+                                                                                        >
+                                                                                            ✕
+                                                                                        </button>
+                                                                                    )}
+                                                                                </div>
+                                                                                {isAboveTarget && (
+                                                                                    <div className="w-full rounded-lg bg-rose-600 text-white px-2 py-1 text-[10px] font-black text-center uppercase animate-pulse">
+                                                                                        ⚠️ ATENÇÃO: BITOLA MUITO ACIMA! TREFILAR SEMPRE ABAIXO
+                                                                                    </div>
+                                                                                )}
+                                                                            </>
+                                                                        );
+                                                                    })()}
                                                                 </div>
                                                             );
                                                         })}
