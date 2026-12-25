@@ -267,6 +267,39 @@ export const saveAdminProcessStore = async (store: AdminProcessStore): Promise<b
     }
 };
 
+/**
+ * Remove automaticamente do Processos ADM qualquer card vinculado a uma OP excluída no PCP/sistema.
+ */
+export const removeAdminProcessCardsForOrder = async (
+    orderId: string,
+    orderNumber?: string
+): Promise<void> => {
+    try {
+        const store = await loadAdminProcessStore();
+        const normTarget = normalizeOpNumber(orderNumber);
+        let changed = false;
+
+        for (const [key, card] of Object.entries(store.cards)) {
+            const matchById = card.linkedOrderId === orderId || key === `op:${orderId}`;
+            const matchByNum =
+                Boolean(normTarget) &&
+                normalizeOpNumber(card.orderNumber) === normTarget &&
+                card.stage !== 'recebimento_samuel';
+
+            if (matchById || matchByNum) {
+                delete store.cards[key];
+                changed = true;
+            }
+        }
+
+        if (changed) {
+            await saveAdminProcessStore(store);
+        }
+    } catch (err) {
+        console.error('Erro ao limpar card do Processos ADM após exclusão de OP:', err);
+    }
+};
+
 export const detectOrderSector = (order: ProductionOrderData): AdminMachineSector => {
     const m = (order.machine || '').toLowerCase();
     if (m.includes('malha')) return 'Malha';
@@ -347,6 +380,7 @@ export const buildMergedKanbanCards = (
     }
 
     // 1. Process stored cards first (manual or previously synced)
+    const hasLoadedSystemOrders = productionOrders.length > 0;
     for (const card of Object.values(store.cards)) {
         if (card.archived) continue;
 
@@ -358,12 +392,24 @@ export const buildMergedKanbanCards = (
             linkedOrder = ordersByNum.get(normalizeOpNumber(card.orderNumber));
         }
 
+        // Se o card estava vinculado a uma OP do PCP (ou já avançou além de Recebimento Samuel)
+        // e a OP foi excluída do sistema, não exibir card "fantasma"!
+        const wasLinkedToPcp = Boolean(card.linkedOrderId) || card.id.startsWith('op:');
+        if (hasLoadedSystemOrders && wasLinkedToPcp && !linkedOrder) {
+            continue;
+        }
+
         const merged: AdminProcessCard = { ...card };
 
         if (linkedOrder) {
             claimedOrderIds.add(linkedOrder.id);
             merged.linkedOrderId = linkedOrder.id;
+            merged.orderNumber = linkedOrder.orderNumber || merged.orderNumber;
+            merged.sector = detectOrderSector(linkedOrder);
             merged.machineLabel = linkedOrder.machine || merged.machineLabel;
+            if (linkedOrder.productCode && !merged.productCode) {
+                merged.productCode = linkedOrder.productCode;
+            }
             const qty = buildOrderQuantityLabel(linkedOrder);
             if (qty) merged.quantityLabel = qty;
 

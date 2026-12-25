@@ -30,6 +30,7 @@ interface AdminProcessKanbanProps {
     gauges: StockGauge[];
     currentUser: User | null;
     setPage: (page: Page) => void;
+    deleteProductionOrder?: (orderId: string) => Promise<void>;
     showNotification: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
@@ -58,6 +59,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     gauges,
     currentUser,
     setPage,
+    deleteProductionOrder,
     showNotification,
 }) => {
     const [store, setStore] = useState<AdminProcessStore>(getDefaultAdminProcessStore);
@@ -423,17 +425,24 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     };
 
     const handleArchiveCard = async (card: AdminProcessCard) => {
-        if (!confirm(`Remover a OP #${card.orderNumber} do quadro Processos ADM?`)) return;
-        const nextStore: AdminProcessStore = {
-            ...store,
-            cards: {
-                ...store.cards,
-                [card.id]: { ...card, archived: true },
-            },
-        };
-        await persistStore(nextStore);
+        // Se a OP está vinculada ao Quadro PCP / Sistema, cancela e exclui no sistema inteiro (PCP + lotes + ADM)!
+        const linkedExists =
+            card.linkedOrderId && productionOrders.some((o) => o.id === card.linkedOrderId);
+
+        if (linkedExists && card.linkedOrderId && deleteProductionOrder) {
+            await deleteProductionOrder(card.linkedOrderId);
+            const fresh = await loadAdminProcessStore();
+            setStore(fresh);
+            setDetailCard(null);
+            return;
+        }
+
+        if (!confirm(`Cancelar e remover a OP #${card.orderNumber} do Processos ADM?`)) return;
+        const nextCards = { ...store.cards };
+        delete nextCards[card.id];
+        await persistStore({ ...store, cards: nextCards });
         setDetailCard(null);
-        showNotification(`OP #${card.orderNumber} removida do quadro.`, 'info');
+        showNotification(`OP #${card.orderNumber} cancelada e removida.`, 'info');
     };
 
     const handleAddNote = async () => {
@@ -2040,7 +2049,9 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                 onClick={() => handleArchiveCard(detailCard)}
                                 className="px-3 py-1.5 rounded-lg text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
                             >
-                                🗑️ Remover do Quadro
+                                {detailCard.linkedOrderId && productionOrders.some((o) => o.id === detailCard.linkedOrderId)
+                                    ? '🗑️ Cancelar OP (PCP + ADM)'
+                                    : '🗑️ Cancelar / Remover OP'}
                             </button>
                             <button
                                 type="button"

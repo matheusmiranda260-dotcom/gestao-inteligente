@@ -61,7 +61,7 @@ import {
     getMonthKeyFromDate,
     getPendingMaintenanceForDate,
 } from './services/maintenanceService';
-import { loadAdminProcessStore, type MachineNoOpAlert } from './services/adminProcessService';
+import { loadAdminProcessStore, removeAdminProcessCardsForOrder, type MachineNoOpAlert } from './services/adminProcessService';
 import { useAllRealtimeSubscriptions } from './hooks/useSupabaseRealtime';
 import { getDeviceId, getDeviceInfo, getFocusStatus, getPageFriendlyName, markUserInteraction } from './utils/deviceTracker';
 
@@ -2061,6 +2061,9 @@ const App: React.FC = () => {
 
             // 4. Delete the order itself
             await deleteItem('production_orders', orderId);
+
+            // 4.5. Sync removal with Processos ADM Kanban so no ghost card remains
+            await removeAdminProcessCardsForOrder(orderId, orderToDelete.orderNumber);
 
             // 5. Update local state
             setProductionOrders(prev => prev.filter(o => o.id !== orderId));
@@ -4553,6 +4556,7 @@ const App: React.FC = () => {
                     gauges={gauges}
                     currentUser={currentUser}
                     setPage={setPage}
+                    deleteProductionOrder={deleteProductionOrder}
                     showNotification={showNotification}
                 />
             );
