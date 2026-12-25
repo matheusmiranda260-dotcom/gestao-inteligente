@@ -1239,11 +1239,11 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                     <div className="border border-[#002060] rounded overflow-hidden relative mb-4">
                         <table className="w-full border-collapse text-left text-[11px] table-fixed">
                             <colgroup>
+                                <col style={{ width: '13%' }} />
+                                <col style={{ width: '20%' }} />
+                                <col style={{ width: '19%' }} />
+                                <col style={{ width: '33%' }} />
                                 <col style={{ width: '15%' }} />
-                                <col style={{ width: '25%' }} />
-                                <col style={{ width: '20%' }} />
-                                <col style={{ width: '20%' }} />
-                                <col style={{ width: '20%' }} />
                             </colgroup>
                             <thead>
                                 <tr className="bg-[#002060] text-white text-[12px] font-black uppercase text-center border-b border-[#002060] tracking-wider leading-tight print-bg-light">
@@ -1254,9 +1254,9 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                                         <th className="border-r border-slate-300 py-2.5 align-middle text-center">Peso Saída (kg)</th>
                                     ) : (
                                         <th className="border-r border-slate-300 py-0 align-middle text-center p-0">
-                                            <div className="flex w-full h-full">
-                                                <div className="flex-1 py-2.5 border-r border-slate-300">Sub-Lote</div>
-                                                <div className="flex-1 py-2.5">Peso Saída Sub</div>
+                                            <div className="grid grid-cols-2 w-full h-full">
+                                                <div className="py-2.5 border-r border-slate-300">Sub-Lote</div>
+                                                <div className="py-2.5">Peso Saída Sub</div>
                                             </div>
                                         </th>
                                     )}
@@ -1361,43 +1361,41 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                                             <td className="border-r border-slate-300 p-0 relative align-top">
                                                 <div className="flex flex-col h-full w-full">
                                                     {row.subLotes?.map((sl, slIndex) => (
-                                                        <div key={sl.id} className="flex border-b border-slate-300 last:border-b-0 w-full relative group/sl hover:bg-slate-100">
-                                                            <div className="flex-1 border-r border-slate-300 p-1 bg-slate-50/50 flex items-center">
+                                                        <div key={sl.id} className="grid grid-cols-2 border-b border-slate-300 last:border-b-0 w-full relative group/sl hover:bg-slate-100">
+                                                            <div className="border-r border-slate-300 p-1.5 bg-slate-50/50 flex items-center justify-center min-w-0">
                                                                 <input 
                                                                     type="text" 
                                                                     value={row.lote ? `${row.lote}-${slIndex + 1}` : sl.nome} 
                                                                     readOnly
-                                                                    className="op-editable-input text-center w-full font-black text-[12px] text-slate-500 cursor-default focus:bg-transparent hover:bg-transparent" 
+                                                                    className="op-editable-input text-center w-full font-black text-[13px] text-slate-600 cursor-default focus:bg-transparent hover:bg-transparent" 
                                                                     placeholder="Lote-X" 
-                                                                    title="Nome automático"
+                                                                    title="Nome automático do Sub-Lote"
                                                                 />
                                                             </div>
-                                                            <div className="flex-1 p-1 bg-white flex flex-col items-center justify-center relative">
-                                                                <div className="flex items-center justify-center gap-1 w-full pr-3">
-                                                                    <input 
-                                                                        type="number" 
-                                                                        value={sl.pesoSaida} 
-                                                                        onChange={e => updateSubLote(row.id, sl.id, 'pesoSaida', e.target.value === '' ? '' : Number(e.target.value))} 
-                                                                        className="op-editable-input text-center flex-1 min-w-[44px] font-black text-[13px] text-[#002060]" 
-                                                                        placeholder="0" 
-                                                                    />
-                                                                    {(() => {
-                                                                        const pesoIn = typeof row.pesoEtiqueta === 'number' ? row.pesoEtiqueta : 0;
-                                                                        const pesoOut = typeof sl.pesoSaida === 'number' ? sl.pesoSaida : 0;
-                                                                        if (pesoIn > 0 && pesoOut > 0 && row.subLotes?.length === 1) {
-                                                                            const perc = (((pesoIn - pesoOut) / pesoIn) * 100).toFixed(2).replace('.', ',');
-                                                                            return (
-                                                                                <span className="shrink-0 text-[9.5px] font-bold text-rose-600 bg-rose-50 px-1 py-0.5 rounded no-print border border-rose-200">
-                                                                                    {perc}%
-                                                                                </span>
-                                                                            );
-                                                                        }
-                                                                        return null;
-                                                                    })()}
-                                                                </div>
+                                                            <div className="p-1.5 bg-white flex flex-col items-center justify-center relative min-w-0">
+                                                                <input 
+                                                                    type="number" 
+                                                                    value={sl.pesoSaida} 
+                                                                    onChange={e => updateSubLote(row.id, sl.id, 'pesoSaida', e.target.value === '' ? '' : Number(e.target.value))} 
+                                                                    className="op-editable-input text-center w-full font-black text-[14px] text-[#002060]" 
+                                                                    placeholder="0" 
+                                                                />
+                                                                {(() => {
+                                                                    const pesoIn = typeof row.pesoEtiqueta === 'number' ? row.pesoEtiqueta : 0;
+                                                                    const pesoOut = typeof sl.pesoSaida === 'number' ? sl.pesoSaida : 0;
+                                                                    if (pesoIn > 0 && pesoOut > 0 && row.subLotes?.length === 1) {
+                                                                        const perc = (((pesoIn - pesoOut) / pesoIn) * 100).toFixed(2).replace('.', ',');
+                                                                        return (
+                                                                            <span className="mt-0.5 text-[9.5px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.2 rounded no-print border border-rose-200 leading-tight">
+                                                                                Sucata: {perc}%
+                                                                            </span>
+                                                                        );
+                                                                    }
+                                                                    return null;
+                                                                })()}
                                                                 <button 
                                                                     onClick={() => removeSubLote(row.id, sl.id)} 
-                                                                    className="absolute right-0.5 top-1/2 -translate-y-1/2 text-rose-500 hover:text-rose-700 font-bold no-print opacity-0 group-hover/sl:opacity-100 transition-opacity p-0.5 text-[10px]" 
+                                                                    className="absolute right-1 top-1 text-rose-500 hover:text-rose-700 font-bold no-print opacity-0 group-hover/sl:opacity-100 transition-opacity p-0.5 text-[10px]" 
                                                                     title="Remover sub-lote"
                                                                 >
                                                                     ✕
@@ -1409,9 +1407,9 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                                                         <button onClick={() => addSubLote(row.id)} className="text-[10px] text-indigo-600 font-black hover:underline uppercase">+ Adicionar Sub-lote</button>
                                                     </div>
                                                     {(row.subLotes && row.subLotes.length > 1) && (
-                                                        <div className="p-1 border-t border-[#002060] bg-slate-200 flex items-center justify-between font-black text-[12px] text-[#002060]">
-                                                            <span className="w-1/2 text-right pr-2">TOTAL:</span>
-                                                            <div className="w-1/2 border-l border-[#002060] flex items-center justify-center gap-1.5 px-1">
+                                                        <div className="grid grid-cols-2 border-t border-[#002060] bg-slate-200 font-black text-[12px] text-[#002060]">
+                                                            <div className="p-1.5 text-right pr-2 border-r border-[#002060] flex items-center justify-end">TOTAL:</div>
+                                                            <div className="p-1.5 flex flex-col items-center justify-center">
                                                                 <span>
                                                                     {row.subLotes?.reduce((acc, curr) => acc + (typeof curr.pesoSaida === 'number' ? curr.pesoSaida : 0), 0)} kg
                                                                 </span>
@@ -1421,8 +1419,8 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                                                                     if (pesoIn > 0 && pesoOut > 0) {
                                                                         const perc = (((pesoIn - pesoOut) / pesoIn) * 100).toFixed(2).replace('.', ',');
                                                                         return (
-                                                                            <span className="shrink-0 text-[9.5px] font-bold text-rose-600 bg-rose-50 px-1 rounded no-print border border-rose-200">
-                                                                                {perc}%
+                                                                            <span className="mt-0.5 text-[9.5px] font-bold text-rose-600 bg-rose-50 px-1.5 rounded no-print border border-rose-200 leading-tight">
+                                                                                Sucata: {perc}%
                                                                             </span>
                                                                         );
                                                                     }
