@@ -1,9 +1,10 @@
-import React, { useState, useMemo } from 'react';
-import type { StockItem, StockGauge } from '../types';
+import React, { useState, useMemo, useEffect } from 'react';
+import type { Page, StockItem, StockGauge } from '../types';
 
 interface LabelGeneratorProps {
     stock?: StockItem[];
     gauges?: StockGauge[];
+    setPage?: (page: Page) => void;
 }
 
 interface LabelEntry {
@@ -275,9 +276,10 @@ const LabelCard: React.FC<{
     );
 };
 
-const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = [] }) => {
+const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = [], setPage }) => {
     const [labelWidth, setLabelWidth] = useState<number>(10);
     const [labelHeight, setLabelHeight] = useState<number>(15);
+    const [autoOpBanner, setAutoOpBanner] = useState<{ orderNumber: string; count: number } | null>(null);
 
     // Filtros de busca no estoque
     const [searchQuery, setSearchQuery] = useState<string>('');
@@ -315,6 +317,38 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = []
                 };
             });
     }, [stock, gauges]);
+
+    // Auto-seleção quando vem da Conversão de Estoque no Processos ADM ("Deseja imprimir as etiquetas?")
+    useEffect(() => {
+        try {
+            const raw = sessionStorage.getItem('msm_auto_select_label_lots');
+            if (!raw || stockLots.length === 0) return;
+            const parsed = JSON.parse(raw) as { orderNumber?: string; lotNumbers?: string[] };
+            const targetLots = new Set(
+                (parsed.lotNumbers || []).map((n) => formatLotDisplay(n).toLowerCase())
+            );
+            if (targetLots.size === 0) {
+                sessionStorage.removeItem('msm_auto_select_label_lots');
+                return;
+            }
+            const matchedIds = stockLots
+                .filter((l) => targetLots.has(l.lot.toLowerCase()))
+                .map((l) => l.id);
+
+            if (matchedIds.length > 0) {
+                sessionStorage.removeItem('msm_auto_select_label_lots');
+                setMaterialFilter('CA-60');
+                setBitolaFilter('ALL');
+                setSelectedIds(new Set(matchedIds));
+                setAutoOpBanner({
+                    orderNumber: parsed.orderNumber || '',
+                    count: matchedIds.length,
+                });
+            }
+        } catch (err) {
+            console.error('Erro ao auto-selecionar etiquetas da OP:', err);
+        }
+    }, [stockLots]);
 
     const availableBitolas = useMemo(() => {
         const map = new Map<string, string>();
@@ -733,6 +767,42 @@ const LabelGenerator: React.FC<LabelGeneratorProps> = ({ stock = [], gauges = []
         <div className="flex flex-col h-full bg-slate-100 overflow-hidden">
             <div className="flex-1 overflow-y-auto p-4 md:p-6 custom-scrollbar">
                 <div className="max-w-7xl mx-auto space-y-5">
+                    {/* Faixa de confirmação quando vindo da Conversão de Estoque no Processos ADM */}
+                    {autoOpBanner && (
+                        <div className="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                                <span className="text-2xl">✅</span>
+                                <div>
+                                    <div className="text-sm font-black text-emerald-950 uppercase">
+                                        {autoOpBanner.count}{' '}
+                                        {autoOpBanner.count === 1 ? 'etiqueta pronta' : 'etiquetas prontas'} da OP #{autoOpBanner.orderNumber}!
+                                    </div>
+                                    <div className="text-xs font-semibold text-emerald-800">
+                                        Todos os lotes convertidos desta OP já estão marcados. Basta clicar em imprimir!
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={handlePrint}
+                                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-sm cursor-pointer"
+                                >
+                                    🖨️ Imprimir Etiquetas ({selectedIds.size})
+                                </button>
+                                {setPage && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setPage('adminProcesses')}
+                                        className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-emerald-300 text-emerald-900 text-xs font-black cursor-pointer"
+                                    >
+                                        ↩️ Voltar p/ Processos ADM
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
                     {/* Cabeçalho Principal */}
                     <div className="bg-[#002060] rounded-2xl shadow-md px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-white">
                         <div>

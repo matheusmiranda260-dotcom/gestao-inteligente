@@ -128,6 +128,10 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     const [stockBaixaPassword, setStockBaixaPassword] = useState<string>('');
     const [stockBaixaError, setStockBaixaError] = useState<string>('');
     const [isConvertingStock, setIsConvertingStock] = useState<boolean>(false);
+    const [convertedSuccessModal, setConvertedSuccessModal] = useState<{
+        orderNumber: string;
+        lots: { lotNumber: string; bitola: string; weight: number }[];
+    } | null>(null);
 
     useEffect(() => {
         if (!mercoTimerCard) return;
@@ -2995,14 +2999,29 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                 : `Baixa de estoque no MSM confirmada com senha por ${userName} em ${todayBr}`;
 
                         await handleMoveCard(stockBaixaCard, 'arquivar_documento', summaryNote);
+                        const convertedSummaryLots =
+                            stockBaixaCard.sector === 'Trefila' && conversions.length > 0
+                                ? conversions.map((c) => ({
+                                      lotNumber: c.newLotNumber,
+                                      bitola: c.outputBitola,
+                                      weight: c.outputWeight,
+                                  }))
+                                : [];
+                        const finishedOrderNum = stockBaixaCard.orderNumber;
                         setStockBaixaCard(null);
                         setStockBaixaPassword('');
                         showNotification(
-                            stockBaixaCard.sector === 'Trefila' && conversions.length > 0
-                                ? `✅ Estoque convertido! ${conversions.length} lote(s) de CA-60 gravados na Gestão de Lotes (OP #${stockBaixaCard.orderNumber}).`
-                                : `✅ Baixa de estoque confirmada para a OP #${stockBaixaCard.orderNumber}!`,
+                            convertedSummaryLots.length > 0
+                                ? `✅ Estoque convertido! ${convertedSummaryLots.length} lote(s) de CA-60 gravados na Gestão de Lotes (OP #${finishedOrderNum}).`
+                                : `✅ Baixa de estoque confirmada para a OP #${finishedOrderNum}!`,
                             'success'
                         );
+                        if (convertedSummaryLots.length > 0) {
+                            setConvertedSuccessModal({
+                                orderNumber: finishedOrderNum,
+                                lots: convertedSummaryLots,
+                            });
+                        }
                     } catch (err: any) {
                         console.error('Erro na conversão de estoque:', err);
                         setStockBaixaError('Erro ao atualizar o estoque. Tente novamente.');
@@ -3173,6 +3192,78 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                     </div>
                 );
             })()}
+
+            {/* Modal Pós-Conversão: Lotes convertidos com sucesso — Deseja imprimir as etiquetas? */}
+            {convertedSuccessModal && (
+                <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+                        <div className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-5 py-4">
+                            <div className="text-[10px] font-black uppercase tracking-wider text-emerald-100">
+                                Estoque Atualizado • OP #{convertedSuccessModal.orderNumber}
+                            </div>
+                            <h2 className="text-lg font-black !text-white mt-0.5">
+                                ✅ Lotes convertidos com sucesso!
+                            </h2>
+                        </div>
+                        <div className="p-5 space-y-4">
+                            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-1.5">
+                                <div className="text-[10px] font-black uppercase text-emerald-800">
+                                    Novos lotes CA-60 gerados ({convertedSuccessModal.lots.length}):
+                                </div>
+                                <div className="max-h-36 overflow-y-auto space-y-1">
+                                    {convertedSuccessModal.lots.map((l, idx) => (
+                                        <div
+                                            key={idx}
+                                            className="flex items-center justify-between text-xs bg-white px-2.5 py-1.5 rounded-lg border border-emerald-200/70 font-bold text-slate-800"
+                                        >
+                                            <span>
+                                                🏷️ Lote <strong>{l.lotNumber}</strong> • Ø {l.bitola}mm
+                                            </span>
+                                            <span className="text-emerald-700 font-black">
+                                                {Math.round(l.weight).toLocaleString('pt-BR')} kg
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="text-center text-xs font-bold text-slate-700">
+                                Deseja imprimir todas as etiquetas dos lotes desta OP agora?
+                            </div>
+
+                            <div className="flex flex-col gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        try {
+                                            sessionStorage.setItem(
+                                                'msm_auto_select_label_lots',
+                                                JSON.stringify({
+                                                    orderNumber: convertedSuccessModal.orderNumber,
+                                                    lotNumbers: convertedSuccessModal.lots.map((l) => l.lotNumber),
+                                                })
+                                            );
+                                        } catch (_) {}
+                                        setConvertedSuccessModal(null);
+                                        setPage('stockLabels');
+                                    }}
+                                    className="w-full py-2.5 px-4 rounded-xl bg-[#0F3F5C] hover:bg-[#145374] text-white font-black text-xs shadow-md cursor-pointer"
+                                >
+                                    🖨️ Sim, Imprimir Etiquetas ({convertedSuccessModal.lots.length}{' '}
+                                    {convertedSuccessModal.lots.length === 1 ? 'lote' : 'lotes'}) ›
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setConvertedSuccessModal(null)}
+                                    className="w-full py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+                                >
+                                    Não, Continuar no Processos ADM
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
