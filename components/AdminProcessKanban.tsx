@@ -687,43 +687,38 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     };
 
     return (
-        <div className="space-y-3 pb-6">
-            {/* Header Banner Enxuto */}
-            <div className="bg-gradient-to-r from-[#0A2A3D] via-[#0F3F5C] to-[#145374] rounded-2xl px-4 py-3 text-white shadow-md">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-                    <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <h1 className="text-base sm:text-lg font-black tracking-tight flex items-center gap-2 !text-white">
-                                <span>📋</span>
-                                <span>Processos ADM</span>
-                            </h1>
-                            <span className="px-2 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/30 text-cyan-200 text-[9px] font-black uppercase tracking-wider">
-                                Trefila • Treliça • Malha
+        <div className="space-y-2 pb-4">
+            {/* Header Banner Ultra-Compacto */}
+            <div className="bg-gradient-to-r from-[#0A2A3D] via-[#0F3F5C] to-[#145374] rounded-xl px-3.5 py-2.5 text-white shadow-md">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
+                        <h1 className="text-sm sm:text-base font-black tracking-tight flex items-center gap-1.5 !text-white">
+                            <span>📋</span>
+                            <span>Processos ADM</span>
+                        </h1>
+                        <span className="px-2 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/30 text-cyan-200 text-[9px] font-black uppercase tracking-wider">
+                            Trefila • Treliça • Malha
+                        </span>
+                        {saving && (
+                            <span className="text-[10px] font-bold text-amber-300 animate-pulse">
+                                Salvando...
                             </span>
-                            {saving && (
-                                <span className="text-[11px] font-bold text-amber-300 animate-pulse">
-                                    Salvando...
-                                </span>
-                            )}
-                        </div>
-                        <p className="text-[11px] text-sky-100/80 truncate mt-0.5">
-                            Recebimento (Samuel) → MSM → Máquina → Em Produção → Fechamento → Merco → PCP → Baixa MSM → Arquivo
-                        </p>
+                        )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         <button
                             type="button"
                             onClick={() => setIsNewModalOpen(true)}
-                            className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-sm flex items-center gap-1.5 transition cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] shadow-sm flex items-center gap-1 transition cursor-pointer"
                         >
                             <span>➕</span>
-                            <span>Receber Nova OP (Samuel)</span>
+                            <span>Receber OP (Samuel)</span>
                         </button>
                         <button
                             type="button"
                             onClick={() => setShowCutoffConfig((v) => !v)}
-                            className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-[11px] flex items-center gap-1.5 transition cursor-pointer"
+                            className="px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-[10px] flex items-center gap-1 transition cursor-pointer"
                             title="Definir a partir de qual data puxar OPs finalizadas automaticamente"
                         >
                             <span>📅</span>
@@ -733,7 +728,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                 </div>
 
                 {showCutoffConfig && (
-                    <div className="mt-2.5 pt-2.5 border-t border-white/15 flex flex-wrap items-center gap-3 text-xs">
+                    <div className="mt-2 pt-2 border-t border-white/15 flex flex-wrap items-center gap-2 text-[11px]">
                         <span className="text-sky-100 font-semibold">
                             Puxar OPs finalizadas automaticamente a partir de:
                         </span>
@@ -741,48 +736,45 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                             type="date"
                             value={store.cutoffDate}
                             onChange={(e) => handleUpdateCutoffDate(e.target.value)}
-                            className="px-2.5 py-1 rounded-lg bg-white text-slate-900 font-bold text-xs"
+                            className="px-2 py-0.5 rounded bg-white text-slate-900 font-bold text-[11px]"
                         />
-                        <span className="text-sky-200/80 text-[11px]">
-                            (OPs em produção hoje e OPs cadastradas aqui sempre aparecem)
-                        </span>
                     </div>
                 )}
 
                 {/* KPI Strip Compacto */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mt-2">
                     <button
                         type="button"
                         onClick={() => setPhaseFilter(phaseFilter === 'abertura' ? 'all' : 'abertura')}
-                        className={`rounded-xl px-3 py-2 text-left border transition cursor-pointer flex items-center justify-between ${
+                        className={`rounded-lg px-2.5 py-1 text-left border transition cursor-pointer flex items-center justify-between ${
                             phaseFilter === 'abertura'
                                 ? 'bg-sky-500/35 border-sky-300 ring-1 ring-sky-300/60'
                                 : 'bg-white/10 border-white/15 hover:bg-white/15'
                         }`}
                     >
-                        <span className="text-[10px] font-black uppercase tracking-wider text-sky-200">
+                        <span className="text-[9.5px] font-black uppercase tracking-wider text-sky-200">
                             📩 Abertura (1–2)
                         </span>
-                        <span className="text-lg font-black">{kpis.abertura}</span>
+                        <span className="text-sm font-black">{kpis.abertura}</span>
                     </button>
                     <button
                         type="button"
                         onClick={() => setPhaseFilter(phaseFilter === 'producao' ? 'all' : 'producao')}
-                        className={`rounded-xl px-3 py-2 text-left border transition cursor-pointer flex items-center justify-between ${
+                        className={`rounded-lg px-2.5 py-1 text-left border transition cursor-pointer flex items-center justify-between ${
                             phaseFilter === 'producao'
                                 ? 'bg-violet-500/35 border-violet-300 ring-1 ring-violet-300/60'
                                 : 'bg-white/10 border-white/15 hover:bg-white/15'
                         }`}
                     >
-                        <span className="text-[10px] font-black uppercase tracking-wider text-violet-200">
+                        <span className="text-[9.5px] font-black uppercase tracking-wider text-violet-200">
                             ⚙️ Produção (3–4)
                         </span>
-                        <span className="text-lg font-black">{kpis.producao}</span>
+                        <span className="text-sm font-black">{kpis.producao}</span>
                     </button>
                     <button
                         type="button"
                         onClick={() => setPhaseFilter(phaseFilter === 'fechamento' ? 'all' : 'fechamento')}
-                        className={`rounded-xl px-3 py-2 text-left border transition cursor-pointer flex items-center justify-between ${
+                        className={`rounded-lg px-2.5 py-1 text-left border transition cursor-pointer flex items-center justify-between ${
                             phaseFilter === 'fechamento'
                                 ? 'bg-amber-500/35 border-amber-300 ring-1 ring-amber-300/60'
                                 : kpis.fechamento > 0
@@ -790,30 +782,30 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                     : 'bg-white/10 border-white/15 hover:bg-white/15'
                         }`}
                     >
-                        <span className="text-[10px] font-black uppercase tracking-wider text-amber-200">
+                        <span className="text-[9.5px] font-black uppercase tracking-wider text-amber-200">
                             📊 Fechamento (5–9)
                         </span>
-                        <span className="text-lg font-black">{kpis.fechamento}</span>
+                        <span className="text-sm font-black">{kpis.fechamento}</span>
                     </button>
                     <button
                         type="button"
                         onClick={() => setPhaseFilter(phaseFilter === 'concluido' ? 'all' : 'concluido')}
-                        className={`rounded-xl px-3 py-2 text-left border transition cursor-pointer flex items-center justify-between ${
+                        className={`rounded-lg px-2.5 py-1 text-left border transition cursor-pointer flex items-center justify-between ${
                             phaseFilter === 'concluido'
                                 ? 'bg-emerald-500/35 border-emerald-300 ring-1 ring-emerald-300/60'
                                 : 'bg-white/10 border-white/15 hover:bg-white/15'
                         }`}
                     >
-                        <span className="text-[10px] font-black uppercase tracking-wider text-emerald-200">
+                        <span className="text-[9.5px] font-black uppercase tracking-wider text-emerald-200">
                             ✅ Zeradas (10)
                         </span>
-                        <span className="text-lg font-black">{kpis.concluido}</span>
+                        <span className="text-sm font-black">{kpis.concluido}</span>
                     </button>
                 </div>
             </div>
 
-            {/* Filter Bar */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Filter Bar Compacta */}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-2.5 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
                 {/* Machine Sector Tabs */}
                 <div className="flex flex-wrap items-center gap-1.5">
                     {(['Todas', 'Trefila', 'Treliça', 'Malha'] as const).map((sec) => {
@@ -967,17 +959,17 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                             : phaseColumns.filter((p) => p.phase === phaseFilter);
 
                     const gridColsStyle = {
-                        gridTemplateColumns: `150px repeat(${activePhaseColumns.length}, minmax(220px, 1fr))`,
+                        gridTemplateColumns: `126px repeat(${activePhaseColumns.length}, minmax(195px, 1fr))`,
                     };
 
                     return (
-                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                             <div className="overflow-x-auto">
-                                <div className="min-w-[820px]">
+                                <div className="min-w-[780px]">
                                     {/* Cabeçalho Fixo das 4 Fases */}
                                     <div className="grid border-b-2 border-slate-200" style={gridColsStyle}>
-                                        <div className="bg-[#0A2A3D] text-white px-3 py-2.5 flex items-center justify-between border-r border-slate-700">
-                                            <span className="text-[11px] font-black uppercase tracking-wider">🏭 Máquina</span>
+                                        <div className="bg-[#0A2A3D] text-white px-2.5 py-2 flex items-center justify-between border-r border-slate-700">
+                                            <span className="text-[10px] font-black uppercase tracking-wider">🏭 Máquina</span>
                                         </div>
                                         {activePhaseColumns.map((col) => {
                                             const colCount = filteredCards.filter((c) => {
@@ -987,20 +979,20 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                             return (
                                                 <div
                                                     key={col.phase}
-                                                    className={`${col.headerClass} px-3 py-2 border-r border-white/20 flex items-center justify-between gap-2`}
+                                                    className={`${col.headerClass} px-2.5 py-1.5 border-r border-white/20 flex items-center justify-between gap-1.5`}
                                                 >
-                                                    <div className="min-w-0 flex items-center gap-1.5">
-                                                        <span className="text-sm shrink-0">{col.emoji}</span>
+                                                    <div className="min-w-0 flex items-center gap-1">
+                                                        <span className="text-xs shrink-0">{col.emoji}</span>
                                                         <div className="min-w-0">
-                                                            <div className="text-[11px] font-black uppercase tracking-wide truncate leading-tight">
+                                                            <div className="text-[10.5px] font-black uppercase tracking-wide truncate leading-tight">
                                                                 {col.title}
                                                             </div>
-                                                            <div className="text-[9px] font-bold opacity-80 leading-none mt-0.5">
+                                                            <div className="text-[8.5px] font-bold opacity-85 truncate leading-none mt-0.5">
                                                                 {col.subtitle}
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-black/15 text-xs font-black flex items-center justify-center shrink-0">
+                                                    <span className="min-w-[20px] h-5 px-1 rounded-full bg-black/15 text-[11px] font-black flex items-center justify-center shrink-0">
                                                         {colCount}
                                                     </span>
                                                 </div>
@@ -1025,19 +1017,19 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
 
                                             return (
                                                 <div key={lane.name} className={`grid items-stretch ${hasNoOpAlert ? 'ring-2 ring-inset ring-rose-500' : ''}`} style={gridColsStyle}>
-                                                    {/* Bloco Colorido Fixo da Máquina */}
+                                                    {/* Bloco Colorido Fixo da Máquina (Compacto) */}
                                                     <div
-                                                        className={`bg-gradient-to-br ${hasNoOpAlert ? 'from-rose-700 to-red-600' : lane.gradient} text-white p-3 flex flex-col justify-between gap-1.5 border-r border-slate-200`}
+                                                        className={`bg-gradient-to-br ${hasNoOpAlert ? 'from-rose-700 to-red-600' : lane.gradient} text-white p-2 flex flex-col justify-between gap-1 border-r border-slate-200`}
                                                     >
                                                         <div className="flex items-start justify-between gap-1">
                                                             <div className="min-w-0">
-                                                                <div className="text-sm font-black tracking-tight uppercase leading-tight">
+                                                                <div className="text-xs font-black tracking-tight uppercase leading-tight">
                                                                     {lane.name}
                                                                 </div>
-                                                                <div className="text-[10px] font-semibold text-white/90 mt-0.5">
+                                                                <div className="text-[9.5px] font-semibold text-white/90 mt-0.5">
                                                                     {hasNoOpAlert ? (
                                                                         <span className="font-black text-amber-200 animate-pulse">
-                                                                            🚨 {isOperating ? 'SEM PRÓX. OP' : 'SEM OP (PCP)'}
+                                                                            🚨 {isOperating ? 'SEM PRÓX. OP' : 'SEM OP'}
                                                                         </span>
                                                                     ) : (
                                                                         <>
@@ -1047,13 +1039,13 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                     )}
                                                                 </div>
                                                             </div>
-                                                            <span className="text-base opacity-85 shrink-0">{hasNoOpAlert ? '🚨' : lane.icon}</span>
+                                                            <span className="text-sm opacity-85 shrink-0">{hasNoOpAlert ? '🚨' : lane.icon}</span>
                                                         </div>
                                                         <div className="flex flex-col gap-1">
                                                             <button
                                                                 type="button"
                                                                 onClick={() => openNewModalForMachine(lane.sector, lane.name)}
-                                                                className="w-full py-1 px-2 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[10px] font-black uppercase tracking-wide transition cursor-pointer text-center"
+                                                                className="w-full py-0.5 px-1.5 rounded bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center"
                                                             >
                                                                 + Receber OP
                                                             </button>
@@ -1061,18 +1053,13 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleToggleNoOpAlert(lane.name, isOperating)}
-                                                                    className={`w-full py-1 px-2 rounded-lg text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center ${
+                                                                    className={`w-full py-0.5 px-1.5 rounded text-[8.5px] font-black uppercase tracking-wide transition cursor-pointer text-center ${
                                                                         hasNoOpAlert
                                                                             ? 'bg-white text-rose-700 hover:bg-rose-50 shadow-sm'
                                                                             : 'bg-rose-500/90 hover:bg-rose-500 text-white border border-rose-300/60'
                                                                     }`}
-                                                                    title={
-                                                                        hasNoOpAlert
-                                                                            ? 'Clique para remover o alerta do Quadro PCP'
-                                                                            : 'Enviar alerta para o Quadro PCP avisando que esta máquina está sem próxima OP (Verificar com Samuel)'
-                                                                    }
                                                                 >
-                                                                    {hasNoOpAlert ? '✓ Tirar Alerta PCP' : '🚨 Avisar Sem OP'}
+                                                                    {hasNoOpAlert ? '✓ Tirar Alerta' : '🚨 Sem OP'}
                                                                 </button>
                                                             )}
                                                         </div>
@@ -1100,48 +1087,45 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                             return (
                                                                 <div
                                                                     key={col.phase}
-                                                                    className={`${col.cellBg} p-2.5 border-r border-slate-200/80 flex flex-col items-center justify-center gap-1.5 min-h-[118px]`}
+                                                                    className={`${col.cellBg} p-1.5 border-r border-slate-200/80 flex flex-col items-center justify-center gap-1 min-h-[82px]`}
                                                                 >
                                                                     {showInlineAlertControl ? (
                                                                         hasNoOpAlert ? (
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={() => handleToggleNoOpAlert(lane.name, isOperating)}
-                                                                                className="w-full max-w-[230px] text-center px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 border-2 border-rose-400 text-white shadow-md shadow-rose-500/30 transition cursor-pointer animate-pulse"
+                                                                                className="w-full max-w-[210px] text-center px-2 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 border border-rose-400 text-white shadow-sm transition cursor-pointer animate-pulse"
                                                                                 title="Clique para tirar o alerta"
                                                                             >
-                                                                                <div className="text-[11px] font-black uppercase tracking-wide">
+                                                                                <div className="text-[10px] font-black uppercase tracking-wide">
                                                                                     🚨 {isOperating ? 'SEM PRÓXIMA OP!' : 'SEM OP!'}
                                                                                 </div>
-                                                                                <div className="text-[10px] font-bold text-rose-100 mt-0.5">
-                                                                                    Verificar c/ PCP (Samuel)
-                                                                                </div>
-                                                                                <div className="mt-1.5 inline-block px-2 py-0.5 rounded bg-white text-rose-700 text-[9px] font-black uppercase">
-                                                                                    ✓ Tirar Alerta
+                                                                                <div className="text-[9px] font-bold text-rose-100">
+                                                                                    Verificar c/ PCP (Samuel) • ✓ Tirar
                                                                                 </div>
                                                                             </button>
                                                                         ) : (
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={() => handleToggleNoOpAlert(lane.name, isOperating)}
-                                                                                className="group px-3 py-2 rounded-xl border border-dashed border-slate-300 hover:border-rose-400 bg-white/80 hover:bg-rose-50 text-center transition cursor-pointer"
+                                                                                className="group px-2.5 py-1.5 rounded-lg border border-dashed border-slate-300 hover:border-rose-400 bg-white/80 hover:bg-rose-50 text-center transition cursor-pointer"
                                                                                 title="Clique para ativar alerta no Quadro PCP avisando que não há próxima OP"
                                                                             >
-                                                                                <div className="text-[11px] font-bold text-slate-400 group-hover:text-rose-700">
+                                                                                <div className="text-[10px] font-bold text-slate-400 group-hover:text-rose-700">
                                                                                     — Sem próxima OP —
                                                                                 </div>
-                                                                                <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100/80 group-hover:bg-rose-600 text-rose-700 group-hover:text-white text-[9px] font-black uppercase transition">
+                                                                                <div className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100/80 group-hover:bg-rose-600 text-rose-700 group-hover:text-white text-[8.5px] font-black uppercase transition">
                                                                                     <span>🚨</span>
                                                                                     <span>Dar Alerta PCP</span>
                                                                                 </div>
                                                                             </button>
                                                                         )
                                                                     ) : hasNoOpAlert && col.phase === 'producao' ? (
-                                                                        <div className="text-center px-2.5 py-1.5 rounded-xl bg-rose-100 border border-rose-300 text-rose-800 text-[10px] font-black animate-pulse">
-                                                                            🚨 Sem OP — Verificar c/ PCP (Samuel)
+                                                                        <div className="text-center px-2 py-1 rounded-lg bg-rose-100 border border-rose-300 text-rose-800 text-[9.5px] font-black animate-pulse">
+                                                                            🚨 Sem OP — PCP (Samuel)
                                                                         </div>
                                                                     ) : (
-                                                                        <span className="text-[11px] font-semibold text-slate-300 select-none">
+                                                                        <span className="text-[10px] font-semibold text-slate-300 select-none">
                                                                             — {col.emptyText} —
                                                                         </span>
                                                                     )}
@@ -1159,14 +1143,21 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                             ? ADMIN_PROCESS_STAGES.find((s) => s.id === nextStage)
                                                             : null;
 
+                                                        // Regras de amarração: não permite voltar OP já vinculada/em produção ou fechada para trás
+                                                        const canGoBack =
+                                                            Boolean(prevStage) &&
+                                                            col.phase !== 'producao' &&
+                                                            card.stage !== 'planilha_fechamento' &&
+                                                            !(card.stage === 'gerado_msm' && Boolean(card.linkedOrderId));
+
                                                         return (
                                                             <div
                                                                 key={col.phase}
-                                                                className={`${col.cellBg} p-2 border-r border-slate-200/80 flex flex-col justify-between gap-1.5 min-h-[118px]`}
+                                                                className={`${col.cellBg} p-1.5 border-r border-slate-200/80 flex flex-col justify-between gap-1 min-h-[82px]`}
                                                             >
                                                                 {/* Card Único Enxuto na Célula */}
                                                                 <div
-                                                                    className={`bg-white rounded-xl border ${col.cardAccent} p-2.5 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-1.5 flex-1 ${
+                                                                    className={`bg-white rounded-lg border ${col.cardAccent} p-2 shadow-sm hover:shadow transition flex flex-col justify-between gap-1 flex-1 ${
                                                                         card.stage !== 'concluido' && waiting.severity === 'late'
                                                                             ? 'border-rose-300'
                                                                             : card.stage !== 'concluido' && waiting.severity === 'warn'
@@ -1332,11 +1323,11 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
 
                                                                     {/* Botões de Ação */}
                                                                     <div className="flex items-center gap-1 pt-1 border-t border-slate-100">
-                                                                        {prevStage && (
+                                                                        {canGoBack && prevStage && (
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={() => handleMoveCard(card, prevStage)}
-                                                                                className="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-black cursor-pointer"
+                                                                                className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-black cursor-pointer"
                                                                                 title="Voltar etapa"
                                                                             >
                                                                                 ‹
@@ -1345,35 +1336,25 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => setDetailCard(card)}
-                                                                            className="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold cursor-pointer"
+                                                                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold cursor-pointer"
                                                                             title="Histórico e detalhes"
                                                                         >
                                                                             📜
                                                                         </button>
                                                                         {col.phase === 'producao' ? (
-                                                                            <>
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() => setLiveProcessCard(card)}
-                                                                                    className="flex-1 px-2 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-black shadow-sm transition cursor-pointer truncate"
-                                                                                    title="Ver status ao vivo da máquina (Trabalhando / Parada / Progresso)"
-                                                                                >
-                                                                                    👁️ Ver Processo
-                                                                                </button>
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() => handleMoveCard(card, 'planilha_fechamento')}
-                                                                                    className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black shadow-sm transition cursor-pointer shrink-0"
-                                                                                    title="Avançar para Planilha de Fechamento"
-                                                                                >
-                                                                                    📊 Fechar ›
-                                                                                </button>
-                                                                            </>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setLiveProcessCard(card)}
+                                                                                className="flex-1 px-2 py-1 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-black shadow-sm transition cursor-pointer truncate"
+                                                                                title="Acompanhar status ao vivo da máquina (avança para Fechamento ADM automaticamente ao encerrar a OP na máquina)"
+                                                                            >
+                                                                                👁️ Ver Processo
+                                                                            </button>
                                                                         ) : nextStage && nextDef ? (
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={() => handleAdvanceButton(card, nextStage)}
-                                                                                className={`flex-1 px-2 py-1 rounded-lg text-[10px] font-black text-white shadow-sm transition cursor-pointer truncate ${
+                                                                                className={`flex-1 px-2 py-1 rounded-md text-[10px] font-black text-white shadow-sm transition cursor-pointer truncate ${
                                                                                     card.stage === 'recebimento_samuel'
                                                                                         ? 'bg-sky-600 hover:bg-sky-500 ring-2 ring-sky-300 animate-pulse'
                                                                                         : card.stage === 'gerado_msm'
@@ -1397,7 +1378,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                         : `${nextDef.emoji} ${nextDef.shortLabel} ›`}
                                                                             </button>
                                                                         ) : (
-                                                                            <span className="flex-1 text-center text-[10px] font-black text-emerald-700 bg-emerald-50 py-1 rounded-lg">
+                                                                            <span className="flex-1 text-center text-[10px] font-black text-emerald-700 bg-emerald-50 py-0.5 rounded-md">
                                                                                 ✅ Zerada
                                                                             </span>
                                                                         )}
@@ -1928,36 +1909,70 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         </div>
 
                         <div className="p-5 overflow-y-auto space-y-4 flex-1">
-                            {/* Jump directly to any stage */}
+                            {/* Jump directly to allowed stages (locked when controlled by machine) */}
                             <div>
-                                <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5">
-                                    Etapa Atual (clique para mover direto):
-                                </label>
+                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                    <label className="block text-[11px] font-black uppercase text-slate-500">
+                                        Etapas do Ciclo da OP:
+                                    </label>
+                                    {(detailCard.stage === 'enviado_maquina' || detailCard.stage === 'em_producao') && (
+                                        <span className="text-[10px] font-black text-violet-700 bg-violet-50 border border-violet-200 px-2 py-0.5 rounded-full">
+                                            🔒 Controlado pela Máquina/PCP
+                                        </span>
+                                    )}
+                                </div>
                                 <div className="grid grid-cols-2 gap-1.5">
                                     {ADMIN_PROCESS_STAGES.map((st) => {
                                         const isCurrent = detailCard.stage === st.id;
                                         const isDone = STAGE_INDEX_MAP[detailCard.stage] > STAGE_INDEX_MAP[st.id];
+                                        const isInProductionPhase =
+                                            detailCard.stage === 'enviado_maquina' || detailCard.stage === 'em_producao';
+                                        const isInClosingOrDone = STAGE_INDEX_MAP[detailCard.stage] >= STAGE_INDEX_MAP.planilha_fechamento;
+                                        const isStageLocked =
+                                            isInProductionPhase ||
+                                            (isInClosingOrDone && STAGE_INDEX_MAP[st.id] < STAGE_INDEX_MAP.planilha_fechamento) ||
+                                            (detailCard.stage === 'gerado_msm' && Boolean(detailCard.linkedOrderId) && st.id === 'recebimento_samuel');
+
                                         return (
                                             <button
                                                 key={st.id}
                                                 type="button"
-                                                onClick={() => handleMoveCard(detailCard, st.id)}
-                                                className={`px-2.5 py-2 rounded-xl text-left text-[11px] font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+                                                disabled={isStageLocked || isCurrent}
+                                                onClick={() => {
+                                                    if (isStageLocked || isCurrent) return;
+                                                    if (detailCard.stage === 'recebimento_samuel' && st.id === 'gerado_msm' && !detailCard.linkedOrderId) {
+                                                        setDetailCard(null);
+                                                        handleLaunchPcpCreateForCard(detailCard);
+                                                        return;
+                                                    }
+                                                    handleMoveCard(detailCard, st.id);
+                                                }}
+                                                className={`px-2.5 py-1.5 rounded-xl text-left text-[11px] font-bold border transition flex items-center justify-between gap-1.5 ${
                                                     isCurrent
                                                         ? `${st.headerBg} text-white border-transparent shadow-sm`
-                                                        : isDone
-                                                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
-                                                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                                        : isStageLocked
+                                                            ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
+                                                            : isDone
+                                                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100 cursor-pointer'
+                                                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer'
                                                 }`}
                                             >
-                                                <span>{isDone ? '✓' : st.emoji}</span>
-                                                <span className="truncate">
-                                                    {st.order}. {st.shortLabel}
+                                                <span className="truncate flex items-center gap-1.5">
+                                                    <span>{isDone ? '✓' : st.emoji}</span>
+                                                    <span className="truncate">
+                                                        {st.order}. {st.shortLabel}
+                                                    </span>
                                                 </span>
+                                                {isStageLocked && !isCurrent && <span className="text-[10px] shrink-0">🔒</span>}
                                             </button>
                                         );
                                     })}
                                 </div>
+                                {(detailCard.stage === 'enviado_maquina' || detailCard.stage === 'em_producao') && (
+                                    <p className="text-[11px] text-violet-800 bg-violet-50 border border-violet-200 rounded-xl p-2 mt-2">
+                                        🔒 Esta OP já está integrada à máquina. Assim que for encerrada na máquina ou no Quadro PCP, ela avançará <strong>automaticamente</strong> para <strong>5. Planilha de Fechamento</strong>.
+                                    </p>
+                                )}
                             </div>
 
                             {/* Add Note */}
