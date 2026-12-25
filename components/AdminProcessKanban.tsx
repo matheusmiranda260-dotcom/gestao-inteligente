@@ -95,6 +95,18 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     const [liveProcessCard, setLiveProcessCard] = useState<AdminProcessCard | null>(null);
     const [closingReviewCard, setClosingReviewCard] = useState<AdminProcessCard | null>(null);
     const [closingReviewNotes, setClosingReviewNotes] = useState('');
+    const [mercoTimerCard, setMercoTimerCard] = useState<AdminProcessCard | null>(null);
+    const [mercoSessionSec, setMercoSessionSec] = useState<number>(0);
+    const [mercoNotes, setMercoNotes] = useState<string>('');
+
+    useEffect(() => {
+        if (!mercoTimerCard) return;
+        setMercoSessionSec(0);
+        const timer = setInterval(() => {
+            setMercoSessionSec((s) => s + 1);
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [mercoTimerCard?.id]);
 
     const userName = currentUser?.username || 'gestor';
 
@@ -413,6 +425,12 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         // Quando estiver em "5. Planilha de Fechamento", abre a Planilha preenchida automaticamente!
         if (card.stage === 'planilha_fechamento' && nextStage === 'etiqueta_merco') {
             handleLaunchFechamentoSheet(card);
+            return;
+        }
+        // Quando estiver em "6. Gerar Etiqueta (Merco)", abre a janela com cronômetro de rastreamento!
+        if (card.stage === 'etiqueta_merco' && nextStage === 'levar_pcp_samuel') {
+            setMercoNotes('');
+            setMercoTimerCard(card);
             return;
         }
         handleMoveCard(card, nextStage);
@@ -1405,9 +1423,11 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                                 ? 'bg-indigo-600 hover:bg-indigo-500 text-white ring-2 ring-indigo-300 animate-pulse'
                                                                                                 : card.stage === 'planilha_fechamento'
                                                                                                     ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 ring-2 ring-amber-300 animate-pulse'
-                                                                                                    : nextStage === 'concluido'
-                                                                                                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                                                                                                        : 'bg-[#0F3F5C] hover:bg-[#145374] text-white'
+                                                                                                    : card.stage === 'etiqueta_merco'
+                                                                                                        ? 'bg-orange-600 hover:bg-orange-500 text-white ring-2 ring-orange-300 animate-pulse'
+                                                                                                        : nextStage === 'concluido'
+                                                                                                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                                                                                            : 'bg-[#0F3F5C] hover:bg-[#145374] text-white'
                                                                                     }`}
                                                                                     title={
                                                                                         card.stage === 'recebimento_samuel' && !card.linkedOrderId
@@ -1416,7 +1436,9 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                                 ? 'Enviar OP para a máquina (vai para Em Produção aguardando operador)'
                                                                                                 : card.stage === 'planilha_fechamento'
                                                                                                     ? 'Abrir Planilha de Fechamento preenchida automaticamente para revisar/editar'
-                                                                                                    : `Avançar para: ${nextDef.label}`
+                                                                                                    : card.stage === 'etiqueta_merco'
+                                                                                                        ? 'Abrir cronômetro: Gerando Etiqueta pelo Merco'
+                                                                                                        : `Avançar para: ${nextDef.label}`
                                                                                     }
                                                                                 >
                                                                                     {card.stage === 'recebimento_samuel'
@@ -1427,7 +1449,9 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                                 ? card.closingSheetDraft
                                                                                                     ? '📊 Continuar Planilha ›'
                                                                                                     : '📊 Abrir Planilha ›'
-                                                                                                : `${nextDef.emoji} ${nextDef.shortLabel} ›`}
+                                                                                                : card.stage === 'etiqueta_merco'
+                                                                                                    ? '🏷️ Gerar Etiqueta (Merco) ›'
+                                                                                                    : `${nextDef.emoji} ${nextDef.shortLabel} ›`}
                                                                                 </button>
                                                                         ) : (
                                                                             <span className="flex-1 text-center text-[10px] font-black text-emerald-700 bg-emerald-50 py-0.5 rounded-md">
@@ -2089,6 +2113,11 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                     📝 Editando Planilha: <strong>{formatDurationMs(workSec * 1000)}</strong>
                                                 </div>
                                             )}
+                                            {Number(detailCard.mercoWorkSeconds || 0) > 0 && (
+                                                <div className="px-2 py-1 rounded-lg border bg-orange-50 border-orange-300 text-orange-900 text-[10px] font-bold">
+                                                    🏷️ Etiqueta Merco: <strong>{formatDurationMs(Number(detailCard.mercoWorkSeconds) * 1000)}</strong>
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 );
@@ -2587,6 +2616,139 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                             ✅ Sim — Ir p/ Etiqueta Merco ›
                                         </button>
                                     </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* Modal: Cronômetro — Gerando Etiqueta pelo Merco (Etapa 6/10) */}
+            {mercoTimerCard && (() => {
+                const prevSec = Number(mercoTimerCard.mercoWorkSeconds || 0);
+                const totalSec = prevSec + mercoSessionSec;
+                const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+                const secs = String(totalSec % 60).padStart(2, '0');
+                const hrs = Math.floor(totalSec / 3600);
+                const formattedClock = hrs > 0
+                    ? `${String(hrs).padStart(2, '0')}:${String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0')}:${secs}`
+                    : `${mins}:${secs}`;
+
+                const handleFinishMerco = async (finalize: boolean) => {
+                    const now = new Date().toISOString();
+                    const nextStage: AdminProcessStageId = finalize ? 'levar_pcp_samuel' : 'etiqueta_merco';
+                    const updated: AdminProcessCard = {
+                        ...mercoTimerCard,
+                        stage: nextStage,
+                        stageEnteredAt: finalize ? now : mercoTimerCard.stageEnteredAt,
+                        mercoWorkSeconds: totalSec,
+                        notes: mercoNotes.trim() || mercoTimerCard.notes,
+                        history: [
+                            ...mercoTimerCard.history,
+                            {
+                                stage: nextStage,
+                                at: now,
+                                by: userName,
+                                note: finalize
+                                    ? `Etiqueta Merco finalizada (${formatDurationMs(totalSec * 1000)})${mercoNotes.trim() ? ` — ${mercoNotes.trim()}` : ''}`
+                                    : `Pausado em Etiqueta Merco sem finalizar (${formatDurationMs(totalSec * 1000)})${mercoNotes.trim() ? ` — ${mercoNotes.trim()}` : ''}`,
+                            },
+                        ],
+                    };
+                    await persistStore({
+                        ...store,
+                        cards: {
+                            ...store.cards,
+                            [mercoTimerCard.id]: updated,
+                        },
+                    });
+                    setMercoTimerCard(null);
+                    showNotification(
+                        finalize
+                            ? `✅ Etiqueta Merco da OP #${mercoTimerCard.orderNumber} finalizada (${formattedClock})! Avançou para 7. PCP (Samuel).`
+                            : `💾 Tempo salvo (${formattedClock}) sem finalizar. OP mantida em 6. Gerar Etiqueta (Merco).`,
+                        finalize ? 'success' : 'info'
+                    );
+                };
+
+                return (
+                    <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+                            <div className="bg-gradient-to-r from-orange-600 to-amber-600 text-white px-5 py-4 flex items-center justify-between">
+                                <div>
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-orange-100">
+                                        Etapa 6/10 • Rastreamento Merco
+                                    </div>
+                                    <h2 className="text-lg font-black !text-white">
+                                        🏷️ Gerando Etiqueta pelo Merco
+                                    </h2>
+                                </div>
+                                <span className="w-3 h-3 rounded-full bg-white animate-ping shrink-0" />
+                            </div>
+
+                            <div className="p-5 space-y-4">
+                                {/* Dados rápidos da OP */}
+                                <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 text-xs">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-black text-slate-900 text-sm">
+                                            OP #{mercoTimerCard.orderNumber}
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded bg-orange-100 text-orange-900 font-black text-[10px]">
+                                            {mercoTimerCard.machineLabel || mercoTimerCard.sector}
+                                        </span>
+                                    </div>
+                                    <div className="text-slate-600 font-semibold mt-1">
+                                        {mercoTimerCard.productCode ? `[CÓD ${mercoTimerCard.productCode}] ` : ''}
+                                        {mercoTimerCard.productLabel}
+                                    </div>
+                                    {mercoTimerCard.quantityLabel && (
+                                        <div className="text-slate-700 font-bold mt-0.5">
+                                            📦 {mercoTimerCard.quantityLabel}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Cronômetro Grande ao Vivo */}
+                                <div className="bg-orange-50 border-2 border-orange-300 rounded-2xl p-4 text-center">
+                                    <div className="text-[10px] font-black uppercase tracking-widest text-orange-700">
+                                        ⏱️ Tempo Gerando Etiqueta no Merco
+                                    </div>
+                                    <div className="text-4xl font-black font-mono text-orange-950 mt-1 tracking-wider">
+                                        {formattedClock}
+                                    </div>
+                                    <div className="text-[10px] font-semibold text-orange-700/80 mt-1">
+                                        Em andamento... assim que concluir no Merco, clique em Finalizar.
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                        Observação (Opcional)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={mercoNotes}
+                                        onChange={(e) => setMercoNotes(e.target.value)}
+                                        placeholder="Ex: Etiquetas impressas e coladas nos rolos..."
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-orange-500"
+                                    />
+                                </div>
+
+                                <div className="flex flex-col gap-2 pt-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleFinishMerco(true)}
+                                        className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-sm cursor-pointer"
+                                    >
+                                        ✅ Finalizar Etiqueta Merco → Ir p/ 7. PCP (Samuel) ›
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleFinishMerco(false)}
+                                        className="w-full py-2.5 px-4 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-black text-xs cursor-pointer"
+                                    >
+                                        💾 Salvar sem Finalizar e Voltar p/ ADM
+                                    </button>
                                 </div>
                             </div>
                         </div>

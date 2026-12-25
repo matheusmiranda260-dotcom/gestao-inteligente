@@ -168,6 +168,7 @@ export interface AdminProcessCard {
     notes?: string;
     queuePriority?: number; // Ordem de sequência na fila da máquina (menor = próxima a rodar)
     closingSheetDraft?: any; // Rascunho/dados salvos da Planilha de Fechamento (editável pelo ADM)
+    mercoWorkSeconds?: number; // Tempo ativo cronometrado gerando etiquetas no Merco
     history: AdminStageHistoryEntry[];
     archived?: boolean; // hidden/dismissed manually
 }
