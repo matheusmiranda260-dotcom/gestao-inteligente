@@ -2017,8 +2017,54 @@ const App: React.FC = () => {
                 lotIds = Object.values(rawSelected).flat().filter(Boolean) as string[];
             }
 
-            // 2. Update related stock items first (restore availability)
+            // 1.5. Identificar lotes de CA-60 gerados por conversão desta OP (para desconverter/estornar!)
+            const opConfTag = `OP-${orderToDelete.orderNumber}`;
+            const convertedCa60Lots = stock.filter(
+                (s) =>
+                    s.conferenceNumber === opConfTag ||
+                    (Array.isArray(s.history) &&
+                        s.history.some(
+                            (h: any) =>
+                                String(h?.type || h?.action || '').toLowerCase().includes('convers') &&
+                                JSON.stringify(h?.details || '').includes(String(orderToDelete.orderNumber))
+                        ) &&
+                        s.materialType === 'CA-60')
+            );
+            const convertedLotIds = new Set(convertedCa60Lots.map((c) => c.id));
+
+            // Coleta também os lotes originais de Fio Máquina que deram origem aos sub-lotes convertidos (ex.: 7346-1 -> 7346)
+            const originLotNumbersFromConverted = new Set<string>();
+            convertedCa60Lots.forEach((c) => {
+                if (c.internalLot && c.internalLot.includes('-')) {
+                    originLotNumbersFromConverted.add(c.internalLot.split('-')[0].trim().toLowerCase());
+                }
+            });
+            const processedLotIds = Array.isArray(orderToDelete.processedLots)
+                ? orderToDelete.processedLots.map((p: any) => p.lotId).filter(Boolean)
+                : [];
+            const originStockIdsByNumber = stock
+                .filter(
+                    (s) =>
+                        !convertedLotIds.has(s.id) &&
+                        originLotNumbersFromConverted.has((s.internalLot || '').trim().toLowerCase())
+                )
+                .map((s) => s.id);
+
+            lotIds = [...new Set([...lotIds, ...processedLotIds, ...originStockIdsByNumber])];
+
+            // 2. Excluir lotes de CA-60 gerados pela conversão desta OP (desconversão)
+            for (const convLot of convertedCa60Lots) {
+                try {
+                    await deleteItem('stock_items', convLot.id);
+                } catch (e) {
+                    console.warn('Erro ao remover lote convertido:', convLot.internalLot, e);
+                }
+            }
+
+            // 2.5. Restaurar lotes originais (Fio Máquina / CA-60) para Disponível com o peso original
+            const restoredStockUpdates = new Map<string, Partial<StockItem>>();
             for (const lotId of lotIds) {
+                if (convertedLotIds.has(lotId)) continue;
                 const stockItem = stock.find(s => s.id === lotId);
                 if (stockItem) {
                     const newProductionOrderIds = (stockItem.productionOrderIds || []).filter(id => id !== orderId);
@@ -2026,7 +2072,6 @@ const App: React.FC = () => {
 
                     let newStatus = stockItem.status;
                     if (isNowAvailable) {
-                        // Return to appropriate available status
                         if (stockItem.status.includes('Treliça')) {
                             newStatus = 'Disponível - Suporte Treliça';
                         } else {
@@ -2034,12 +2079,40 @@ const App: React.FC = () => {
                         }
                     }
 
-                    await updateItem<StockItem>('stock_items', lotId, {
+                    const restoredQty =
+                        stockItem.remainingQuantity <= 0 || stockItem.status === 'Consumido'
+                            ? Number(stockItem.initialQuantity || stockItem.labelWeight || stockItem.weight || 0)
+                            : stockItem.remainingQuantity;
+
+                    const cleanedHistory = Array.isArray(stockItem.history)
+                        ? stockItem.history.filter(
+                              (h: any) =>
+                                  !(
+                                      String(h?.type || h?.action || '').toLowerCase().includes('convers') &&
+                                      JSON.stringify(h?.details || '').includes(String(orderToDelete.orderNumber))
+                                  )
+                          )
+                        : stockItem.history;
+
+                    const updates: Partial<StockItem> = {
                         status: newStatus,
+                        remainingQuantity: restoredQty,
                         location: isNowAvailable ? '' : stockItem.location,
                         productionOrderIds: newProductionOrderIds.length > 0 ? newProductionOrderIds : undefined,
-                    });
+                        history: cleanedHistory,
+                    };
+
+                    await updateItem<StockItem>('stock_items', lotId, updates);
+                    restoredStockUpdates.set(lotId, updates);
                 }
+            }
+
+            if (convertedLotIds.size > 0 || restoredStockUpdates.size > 0) {
+                setStock((prev) =>
+                    prev
+                        .filter((s) => !convertedLotIds.has(s.id))
+                        .map((s) => (restoredStockUpdates.has(s.id) ? { ...s, ...restoredStockUpdates.get(s.id) } : s))
+                );
             }
 
             // 3. Clear related records in other tables to avoid foreign key violations
@@ -2073,7 +2146,12 @@ const App: React.FC = () => {
                 `Bitola/Modelo: ${orderToDelete.trelicaModel || orderToDelete.malhaModel || orderToDelete.targetBitola || '-'}`
             );
 
-            showNotification('Ordem de produção e registros relacionados removidos com sucesso.', 'success');
+            showNotification(
+                convertedLotIds.size > 0
+                    ? `OP #${orderToDelete.orderNumber} cancelada! ${convertedLotIds.size} lote(s) CA-60 desconvertido(s) e Fio Máquina original restaurado para Disponível.`
+                    : 'Ordem de produção e registros relacionados removidos com sucesso.',
+                'success'
+            );
         } catch (error: any) {
             console.error('Erro ao remover ordem:', error);
             showNotification(`Erro ao remover ordem: ${error.message || 'Verifique se existem registros vinculados.'}`, 'error');
