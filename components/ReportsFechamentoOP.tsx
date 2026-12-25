@@ -227,8 +227,7 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                 if (inBitola) setFioMaquinaEntrada(inBitola);
 
                 if (autoRows.length > 0) {
-                    // Garante pelo menos 2 linhas vazias extras para edição manual se precisar
-                    setRows([...autoRows, createEmptyRow(), createEmptyRow()]);
+                    setRows(autoRows);
                 }
 
                 setAdminContext({
