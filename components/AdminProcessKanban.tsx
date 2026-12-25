@@ -760,6 +760,27 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         );
     };
 
+    const handleTogglePcpDeliveryAlert = async (card: AdminProcessCard) => {
+        const nextMuted = !card.pcpDeliveryAlertMuted;
+        const updated: AdminProcessCard = {
+            ...card,
+            pcpDeliveryAlertMuted: nextMuted,
+        };
+        await persistStore({
+            ...store,
+            cards: {
+                ...store.cards,
+                [card.id]: updated,
+            },
+        });
+        showNotification(
+            nextMuted
+                ? `Aviso da OP #${card.orderNumber} ocultado do Quadro PCP.`
+                : `🔔 Alerta enviado ao Quadro PCP: OP #${card.orderNumber} finalizada — falta levar p/ PCP (Samuel)!`,
+            nextMuted ? 'info' : 'warning'
+        );
+    };
+
     const handleToggleNoOpAlert = async (machineName: string, isOperatingNow = false) => {
         const currentAlerts = { ...(store.machineNoOpAlerts || {}) };
         if (currentAlerts[machineName]) {
@@ -1276,6 +1297,27 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                 >
                                                                                     {stageDef.order}/10 • {stageDef.label}
                                                                                 </span>
+                                                                                {card.stage === 'levar_pcp_samuel' && (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        onClick={(e) => {
+                                                                                            e.stopPropagation();
+                                                                                            handleTogglePcpDeliveryAlert(card);
+                                                                                        }}
+                                                                                        className={`px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase shrink-0 cursor-pointer transition ${
+                                                                                            card.pcpDeliveryAlertMuted
+                                                                                                ? 'bg-slate-200 text-slate-600 hover:bg-rose-100 hover:text-rose-700'
+                                                                                                : 'bg-rose-600 text-white animate-pulse shadow-sm'
+                                                                                        }`}
+                                                                                        title={
+                                                                                            card.pcpDeliveryAlertMuted
+                                                                                                ? 'Clique para reativar o alerta no Quadro PCP'
+                                                                                                : 'Alerta ativo no Quadro PCP: OP finalizada, falta levar p/ PCP (Samuel). Clique para pausar.'
+                                                                                        }
+                                                                                    >
+                                                                                        {card.pcpDeliveryAlertMuted ? '🔕 Avisar PCP' : '🔔 Alerta PCP'}
+                                                                                    </button>
+                                                                                )}
                                                                             </div>
                                                                             <span
                                                                                 className={`text-[9px] font-black px-1 py-0.5 rounded shrink-0 ${
@@ -1462,7 +1504,9 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                                     ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 ring-2 ring-amber-300 animate-pulse'
                                                                                                     : card.stage === 'etiqueta_merco'
                                                                                                         ? 'bg-orange-600 hover:bg-orange-500 text-white ring-2 ring-orange-300 animate-pulse'
-                                                                                                        : card.stage === 'baixar_estoque_msm'
+                                                                                                        : card.stage === 'levar_pcp_samuel'
+                                                                                                            ? 'bg-rose-600 hover:bg-rose-500 text-white ring-2 ring-rose-300 animate-pulse'
+                                                                                                            : card.stage === 'baixar_estoque_msm'
                                                                                                             ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white ring-2 ring-fuchsia-300 animate-pulse'
                                                                                                             : nextStage === 'concluido'
                                                                                                                 ? 'bg-emerald-600 hover:bg-emerald-500 text-white'

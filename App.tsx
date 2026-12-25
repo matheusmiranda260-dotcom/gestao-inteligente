@@ -165,6 +165,9 @@ const App: React.FC = () => {
         mechanicCount: number;
     }>({ count: 0, dailyCount: 0, weeklyCount: 0, otherCount: 0, operatorCount: 0, mechanicCount: 0 });
     const [machineNoOpAlerts, setMachineNoOpAlerts] = useState<MachineNoOpAlert[]>([]);
+    const [pendingPcpDeliveryOps, setPendingPcpDeliveryOps] = useState<
+        { id: string; orderNumber: string; machine: string; quantityLabel?: string }[]
+    >([]);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isPcpFullscreen, setIsPcpFullscreen] = useState<boolean>(() => {
         return localStorage.getItem('pcp_fullscreen_mode') === 'true';
@@ -4872,6 +4875,16 @@ const App: React.FC = () => {
 
                 const noOpList = Object.values(adminStore.machineNoOpAlerts || {});
                 setMachineNoOpAlerts(noOpList);
+
+                const pcpDeliveryList = Object.values(adminStore.cards || {})
+                    .filter((c) => !c.archived && c.stage === 'levar_pcp_samuel' && !c.pcpDeliveryAlertMuted)
+                    .map((c) => ({
+                        id: c.id,
+                        orderNumber: c.orderNumber,
+                        machine: c.machineLabel || c.sector,
+                        quantityLabel: c.quantityLabel,
+                    }));
+                setPendingPcpDeliveryOps(pcpDeliveryList);
             } catch {
                 // ignore
             }
@@ -4976,6 +4989,19 @@ const App: React.FC = () => {
                         </div>
 
                         <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+                            {isGestorUser && pendingPcpDeliveryOps.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setPage('adminProcesses')}
+                                    title={`OP(s) finalizada(s) aguardando levar p/ PCP (Samuel): ${pendingPcpDeliveryOps.map(o => `#${o.orderNumber}`).join(', ')}`}
+                                    className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wide shadow-sm transition cursor-pointer bg-indigo-600 hover:bg-indigo-500 text-white animate-pulse"
+                                >
+                                    <span>📤</span>
+                                    <span>
+                                        {pendingPcpDeliveryOps.length} PCP Samuel
+                                    </span>
+                                </button>
+                            )}
                             {isGestorUser && machineNoOpAlerts.length > 0 && (
                                 <button
                                     type="button"
@@ -5043,6 +5069,41 @@ const App: React.FC = () => {
                         </div>
                     </header>
                 )}
+                {/* Faixa de Alerta no Dashboard / Quadro PCP quando houver OP Finalizada faltando levar p/ PCP (Samuel) */}
+                {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && pendingPcpDeliveryOps.length > 0 && (
+                    <div className="no-print px-4 pt-3">
+                        <button
+                            type="button"
+                            onClick={() => setPage('adminProcesses')}
+                            className="w-full rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-left shadow-lg shadow-indigo-500/20 border-2 border-indigo-500 bg-gradient-to-r from-indigo-700 via-blue-700 to-sky-600 hover:from-indigo-800 hover:to-sky-700 text-white transition cursor-pointer"
+                        >
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <span className="text-xl shrink-0 bg-white/20 rounded-lg p-1.5 animate-bounce">📤</span>
+                                <div className="min-w-0 leading-snug">
+                                    <div className="text-xs sm:text-sm font-black uppercase tracking-wide">
+                                        📋 {pendingPcpDeliveryOps.length}{' '}
+                                        {pendingPcpDeliveryOps.length === 1
+                                            ? 'OP FINALIZADA — FALTA LEVAR P/ PCP (SAMUEL)!'
+                                            : 'OPS FINALIZADAS — FALTA LEVAR P/ PCP (SAMUEL)!'}
+                                    </div>
+                                    <div className="text-[11px] sm:text-xs font-bold text-sky-100 mt-0.5 flex flex-wrap items-center gap-x-2">
+                                        {pendingPcpDeliveryOps.map((op, idx) => (
+                                            <span key={op.id}>
+                                                {idx > 0 ? ' • ' : ''}
+                                                <strong>OP #{op.orderNumber}</strong> ({op.machine}
+                                                {op.quantityLabel ? ` • ${op.quantityLabel}` : ''})
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                            <span className="px-3.5 py-1.5 rounded-lg text-xs font-black uppercase shrink-0 bg-white text-indigo-800 shadow-sm">
+                                Processos ADM ›
+                            </span>
+                        </button>
+                    </div>
+                )}
+
                 {/* Faixa de Alerta no Dashboard / Quadro PCP quando houver Máquina Sem OP (Verificar com PCP Samuel) */}
                 {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && machineNoOpAlerts.length > 0 && (
                     <div className="no-print px-4 pt-3">

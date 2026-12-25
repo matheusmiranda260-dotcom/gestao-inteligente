@@ -169,6 +169,7 @@ export interface AdminProcessCard {
     queuePriority?: number; // Ordem de sequência na fila da máquina (menor = próxima a rodar)
     closingSheetDraft?: any; // Rascunho/dados salvos da Planilha de Fechamento (editável pelo ADM)
     mercoWorkSeconds?: number; // Tempo ativo cronometrado gerando etiquetas no Merco
+    pcpDeliveryAlertMuted?: boolean; // Permite silenciar manualmente o alerta no Quadro PCP na etapa 7
     history: AdminStageHistoryEntry[];
     archived?: boolean; // hidden/dismissed manually
 }
