@@ -1,14 +1,79 @@
-import React from 'react';
-import type { StockItem } from '../types';
+import React, { useMemo } from 'react';
+import type { ConferenceData, StockItem } from '../types';
 import { CheckCircleIcon } from './icons';
 
 interface LotHistoryModalProps {
   lot: StockItem;
+  allStock?: StockItem[];
+  conferences?: ConferenceData[];
   onClose: () => void;
 }
 
-const LotHistoryModal: React.FC<LotHistoryModalProps> = ({ lot, onClose }) => {
-  const sortedHistory = lot.history ? [...lot.history].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()) : [];
+const LotHistoryModal: React.FC<LotHistoryModalProps> = ({ lot, allStock = [], conferences = [], onClose }) => {
+  const sortedHistory = useMemo(() => {
+    const baseEvents: any[] = lot.history ? [...lot.history] : [];
+
+    // Verifica se já existe um evento de Entrada explícito no histórico
+    const hasEntryEvent = baseEvents.some((e) => {
+      const t = String(e.type || e.action || '').toLowerCase();
+      return t.includes('entrada do lote') || t === 'entrada' || t.includes('conferência');
+    });
+
+    // Se for um sub-lote convertido (ex.: 7346-1) e ainda não tiver o evento de Entrada do lote de origem,
+    // puxa automaticamente do lote de origem + conferência de recebimento!
+    if (!hasEntryEvent) {
+      let originLotNum = '';
+      if (lot.internalLot && lot.internalLot.includes('-')) {
+        originLotNum = lot.internalLot.split('-')[0].trim();
+      } else {
+        const joined = JSON.stringify(baseEvents);
+        const m = joined.match(/Lote\s+([A-Za-z0-9]+)/i);
+        if (m?.[1]) originLotNum = m[1];
+      }
+
+      const originLot = originLotNum
+        ? allStock.find(
+            (s) =>
+              s.id !== lot.id &&
+              (s.internalLot || '').trim().toLowerCase() === originLotNum.toLowerCase()
+          )
+        : undefined;
+
+      if (originLot) {
+        const conf = conferences.find(
+          (c) =>
+            (originLot.conferenceNumber && c.conferenceNumber === originLot.conferenceNumber) ||
+            (Array.isArray(c.lots) &&
+              c.lots.some((l) => (l.internalLot || '').trim().toLowerCase() === originLotNum.toLowerCase()))
+        );
+
+        const rawEntryDate = conf?.date || originLot.history?.[0]?.date || (originLot.entryDate ? `${originLot.entryDate}T12:00:00.000Z` : '');
+        const entryDt = rawEntryDate ? new Date(rawEntryDate) : null;
+        const entryDateBr = entryDt && !isNaN(entryDt.getTime())
+          ? entryDt.toLocaleDateString('pt-BR')
+          : (originLot.entryDate ? originLot.entryDate.split('-').reverse().join('/') : '-');
+        const entryTimeBr = entryDt && !isNaN(entryDt.getTime())
+          ? entryDt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+          : '-';
+        const pesoEntrada = Number(originLot.initialQuantity || originLot.labelWeight || originLot.weight || 0);
+
+        baseEvents.unshift({
+          type: `Entrada do Lote (${originLot.internalLot})`,
+          date: rawEntryDate || new Date(0).toISOString(),
+          details: {
+            'Conferência': conf?.conferenceNumber || originLot.conferenceNumber || '-',
+            'Fio de Entrada': `${originLot.materialType || 'Fio Máquina'} ${originLot.bitola || ''}`.trim(),
+            'Peso de Entrada': pesoEntrada > 0 ? `${Math.round(pesoEntrada).toLocaleString('pt-BR')} kg` : '-',
+            'Data': entryDateBr,
+            'Horário': entryTimeBr,
+            'Responsável': conf?.operator || 'gestor',
+          },
+        });
+      }
+    }
+
+    return baseEvents.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  }, [lot, allStock, conferences]);
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
@@ -25,19 +90,19 @@ const LotHistoryModal: React.FC<LotHistoryModalProps> = ({ lot, onClose }) => {
                     <div className="absolute top-1 left-2.5 h-full w-0.5 bg-slate-200"></div>
                     
                     {sortedHistory.map((event, index) => (
-                        <div key={index} className="relative pl-8 pb-8">
+                        <div key={index} className="relative pl-8 pb-6">
                             {/* The timeline circle */}
                             <div className={`absolute -left-3 top-1 h-5 w-5 bg-slate-600 rounded-full flex items-center justify-center ring-4 ring-white`}>
                                 <CheckCircleIcon className="h-3 w-3 text-white" />
                             </div>
                             <p className="text-sm text-slate-500">{new Date(event.date).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>
-                            <h4 className="font-semibold text-slate-800">{event.type || (event as any).action || 'Movimentação'}</h4>
+                            <h4 className="font-bold text-slate-800">{event.type || (event as any).action || 'Movimentação'}</h4>
                             <div className="mt-2 p-3 bg-slate-50 rounded-md border text-sm text-slate-600 space-y-1">
                                 {typeof event.details === 'string' ? (
                                     <p>{event.details}</p>
                                 ) : event.details && typeof event.details === 'object' ? (
                                     Object.entries(event.details).map(([key, value]) => (
-                                        <p key={key}><strong className="font-medium text-slate-700">{key}:</strong> {String(value ?? '-')}</p>
+                                        <p key={key}><strong className="font-semibold text-slate-700">{key}:</strong> {String(value ?? '-')}</p>
                                     ))
                                 ) : null}
                             </div>

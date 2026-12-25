@@ -3506,7 +3506,7 @@ const StockControl: React.FC<{
             </div>
 
             {reportView && <ConferenceReport reportData={reportView} onClose={() => setReportView(null)} gauges={gauges} />}
-            {historyLot && <LotHistoryModal lot={historyLot} onClose={() => setHistoryLot(null)} />}
+            {historyLot && <LotHistoryModal lot={historyLot} allStock={stock} conferences={conferences} onClose={() => setHistoryLot(null)} />}
             {editingItem && (
                 <EditStockItemModal
                     item={editingItem}
