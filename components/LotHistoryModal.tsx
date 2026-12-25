@@ -72,7 +72,34 @@ const LotHistoryModal: React.FC<LotHistoryModalProps> = ({ lot, allStock = [], c
       }
     }
 
-    return baseEvents.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    // Normaliza eventos antigos de conversão em formato string para o padrão estruturado limpo
+    const normalizedEvents = baseEvents.map((ev) => {
+      if (typeof ev.details === 'string' && ev.details.toLowerCase().includes('convertido de fio')) {
+        const opMatch = ev.details.match(/OP\s*#?([A-Za-z0-9_-]+)/i);
+        const byMatch = ev.details.match(/por\s+([^\s.,]+)/i);
+        const evDt = ev.date ? new Date(ev.date) : null;
+        const evDateBr = evDt && !isNaN(evDt.getTime()) ? evDt.toLocaleDateString('pt-BR') : '-';
+        const evTimeBr = evDt && !isNaN(evDt.getTime())
+          ? evDt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+          : '-';
+        const outWeight = Number(lot.initialQuantity || lot.labelWeight || lot.weight || lot.remainingQuantity || 0);
+        return {
+          ...ev,
+          type: 'Conversão (TREFILA 1)',
+          details: {
+            'OP': opMatch?.[1] ? `#${opMatch[1]}` : (lot.conferenceNumber || '-'),
+            'Peso Saída': outWeight > 0 ? `${Math.round(outWeight).toLocaleString('pt-BR')} kg` : '-',
+            'Data': evDateBr,
+            'Horário': evTimeBr,
+            'Responsável': byMatch?.[1] || ev.user || 'gestor',
+            'Máquina': 'TREFILA 1',
+          },
+        };
+      }
+      return ev;
+    });
+
+    return normalizedEvents.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   }, [lot, allStock, conferences]);
 
   return (

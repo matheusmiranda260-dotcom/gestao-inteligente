@@ -4598,6 +4598,8 @@ const App: React.FC = () => {
                             const confNum = srcConf?.conferenceNumber || srcItem?.conferenceNumber || '-';
                             const confOperator = srcConf?.operator || 'gestor';
                             const todayBrStr = todayDate.split('-').reverse().join('/');
+                            const nowTimeBr = new Date(nowIso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                            const machineUpper = (machineName || 'TREFILA 1').toUpperCase();
 
                             const entryEvent = {
                                 type: `Entrada do Lote (${conv.sourceLotNumber || srcItem?.internalLot || '-'})`,
@@ -4613,12 +4615,15 @@ const App: React.FC = () => {
                             };
 
                             const prodEvent = {
-                                type: `Produzido • Entrada por Conversão (${machineName || 'Trefila 1'})`,
+                                type: `Conversão (${machineUpper})`,
                                 date: nowIso,
                                 details: {
-                                    'Resumo': `Convertido de Fio Máquina (Lote ${conv.sourceLotNumber || '-'}) via OP #${orderNumber} em ${todayBrStr} por ${performedBy}`,
-                                    'Produzido': produzidoPeriodo,
-                                    'Virou Lote': `${conv.newLotNumber} (CA-60 ${conv.outputBitola}mm • ${pesoSaidaTxt})`,
+                                    'OP': `#${orderNumber}`,
+                                    'Peso Saída': pesoSaidaTxt,
+                                    'Data': todayBrStr,
+                                    'Horário': nowTimeBr,
+                                    'Responsável': performedBy,
+                                    'Máquina': machineUpper,
                                 },
                             };
 
