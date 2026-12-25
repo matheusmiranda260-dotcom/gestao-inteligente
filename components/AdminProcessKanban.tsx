@@ -132,6 +132,10 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         orderNumber: string;
         lots: { lotNumber: string; bitola: string; weight: number }[];
     } | null>(null);
+    const [stageReviewModal, setStageReviewModal] = useState<{
+        card: AdminProcessCard;
+        stageId: AdminProcessStageId;
+    } | null>(null);
 
     useEffect(() => {
         if (!mercoTimerCard) return;
@@ -1264,11 +1268,13 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                             ? ADMIN_PROCESS_STAGES.find((s) => s.id === nextStage)
                                                             : null;
 
-                                                        // Regras de amarração: não permite voltar OP já vinculada/em produção ou fechada para trás
+                                                        // Regras de amarração: não permite voltar OP já vinculada/em produção, fechada ou após Baixa/Conversão de estoque
                                                         const canGoBack =
                                                             Boolean(prevStage) &&
                                                             col.phase !== 'producao' &&
                                                             card.stage !== 'planilha_fechamento' &&
+                                                            card.stage !== 'arquivar_documento' &&
+                                                            card.stage !== 'concluido' &&
                                                             !(card.stage === 'gerado_msm' && Boolean(card.linkedOrderId));
 
                                                         return (
@@ -1432,35 +1438,37 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                         );
                                                                     })()}
 
-                                                                    {/* Mini-trilha clicável das sub-etapas (mostra todas as etapas da fase) */}
+                                                                    {/* Mini-trilha de etapas: etapas concluídas abrem RESUMO / REIMPRESSÃO (sem nunca alterar a etapa da OP!) */}
                                                                     {(col.phase === 'abertura' || col.phase === 'fechamento') && (
                                                                         <div className="flex flex-wrap items-center gap-1 pt-1">
                                                                             {ADMIN_PROCESS_STAGES.filter((s) => s.phase === col.phase).map((sub) => {
                                                                                 const isCurrent = card.stage === sub.id;
                                                                                 const isDone = STAGE_INDEX_MAP[card.stage] > STAGE_INDEX_MAP[sub.id];
+                                                                                if (isDone) {
+                                                                                    return (
+                                                                                        <button
+                                                                                            key={sub.id}
+                                                                                            type="button"
+                                                                                            onClick={() => setStageReviewModal({ card, stageId: sub.id })}
+                                                                                            title={`Visualizar resumo / reimprimir: ${sub.label} (somente consulta)`}
+                                                                                            className="px-1.5 py-0.5 rounded text-[8.5px] font-black transition cursor-pointer bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300/70"
+                                                                                        >
+                                                                                            ✓ {sub.shortLabel}
+                                                                                        </button>
+                                                                                    );
+                                                                                }
                                                                                 return (
-                                                                                    <button
+                                                                                    <span
                                                                                         key={sub.id}
-                                                                                        type="button"
-                                                                                        onClick={() => {
-                                                                                            if (isCurrent) return;
-                                                                                            if (card.stage === 'recebimento_samuel' && sub.id === 'gerado_msm' && !card.linkedOrderId) {
-                                                                                                handleLaunchPcpCreateForCard(card);
-                                                                                            } else {
-                                                                                                handleMoveCard(card, sub.id);
-                                                                                            }
-                                                                                        }}
                                                                                         title={`Etapa ${sub.order}/10: ${sub.label}`}
-                                                                                        className={`px-1.5 py-0.5 rounded text-[8.5px] font-black transition cursor-pointer ${
+                                                                                        className={`px-1.5 py-0.5 rounded text-[8.5px] font-black select-none ${
                                                                                             isCurrent
                                                                                                 ? `${sub.headerBg} text-white shadow-sm`
-                                                                                                : isDone
-                                                                                                    ? 'bg-emerald-100 text-emerald-800 line-through opacity-80'
-                                                                                                    : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                                                                                                : 'bg-slate-100 text-slate-400'
                                                                                         }`}
                                                                                     >
-                                                                                        {isDone ? '✓' : `${sub.order}.`} {sub.shortLabel}
-                                                                                    </button>
+                                                                                        {sub.order}. {sub.shortLabel}
+                                                                                    </span>
                                                                                 );
                                                                             })}
                                                                         </div>
@@ -3264,6 +3272,198 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                     </div>
                 </div>
             )}
+
+            {/* Modal Somente Consulta / Reimpressão de Etapa Concluída (sem alterar etapa da OP) */}
+            {stageReviewModal && (() => {
+                const { card, stageId } = stageReviewModal;
+                const stDef = ADMIN_PROCESS_STAGES.find((s) => s.id === stageId);
+                const draft = card.closingSheetDraft;
+                const stageHistory = [...(card.history || [])]
+                    .reverse()
+                    .filter((h) => h.stage === stageId || (stageId === 'planilha_fechamento' && h.note?.toLowerCase().includes('planilha')));
+
+                // Lotes da OP disponíveis para reimpressão de etiquetas
+                const opConfTag = `OP-${card.orderNumber}`;
+                const opConvertedLots = stock
+                    .filter((s) => s.conferenceNumber === opConfTag && s.materialType === 'CA-60')
+                    .map((s) => s.internalLot)
+                    .filter(Boolean);
+
+                const handleReprintOpLabels = () => {
+                    const lotNums = opConvertedLots.length > 0
+                        ? opConvertedLots
+                        : (draft?.rows || [])
+                              .filter((r: any) => !r.isSeparator && r.lote)
+                              .flatMap((r: any) =>
+                                  Array.isArray(r.subLotes) && r.subLotes.length > 0
+                                      ? r.subLotes.map((_: any, idx: number) => `${String(r.lote).trim()}-${idx + 1}`)
+                                      : [String(r.lote).trim()]
+                              );
+                    try {
+                        sessionStorage.setItem(
+                            'msm_auto_select_label_lots',
+                            JSON.stringify({
+                                orderNumber: card.orderNumber,
+                                lotNumbers: lotNums,
+                            })
+                        );
+                    } catch (_) {}
+                    setStageReviewModal(null);
+                    setPage('stockLabels');
+                };
+
+                const draftRows = Array.isArray(draft?.rows)
+                    ? draft.rows.filter((r: any) => !r.isSeparator && r.lote)
+                    : [];
+
+                const totalInDraft = draftRows.reduce((acc: number, r: any) => acc + Number(r.pesoEtiqueta || 0), 0);
+                const totalOutDraft = draftRows.reduce((acc: number, r: any) => {
+                    if (draft?.modoLancamento === 'simples') return acc + Number(r.pesoSaida || 0);
+                    return acc + (r.subLotes || []).reduce((s: number, sl: any) => s + Number(sl.pesoSaida || 0), 0);
+                }, 0);
+                const scrapKg = Math.max(0, totalInDraft - totalOutDraft);
+                const scrapPct = totalInDraft > 0 ? ((scrapKg / totalInDraft) * 100).toFixed(2).replace('.', ',') : '0,00';
+
+                return (
+                    <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden border border-slate-200">
+                            <div className="bg-[#0F3F5C] text-white px-5 py-4 flex items-center justify-between shrink-0">
+                                <div>
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                                        🔒 Somente Consulta (Etapa Concluída) • OP #{card.orderNumber}
+                                    </div>
+                                    <h2 className="text-base font-black !text-white mt-0.5">
+                                        {stDef?.emoji} {stDef?.label}
+                                    </h2>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setStageReviewModal(null)}
+                                    className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
+                                >
+                                    ×
+                                </button>
+                            </div>
+
+                            <div className="p-5 overflow-y-auto space-y-4 flex-1">
+                                {/* Resumo da Planilha de Fechamento */}
+                                {stageId === 'planilha_fechamento' && (
+                                    <div className="space-y-3">
+                                        {draftRows.length > 0 ? (
+                                            <>
+                                                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                                                    <table className="w-full text-xs">
+                                                        <thead className="bg-slate-100 text-[10px] uppercase text-slate-600">
+                                                            <tr>
+                                                                <th className="py-1.5 px-2 text-left">Lote</th>
+                                                                <th className="py-1.5 px-2 text-right">Entrada</th>
+                                                                <th className="py-1.5 px-2 text-right">Saída</th>
+                                                                <th className="py-1.5 px-2 text-center">Bitola</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody className="divide-y divide-slate-100">
+                                                            {draftRows.map((r: any, idx: number) => {
+                                                                const outW = draft?.modoLancamento === 'simples'
+                                                                    ? Number(r.pesoSaida || 0)
+                                                                    : (r.subLotes || []).reduce((s: number, sl: any) => s + Number(sl.pesoSaida || 0), 0);
+                                                                return (
+                                                                    <tr key={idx}>
+                                                                        <td className="py-1.5 px-2 font-black text-slate-800">{r.lote}</td>
+                                                                        <td className="py-1.5 px-2 text-right text-slate-600">{Math.round(Number(r.pesoEtiqueta || 0)).toLocaleString('pt-BR')} kg</td>
+                                                                        <td className="py-1.5 px-2 text-right font-black text-emerald-700">{Math.round(outW).toLocaleString('pt-BR')} kg</td>
+                                                                        <td className="py-1.5 px-2 text-center font-bold text-indigo-700">{r.bitola || '-'}</td>
+                                                                    </tr>
+                                                                );
+                                                            })}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                                <div className="grid grid-cols-3 gap-2 text-center">
+                                                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-2">
+                                                        <div className="text-[9px] font-black uppercase text-slate-400">Entrada</div>
+                                                        <div className="text-xs font-black text-slate-800">{Math.round(totalInDraft).toLocaleString('pt-BR')} kg</div>
+                                                    </div>
+                                                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2">
+                                                        <div className="text-[9px] font-black uppercase text-emerald-600">Saída</div>
+                                                        <div className="text-xs font-black text-emerald-800">{Math.round(totalOutDraft).toLocaleString('pt-BR')} kg</div>
+                                                    </div>
+                                                    <div className="bg-rose-50 border border-rose-200 rounded-xl p-2">
+                                                        <div className="text-[9px] font-black uppercase text-rose-500">Sucata</div>
+                                                        <div className="text-xs font-black text-rose-700">{Math.round(scrapKg)} kg ({scrapPct}%)</div>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-600">
+                                                Planilha finalizada — {card.quantityLabel || 'sem resumo detalhado'}.
+                                                {draft?.notes && <div className="mt-1 italic">"{draft.notes}"</div>}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* Resumo Etiqueta Merco / Baixa MSM com Reimpressão */}
+                                {(stageId === 'etiqueta_merco' || stageId === 'baixar_estoque_msm') && (
+                                    <div className="space-y-3">
+                                        {stageId === 'etiqueta_merco' && Number(card.mercoWorkSeconds || 0) > 0 && (
+                                            <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 text-xs font-bold text-orange-900">
+                                                ⏱️ Tempo cronometrado no Merco:{' '}
+                                                <strong>{formatDurationMs(Number(card.mercoWorkSeconds) * 1000)}</strong>
+                                            </div>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={handleReprintOpLabels}
+                                            className="w-full py-2.5 px-4 rounded-xl bg-[#0F3F5C] hover:bg-[#145374] text-white font-black text-xs shadow-sm cursor-pointer"
+                                        >
+                                            🖨️ Abrir / Reimprimir Etiquetas desta OP
+                                        </button>
+                                    </div>
+                                )}
+
+                                {/* Registros desta etapa no histórico */}
+                                <div className="space-y-2">
+                                    <div className="text-[10px] font-black uppercase text-slate-400">
+                                        Registro desta etapa:
+                                    </div>
+                                    {stageHistory.length === 0 ? (
+                                        <div className="text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                            Etapa concluída no fluxo da OP #{card.orderNumber}.
+                                        </div>
+                                    ) : (
+                                        stageHistory.map((h, i) => (
+                                            <div key={i} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-0.5">
+                                                <div className="flex items-center justify-between text-[11px]">
+                                                    <strong className="text-slate-800">{h.by}</strong>
+                                                    <span className="text-slate-400 font-semibold">
+                                                        {new Date(h.at).toLocaleString('pt-BR', {
+                                                            day: '2-digit',
+                                                            month: '2-digit',
+                                                            hour: '2-digit',
+                                                            minute: '2-digit',
+                                                        })}
+                                                    </span>
+                                                </div>
+                                                {h.note && <div className="text-slate-600">{h.note}</div>}
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => setStageReviewModal(null)}
+                                    className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-black cursor-pointer"
+                                >
+                                    Fechar
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
         </div>
     );
 };
