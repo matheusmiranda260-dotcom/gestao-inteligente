@@ -4559,36 +4559,60 @@ const App: React.FC = () => {
                     currentUser={currentUser}
                     setPage={setPage}
                     deleteProductionOrder={deleteProductionOrder}
-                    onConvertStockToCa60={async ({ orderNumber, conversions, performedBy }) => {
+                    onConvertStockToCa60={async ({ orderNumber, conversions, performedBy, productionStartDate, productionEndDate }) => {
                         const nowIso = new Date().toISOString();
                         const todayDate = nowIso.slice(0, 10);
+                        const fmtBrDate = (iso?: string) => {
+                            if (!iso) return todayDate.split('-').reverse().join('/');
+                            if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso.split('-').reverse().join('/');
+                            const d = new Date(iso);
+                            if (isNaN(d.getTime())) return todayDate.split('-').reverse().join('/');
+                            return d.toLocaleDateString('pt-BR');
+                        };
+                        const prodInicioBr = fmtBrDate(productionStartDate);
+                        const prodFimBr = fmtBrDate(productionEndDate);
+                        const produzidoPeriodo =
+                            prodInicioBr === prodFimBr
+                                ? prodInicioBr
+                                : `de ${prodInicioBr} até ${prodFimBr}`;
+
                         const consumedIds = new Set<string>();
                         const updatedStockMap = new Map<string, Partial<StockItem>>();
                         const createdItems: StockItem[] = [];
 
                         for (const conv of conversions) {
-                            if (conv.sourceLotId && !consumedIds.has(conv.sourceLotId)) {
+                            const srcItem = conv.sourceLotId ? stock.find((s) => s.id === conv.sourceLotId) : undefined;
+                            const entradaDateBr = fmtBrDate(srcItem?.entryDate);
+                            const fioEntradaTxt = `Fio Máquina ${conv.sourceBitola || srcItem?.bitola || ''}`.trim();
+                            const pesoEntradaTxt = `${Math.round(conv.sourceWeight || srcItem?.initialQuantity || 0).toLocaleString('pt-BR')} kg`;
+                            const pesoSaidaTxt = `${Math.round(conv.outputWeight).toLocaleString('pt-BR')} kg`;
+
+                            if (conv.sourceLotId && !consumedIds.has(conv.sourceLotId) && srcItem) {
                                 consumedIds.add(conv.sourceLotId);
-                                const src = stock.find((s) => s.id === conv.sourceLotId);
-                                if (src) {
-                                    const histEntry = {
-                                        date: nowIso,
-                                        action: 'Conversão Fio Máquina → CA-60',
-                                        details: `Convertido via OP #${orderNumber} em ${todayDate.split('-').reverse().join('/')} por ${performedBy}`,
-                                        user: performedBy,
-                                    };
-                                    const changes: Partial<StockItem> = {
-                                        status: 'Consumido',
-                                        remainingQuantity: 0,
-                                        lastMovement: nowIso,
-                                        history: [...(src.history || []), histEntry],
-                                    };
-                                    await updateItem<StockItem>('stock_items', src.id, changes);
-                                    updatedStockMap.set(src.id, changes);
-                                }
+                                const histEntry = {
+                                    type: 'Conversão Fio Máquina → CA-60',
+                                    date: nowIso,
+                                    details: {
+                                        'Fio de Entrada': fioEntradaTxt,
+                                        'Peso Entrada': pesoEntradaTxt,
+                                        'Lote Entrada': conv.sourceLotNumber || srcItem.internalLot,
+                                        'Data de Entrada': entradaDateBr,
+                                        'Produzido': produzidoPeriodo,
+                                        'Virou Lote': `${conv.newLotNumber} (CA-60 ${conv.outputBitola}mm • ${pesoSaidaTxt})`,
+                                        'Nº da Ordem (OP)': `#${orderNumber}`,
+                                        'Responsável': performedBy,
+                                    },
+                                };
+                                const changes: Partial<StockItem> = {
+                                    status: 'Consumido',
+                                    remainingQuantity: 0,
+                                    lastMovement: nowIso,
+                                    history: [...(srcItem.history || []), histEntry],
+                                };
+                                await updateItem<StockItem>('stock_items', srcItem.id, changes);
+                                updatedStockMap.set(srcItem.id, changes);
                             }
 
-                            const srcItem = conv.sourceLotId ? stock.find((s) => s.id === conv.sourceLotId) : undefined;
                             const newId = generateId('LOT');
                             const newLot: StockItem = {
                                 id: newId,
@@ -4612,10 +4636,18 @@ const App: React.FC = () => {
                                 lastMovement: nowIso,
                                 history: [
                                     {
+                                        type: 'Conversão Fio Máquina → CA-60',
                                         date: nowIso,
-                                        action: 'Entrada por Conversão (Trefila)',
-                                        details: `Convertido de Fio Máquina (Lote ${conv.sourceLotNumber || '-'}) via OP #${orderNumber} em ${todayDate.split('-').reverse().join('/')} por ${performedBy}`,
-                                        user: performedBy,
+                                        details: {
+                                            'Fio de Entrada': fioEntradaTxt,
+                                            'Peso Entrada': pesoEntradaTxt,
+                                            'Lote Entrada': conv.sourceLotNumber || '-',
+                                            'Data de Entrada': entradaDateBr,
+                                            'Produzido': produzidoPeriodo,
+                                            'Virou Lote': `${conv.newLotNumber} (CA-60 ${conv.outputBitola}mm • ${pesoSaidaTxt})`,
+                                            'Nº da Ordem (OP)': `#${orderNumber}`,
+                                            'Responsável': performedBy,
+                                        },
                                     },
                                 ],
                             };

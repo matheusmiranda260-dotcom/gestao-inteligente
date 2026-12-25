@@ -31,6 +31,8 @@ import {
 export interface StockConversionPayload {
     orderNumber: string;
     performedBy: string;
+    productionStartDate?: string;
+    productionEndDate?: string;
     conversions: {
         sourceLotId?: string;
         sourceLotNumber: string;
@@ -2920,9 +2922,12 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                     setIsConvertingStock(true);
                     try {
                         if (stockBaixaCard.sector === 'Trefila' && conversions.length > 0 && onConvertStockToCa60) {
+                            const rawLinked = linkedOrder as any;
                             await onConvertStockToCa60({
                                 orderNumber: stockBaixaCard.orderNumber,
                                 performedBy: userName,
+                                productionStartDate: linkedOrder?.startTime || rawLinked?.scheduledDate || linkedOrder?.creationDate,
+                                productionEndDate: linkedOrder?.endTime || new Date().toISOString(),
                                 conversions,
                             });
                         }

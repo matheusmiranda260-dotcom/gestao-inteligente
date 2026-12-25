@@ -31,11 +31,15 @@ const LotHistoryModal: React.FC<LotHistoryModalProps> = ({ lot, onClose }) => {
                                 <CheckCircleIcon className="h-3 w-3 text-white" />
                             </div>
                             <p className="text-sm text-slate-500">{new Date(event.date).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>
-                            <h4 className="font-semibold text-slate-800">{event.type}</h4>
-                            <div className="mt-2 p-3 bg-slate-50 rounded-md border text-sm text-slate-600">
-                                {Object.entries(event.details).map(([key, value]) => (
-                                    <p key={key}><strong className="font-medium text-slate-700">{key}:</strong> {value}</p>
-                                ))}
+                            <h4 className="font-semibold text-slate-800">{event.type || (event as any).action || 'Movimentação'}</h4>
+                            <div className="mt-2 p-3 bg-slate-50 rounded-md border text-sm text-slate-600 space-y-1">
+                                {typeof event.details === 'string' ? (
+                                    <p>{event.details}</p>
+                                ) : event.details && typeof event.details === 'object' ? (
+                                    Object.entries(event.details).map(([key, value]) => (
+                                        <p key={key}><strong className="font-medium text-slate-700">{key}:</strong> {String(value ?? '-')}</p>
+                                    ))
+                                ) : null}
                             </div>
                         </div>
                     ))}
