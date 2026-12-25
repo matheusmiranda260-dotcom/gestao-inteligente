@@ -4554,9 +4554,90 @@ const App: React.FC = () => {
                 <AdminProcessKanban
                     productionOrders={productionOrders}
                     gauges={gauges}
+                    stock={stock}
+                    users={users}
                     currentUser={currentUser}
                     setPage={setPage}
                     deleteProductionOrder={deleteProductionOrder}
+                    onConvertStockToCa60={async ({ orderNumber, conversions, performedBy }) => {
+                        const nowIso = new Date().toISOString();
+                        const todayDate = nowIso.slice(0, 10);
+                        const consumedIds = new Set<string>();
+                        const updatedStockMap = new Map<string, Partial<StockItem>>();
+                        const createdItems: StockItem[] = [];
+
+                        for (const conv of conversions) {
+                            if (conv.sourceLotId && !consumedIds.has(conv.sourceLotId)) {
+                                consumedIds.add(conv.sourceLotId);
+                                const src = stock.find((s) => s.id === conv.sourceLotId);
+                                if (src) {
+                                    const histEntry = {
+                                        date: nowIso,
+                                        action: 'Conversão Fio Máquina → CA-60',
+                                        details: `Convertido via OP #${orderNumber} em ${todayDate.split('-').reverse().join('/')} por ${performedBy}`,
+                                        user: performedBy,
+                                    };
+                                    const changes: Partial<StockItem> = {
+                                        status: 'Consumido',
+                                        remainingQuantity: 0,
+                                        lastMovement: nowIso,
+                                        history: [...(src.history || []), histEntry],
+                                    };
+                                    await updateItem<StockItem>('stock_items', src.id, changes);
+                                    updatedStockMap.set(src.id, changes);
+                                }
+                            }
+
+                            const srcItem = conv.sourceLotId ? stock.find((s) => s.id === conv.sourceLotId) : undefined;
+                            const newId = generateId('LOT');
+                            const newLot: StockItem = {
+                                id: newId,
+                                internalLot: conv.newLotNumber,
+                                runNumber: srcItem?.runNumber || '',
+                                steelType: 'CA-60',
+                                materialType: 'CA-60',
+                                bitola: conv.outputBitola as Bitola,
+                                labelWeight: conv.outputWeight,
+                                initialQuantity: conv.outputWeight,
+                                remainingQuantity: conv.outputWeight,
+                                weight: conv.outputWeight,
+                                supplier: srcItem?.supplier || 'Produção Interna (Trefila)',
+                                nfe: srcItem?.nfe || `OP-${orderNumber}`,
+                                conferenceNumber: `OP-${orderNumber}`,
+                                entryDate: todayDate,
+                                status: 'Disponível',
+                                sector: 'Trefila',
+                                productCode: conv.outputProductCode || undefined,
+                                description: conv.outputDescription || `CA-60 ${conv.outputBitola}mm (OP #${orderNumber})`,
+                                lastMovement: nowIso,
+                                history: [
+                                    {
+                                        date: nowIso,
+                                        action: 'Entrada por Conversão (Trefila)',
+                                        details: `Convertido de Fio Máquina (Lote ${conv.sourceLotNumber || '-'}) via OP #${orderNumber} em ${todayDate.split('-').reverse().join('/')} por ${performedBy}`,
+                                        user: performedBy,
+                                    },
+                                ],
+                            };
+                            const inserted = await insertItem<StockItem>('stock_items', newLot);
+                            createdItems.push(inserted || newLot);
+                        }
+
+                        setStock((prev) => [
+                            ...createdItems,
+                            ...prev.map((item) =>
+                                updatedStockMap.has(item.id)
+                                    ? { ...item, ...updatedStockMap.get(item.id) }
+                                    : item
+                            ),
+                        ]);
+
+                        logUserAction(
+                            `Converteu estoque Fio Máquina → CA-60 na OP #${orderNumber}`,
+                            'adminProcesses',
+                            `${consumedIds.size} lote(s) Fio Máquina baixado(s) → ${createdItems.length} lote(s) CA-60 gerado(s)`
+                        );
+                    }}
                     showNotification={showNotification}
                 />
             );

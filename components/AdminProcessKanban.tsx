@@ -6,6 +6,7 @@ import {
     type Page,
     type ProductionOrderData,
     type StockGauge,
+    type StockItem,
     type User,
 } from '../types';
 import {
@@ -27,12 +28,31 @@ import {
     saveAdminProcessStore,
 } from '../services/adminProcessService';
 
+export interface StockConversionPayload {
+    orderNumber: string;
+    performedBy: string;
+    conversions: {
+        sourceLotId?: string;
+        sourceLotNumber: string;
+        sourceBitola: string;
+        sourceWeight: number;
+        newLotNumber: string;
+        outputBitola: string;
+        outputWeight: number;
+        outputProductCode?: string;
+        outputDescription?: string;
+    }[];
+}
+
 interface AdminProcessKanbanProps {
     productionOrders: ProductionOrderData[];
     gauges: StockGauge[];
+    stock?: StockItem[];
+    users?: User[];
     currentUser: User | null;
     setPage: (page: Page) => void;
     deleteProductionOrder?: (orderId: string) => Promise<void>;
+    onConvertStockToCa60?: (payload: StockConversionPayload) => Promise<void>;
     showNotification: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
@@ -59,9 +79,12 @@ const PHASE_FILTERS: { id: 'all' | AdminProcessPhase; label: string }[] = [
 const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     productionOrders,
     gauges,
+    stock = [],
+    users = [],
     currentUser,
     setPage,
     deleteProductionOrder,
+    onConvertStockToCa60,
     showNotification,
 }) => {
     const [store, setStore] = useState<AdminProcessStore>(getDefaultAdminProcessStore);
@@ -98,6 +121,10 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     const [mercoTimerCard, setMercoTimerCard] = useState<AdminProcessCard | null>(null);
     const [mercoSessionSec, setMercoSessionSec] = useState<number>(0);
     const [mercoNotes, setMercoNotes] = useState<string>('');
+    const [stockBaixaCard, setStockBaixaCard] = useState<AdminProcessCard | null>(null);
+    const [stockBaixaPassword, setStockBaixaPassword] = useState<string>('');
+    const [stockBaixaError, setStockBaixaError] = useState<string>('');
+    const [isConvertingStock, setIsConvertingStock] = useState<boolean>(false);
 
     useEffect(() => {
         if (!mercoTimerCard) return;
@@ -431,6 +458,13 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
         if (card.stage === 'etiqueta_merco' && nextStage === 'levar_pcp_samuel') {
             setMercoNotes('');
             setMercoTimerCard(card);
+            return;
+        }
+        // Quando estiver em "8. Baixar Estoque no MSM", abre o modal de Conversão (Fio Máquina → CA-60) com senha!
+        if (card.stage === 'baixar_estoque_msm' && nextStage === 'arquivar_documento') {
+            setStockBaixaPassword('');
+            setStockBaixaError('');
+            setStockBaixaCard(card);
             return;
         }
         handleMoveCard(card, nextStage);
@@ -1425,9 +1459,11 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                                     ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 ring-2 ring-amber-300 animate-pulse'
                                                                                                     : card.stage === 'etiqueta_merco'
                                                                                                         ? 'bg-orange-600 hover:bg-orange-500 text-white ring-2 ring-orange-300 animate-pulse'
-                                                                                                        : nextStage === 'concluido'
-                                                                                                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                                                                                                            : 'bg-[#0F3F5C] hover:bg-[#145374] text-white'
+                                                                                                        : card.stage === 'baixar_estoque_msm'
+                                                                                                            ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white ring-2 ring-fuchsia-300 animate-pulse'
+                                                                                                            : nextStage === 'concluido'
+                                                                                                                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                                                                                                : 'bg-[#0F3F5C] hover:bg-[#145374] text-white'
                                                                                     }`}
                                                                                     title={
                                                                                         card.stage === 'recebimento_samuel' && !card.linkedOrderId
@@ -1438,7 +1474,11 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                                     ? 'Abrir Planilha de Fechamento preenchida automaticamente para revisar/editar'
                                                                                                     : card.stage === 'etiqueta_merco'
                                                                                                         ? 'Abrir cronômetro: Gerando Etiqueta pelo Merco'
-                                                                                                        : `Avançar para: ${nextDef.label}`
+                                                                                                        : card.stage === 'levar_pcp_samuel'
+                                                                                                            ? 'Confirmar entrega da OP ao PCP (Samuel) e seguir para Baixa MSM'
+                                                                                                            : card.stage === 'baixar_estoque_msm'
+                                                                                                                ? 'Converter Fio Máquina → CA-60 e dar baixa no estoque MSM (requer senha)'
+                                                                                                                : `Avançar para: ${nextDef.label}`
                                                                                     }
                                                                                 >
                                                                                     {card.stage === 'recebimento_samuel'
@@ -1451,7 +1491,13 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                                                     : '📊 Abrir Planilha ›'
                                                                                                 : card.stage === 'etiqueta_merco'
                                                                                                     ? '🏷️ Gerar Etiqueta (Merco) ›'
-                                                                                                    : `${nextDef.emoji} ${nextDef.shortLabel} ›`}
+                                                                                                    : card.stage === 'levar_pcp_samuel'
+                                                                                                        ? '📤 Entregue PCP (Samuel) ›'
+                                                                                                        : card.stage === 'baixar_estoque_msm'
+                                                                                                            ? card.sector === 'Trefila'
+                                                                                                                ? '📦 Converter Fio → CA-60 ›'
+                                                                                                                : '📦 Baixar Estoque MSM ›'
+                                                                                                            : `${nextDef.emoji} ${nextDef.shortLabel} ›`}
                                                                                 </button>
                                                                         ) : (
                                                                             <span className="flex-1 text-center text-[10px] font-black text-emerald-700 bg-emerald-50 py-0.5 rounded-md">
@@ -2751,6 +2797,316 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                     </button>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* Modal: Baixa / Conversão de Estoque no MSM (Fio Máquina → CA-60) com Senha do Usuário */}
+            {stockBaixaCard && (() => {
+                const live = getLiveProductionSnapshot(stockBaixaCard);
+                const linkedOrder = live.linkedOrder;
+                const draft = stockBaixaCard.closingSheetDraft;
+                const outputBitolaRaw =
+                    draft?.bitolaProduzir ||
+                    linkedOrder?.targetBitola ||
+                    (stockBaixaCard.productLabel.match(/(\d+[.,]\d+)/)?.[1] || '').replace(',', '.');
+                const outputBitola = String(outputBitolaRaw || '').replace(',', '.').replace(/[^\d.]/g, '');
+
+                // Procura código/descrição do CA-60 cadastrado
+                const ca60Gauge = catalogCa60.find(
+                    (g) => parseFloat(String(g.gauge || '0').replace(',', '.')) === parseFloat(outputBitola || '0')
+                );
+                const outputProductCode = stockBaixaCard.productCode || ca60Gauge?.productCode || '';
+                const outputDescription = ca60Gauge?.description || stockBaixaCard.productLabel || `CA-60 ${outputBitola}mm`;
+
+                // Monta lista de conversões (DE Fio Máquina → PARA CA-60) a partir da Planilha salva ou da OP
+                const conversions: StockConversionPayload['conversions'] = [];
+
+                if (stockBaixaCard.sector === 'Trefila') {
+                    if (draft && Array.isArray(draft.rows) && draft.rows.length > 0) {
+                        draft.rows.forEach((r: any) => {
+                            if (r.isSeparator || !r.lote) return;
+                            const loteNum = String(r.lote).trim();
+                            const srcLot = stock.find(
+                                (s) => (s.internalLot || '').trim().toLowerCase() === loteNum.toLowerCase()
+                            );
+                            const srcWeight = Number(r.pesoEtiqueta || srcLot?.initialQuantity || 0);
+                            const srcBitola = String(srcLot?.bitola || draft.fioMaquinaEntrada || '');
+                            const rowOutBitola = String(r.bitola || outputBitola || '').replace(',', '.').replace(/[^\d.]/g, '');
+
+                            if (draft.modoLancamento === 'simples') {
+                                const wOut = Number(r.pesoSaida || 0);
+                                if (wOut > 0) {
+                                    conversions.push({
+                                        sourceLotId: srcLot?.id,
+                                        sourceLotNumber: loteNum,
+                                        sourceBitola: srcBitola,
+                                        sourceWeight: srcWeight,
+                                        newLotNumber: `${loteNum}-1`,
+                                        outputBitola: rowOutBitola || outputBitola,
+                                        outputWeight: wOut,
+                                        outputProductCode,
+                                        outputDescription,
+                                    });
+                                }
+                            } else if (Array.isArray(r.subLotes)) {
+                                r.subLotes.forEach((sl: any, idx: number) => {
+                                    const wOut = Number(sl.pesoSaida || 0);
+                                    if (wOut > 0) {
+                                        conversions.push({
+                                            sourceLotId: srcLot?.id,
+                                            sourceLotNumber: loteNum,
+                                            sourceBitola: srcBitola,
+                                            sourceWeight: srcWeight,
+                                            newLotNumber: `${loteNum}-${idx + 1}`,
+                                            outputBitola: rowOutBitola || outputBitola,
+                                            outputWeight: wOut,
+                                            outputProductCode,
+                                            outputDescription,
+                                        });
+                                    }
+                                });
+                            }
+                        });
+                    } else if (linkedOrder && Array.isArray(linkedOrder.processedLots)) {
+                        linkedOrder.processedLots.forEach((pl: any) => {
+                            const srcLot = stock.find((s) => s.id === pl.lotId);
+                            const wOut = Number(pl.finalWeight || 0);
+                            const loteNum = srcLot?.internalLot || pl.internalLot || pl.lotId || '';
+                            if (loteNum && wOut > 0) {
+                                conversions.push({
+                                    sourceLotId: srcLot?.id,
+                                    sourceLotNumber: loteNum,
+                                    sourceBitola: String(srcLot?.bitola || ''),
+                                    sourceWeight: Number(srcLot?.initialQuantity || pl.initialWeight || 0),
+                                    newLotNumber: `${loteNum}-1`,
+                                    outputBitola: outputBitola || String(linkedOrder.targetBitola || ''),
+                                    outputWeight: wOut,
+                                    outputProductCode,
+                                    outputDescription,
+                                });
+                            }
+                        });
+                    }
+                }
+
+                const totalInputKg = Array.from(
+                    new Map(conversions.map((c) => [c.sourceLotNumber, c.sourceWeight])).values()
+                ).reduce((a, b) => a + b, 0);
+                const totalOutputKg = conversions.reduce((a, b) => a + b.outputWeight, 0);
+                const todayBr = new Date().toLocaleDateString('pt-BR');
+
+                const handleConfirmStockConversion = async (e: React.FormEvent) => {
+                    e.preventDefault();
+                    setStockBaixaError('');
+
+                    // Valida senha cadastrada do usuário logado
+                    const matchedUser =
+                        users.find((u) => u.id === currentUser?.id) ||
+                        users.find((u) => u.username?.toLowerCase() === currentUser?.username?.toLowerCase()) ||
+                        currentUser;
+                    const expectedPassword = matchedUser?.password || currentUser?.password || '';
+
+                    if (!stockBaixaPassword.trim()) {
+                        setStockBaixaError('Digite a sua senha de usuário para confirmar.');
+                        return;
+                    }
+                    if (expectedPassword && stockBaixaPassword !== expectedPassword) {
+                        setStockBaixaError('Senha incorreta! Digite a mesma senha do seu login.');
+                        return;
+                    }
+
+                    setIsConvertingStock(true);
+                    try {
+                        if (stockBaixaCard.sector === 'Trefila' && conversions.length > 0 && onConvertStockToCa60) {
+                            await onConvertStockToCa60({
+                                orderNumber: stockBaixaCard.orderNumber,
+                                performedBy: userName,
+                                conversions,
+                            });
+                        }
+
+                        const summaryNote =
+                            stockBaixaCard.sector === 'Trefila' && conversions.length > 0
+                                ? `Estoque convertido Fio Máquina → CA-60 (${conversions.length} lote(s) • ${Math.round(totalOutputKg).toLocaleString('pt-BR')} kg) na OP #${stockBaixaCard.orderNumber} em ${todayBr} (confirmado com senha por ${userName})`
+                                : `Baixa de estoque no MSM confirmada com senha por ${userName} em ${todayBr}`;
+
+                        await handleMoveCard(stockBaixaCard, 'arquivar_documento', summaryNote);
+                        setStockBaixaCard(null);
+                        setStockBaixaPassword('');
+                        showNotification(
+                            stockBaixaCard.sector === 'Trefila' && conversions.length > 0
+                                ? `✅ Estoque convertido! ${conversions.length} lote(s) de CA-60 gravados na Gestão de Lotes (OP #${stockBaixaCard.orderNumber}).`
+                                : `✅ Baixa de estoque confirmada para a OP #${stockBaixaCard.orderNumber}!`,
+                            'success'
+                        );
+                    } catch (err: any) {
+                        console.error('Erro na conversão de estoque:', err);
+                        setStockBaixaError('Erro ao atualizar o estoque. Tente novamente.');
+                    } finally {
+                        setIsConvertingStock(false);
+                    }
+                };
+
+                return (
+                    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+                            <div className="bg-gradient-to-r from-fuchsia-700 via-purple-700 to-indigo-700 text-white px-5 py-4 flex items-center justify-between shrink-0">
+                                <div>
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-fuchsia-200">
+                                        Etapa 8/10 • Baixa & Conversão Oficial no Estoque MSM
+                                    </div>
+                                    <h2 className="text-lg font-black !text-white">
+                                        {stockBaixaCard.sector === 'Trefila'
+                                            ? `📦 Converter Fio Máquina → CA-60 (OP #${stockBaixaCard.orderNumber})`
+                                            : `📦 Confirmar Baixa no Estoque MSM (OP #${stockBaixaCard.orderNumber})`}
+                                    </h2>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setStockBaixaCard(null)}
+                                    className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
+                                >
+                                    ×
+                                </button>
+                            </div>
+
+                            <form onSubmit={handleConfirmStockConversion} className="p-5 overflow-y-auto space-y-4 flex-1">
+                                {/* Aviso de Impacto no Estoque */}
+                                <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3 text-xs text-amber-950 flex items-start gap-2.5">
+                                    <span className="text-lg shrink-0">⚠️</span>
+                                    <div>
+                                        <div className="font-black uppercase">
+                                            Atenção: Alteração Oficial na Gestão de Lotes
+                                        </div>
+                                        <p className="mt-0.5 font-semibold text-amber-900/90">
+                                            {stockBaixaCard.sector === 'Trefila'
+                                                ? `Ao confirmar com sua senha, os lotes de Fio Máquina abaixo serão baixados (Consumidos) e convertidos em novos lotes de CA-60 com o peso de saída, gravando OP #${stockBaixaCard.orderNumber} e data ${todayBr}.`
+                                                : `Confirme com sua senha que a baixa de estoque no MSM da OP #${stockBaixaCard.orderNumber} (${todayBr}) foi concluída.`}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* Tabela DE -> PARA para Trefila */}
+                                {stockBaixaCard.sector === 'Trefila' && (
+                                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                                        <div className="bg-slate-100 px-3 py-2 text-[11px] font-black uppercase text-slate-700 flex items-center justify-between">
+                                            <span>Lotes a Converter (DE Fio Máquina → PARA CA-60)</span>
+                                            <span className="text-fuchsia-700">
+                                                {conversions.length} {conversions.length === 1 ? 'lote saída' : 'lotes saída'}
+                                            </span>
+                                        </div>
+                                        {conversions.length === 0 ? (
+                                            <div className="p-4 text-center text-xs font-semibold text-slate-500">
+                                                Nenhum lote com peso de saída encontrado na Planilha de Fechamento. Você pode voltar na etapa 5 para preencher os pesos ou confirmar apenas o registro administrativo.
+                                            </div>
+                                        ) : (
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full text-xs">
+                                                    <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500">
+                                                        <tr>
+                                                            <th className="py-2 px-3 text-left">DE: Fio Máquina</th>
+                                                            <th className="py-2 px-2 text-center">→</th>
+                                                            <th className="py-2 px-3 text-left">PARA: Novo Lote CA-60</th>
+                                                            <th className="py-2 px-3 text-right">Peso Saída</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-slate-100">
+                                                        {conversions.map((c, i) => (
+                                                            <tr key={i} className="hover:bg-slate-50">
+                                                                <td className="py-2 px-3">
+                                                                    <div className="font-black text-slate-800">
+                                                                        Lote {c.sourceLotNumber}
+                                                                    </div>
+                                                                    <div className="text-[10px] text-slate-500 font-semibold">
+                                                                        Fio Máq. {c.sourceBitola ? `${c.sourceBitola}mm` : ''} • {Math.round(c.sourceWeight).toLocaleString('pt-BR')} kg
+                                                                    </div>
+                                                                </td>
+                                                                <td className="py-2 px-2 text-center font-black text-fuchsia-600">
+                                                                    ➔
+                                                                </td>
+                                                                <td className="py-2 px-3">
+                                                                    <div className="font-black text-emerald-800">
+                                                                        Lote {c.newLotNumber} • CA-60 {c.outputBitola}mm
+                                                                    </div>
+                                                                    <div className="text-[10px] text-slate-500 font-semibold">
+                                                                        {c.outputProductCode ? `CÓD ${c.outputProductCode} • ` : ''}
+                                                                        OP #{stockBaixaCard.orderNumber} • {todayBr}
+                                                                    </div>
+                                                                </td>
+                                                                <td className="py-2 px-3 text-right font-black text-emerald-700">
+                                                                    {Math.round(c.outputWeight).toLocaleString('pt-BR')} kg
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                    <tfoot className="bg-slate-50 border-t border-slate-200 text-[11px] font-black">
+                                                        <tr>
+                                                            <td className="py-2 px-3 text-slate-700">
+                                                                Total Entrada: {Math.round(totalInputKg).toLocaleString('pt-BR')} kg
+                                                            </td>
+                                                            <td />
+                                                            <td className="py-2 px-3 text-slate-600 text-right">
+                                                                Total CA-60 Gerado:
+                                                            </td>
+                                                            <td className="py-2 px-3 text-right text-emerald-700">
+                                                                {Math.round(totalOutputKg).toLocaleString('pt-BR')} kg
+                                                            </td>
+                                                        </tr>
+                                                    </tfoot>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* Confirmação por Senha do Usuário */}
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+                                    <label className="block text-[11px] font-black uppercase text-slate-700">
+                                        🔐 Confirme com sua senha de usuário ({userName}) *
+                                    </label>
+                                    <input
+                                        type="password"
+                                        required
+                                        autoFocus
+                                        value={stockBaixaPassword}
+                                        onChange={(e) => {
+                                            setStockBaixaPassword(e.target.value);
+                                            if (stockBaixaError) setStockBaixaError('');
+                                        }}
+                                        placeholder="Digite a mesma senha do seu login no sistema..."
+                                        className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-fuchsia-500 bg-white"
+                                    />
+                                    {stockBaixaError && (
+                                        <div className="text-xs font-black text-rose-600">
+                                            ❌ {stockBaixaError}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="flex items-center justify-end gap-2 pt-1">
+                                    <button
+                                        type="button"
+                                        disabled={isConvertingStock}
+                                        onClick={() => setStockBaixaCard(null)}
+                                        className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black cursor-pointer"
+                                    >
+                                        Cancelar
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={isConvertingStock}
+                                        className="px-5 py-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-50 text-white text-xs font-black shadow-md cursor-pointer"
+                                    >
+                                        {isConvertingStock
+                                            ? 'Convertendo estoque...'
+                                            : stockBaixaCard.sector === 'Trefila' && conversions.length > 0
+                                                ? '✅ Confirmar Conversão no Estoque → 9. Arquivar ›'
+                                                : '✅ Confirmar Baixa MSM → 9. Arquivar ›'}
+                                    </button>
+                                </div>
+                            </form>
                         </div>
                     </div>
                 );
