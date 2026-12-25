@@ -2845,7 +2845,8 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                             );
                             const srcWeight = Number(r.pesoEtiqueta || srcLot?.initialQuantity || 0);
                             const srcBitola = String(srcLot?.bitola || draft.fioMaquinaEntrada || '');
-                            const meta = resolveCa60Meta(r.bitola || outputBitola || '');
+                            // Usa sempre a Bitola Nominal travada da OP (ex: 3.20) para o estoque, mesmo que a medida real da linha seja 3.19 ou 3.21
+                            const meta = resolveCa60Meta(outputBitola || r.bitola || '');
 
                             if (draft.modoLancamento === 'simples') {
                                 const wOut = Number(r.pesoSaida || 0);

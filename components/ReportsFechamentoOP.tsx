@@ -174,6 +174,11 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                             }
                             const entrada = Number(stItem?.initialQuantity || pl.initialWeight || 0);
                             const saida = Number(pl.finalWeight || 0);
+                            const measuredG = pl.measuredGauge ?? pl.measured_gauge;
+                            const rowMeasuredBitola =
+                                measuredG !== null && measuredG !== undefined && Number(measuredG) > 0
+                                    ? Number(measuredG).toFixed(2)
+                                    : (outBitola || linkedOrder.targetBitola || '');
                             const loteNum = stItem?.internalLot || pl.internalLot || pl.lotId || '';
                             autoRows.push({
                                 id: Math.random().toString(36).substring(2, 9),
@@ -188,7 +193,7 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                                         pesoSaida: saida > 0 ? Math.round(saida) : '',
                                     },
                                 ],
-                                bitola: outBitola || linkedOrder.targetBitola || '',
+                                bitola: rowMeasuredBitola,
                             });
                         });
                     } else if (Array.isArray(linkedOrder.selectedLotIds) && linkedOrder.selectedLotIds.length > 0) {
@@ -1452,15 +1457,14 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                                             </td>
                                         )}
 
-                                        {/* Bitola */}
+                                        {/* Bitola (Medida real lançada pelo operador — editável pelo ADM) */}
                                         <td className="p-1 relative group">
                                             <input 
                                                 type="text" 
-                                                value={adminContext && bitolaProduzir ? bitolaProduzir : row.bitola} 
-                                                readOnly={Boolean(adminContext && bitolaProduzir)}
+                                                value={row.bitola} 
                                                 onChange={e => updateRowField(row.id, 'bitola', e.target.value)} 
-                                                className={`op-editable-input text-center w-full font-black text-[13px] ${adminContext && bitolaProduzir ? 'cursor-not-allowed' : ''}`} 
-                                                title={adminContext && bitolaProduzir ? 'Bitola travada conforme a OP' : ''}
+                                                className="op-editable-input text-center w-full font-black text-[13px]" 
+                                                title="Bitola real medida pelo operador (ex.: 3.19, 3.21) — editável pelo ADM"
                                                 placeholder="..." 
                                             />
                                             <button 
