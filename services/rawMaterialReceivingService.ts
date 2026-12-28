@@ -584,32 +584,30 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
         : 'PAQUÍMETRO';
     const equipCode = rec.isgq.equipmentCode || '';
 
-    // Garante 6 linhas na tabela de amostras como no modelo oficial
-    const sampleRows = [...(rec.isgq.samples || [])];
-    while (sampleRows.length < 6) {
-        sampleRows.push({
-            id: `empty-${sampleRows.length}`,
-            lotNumber: '',
-            measuredMm: '',
-            result: '',
-            responsible: '',
-            date: '',
-        });
-    }
+    // Linhas inteligentes: exibe apenas as amostras reais da inspeção (sem linhas vazias sobrando)
+    const filledSamples = (rec.isgq.samples || []).filter((s) => s.measuredMm || s.lotNumber);
+    const sampleRows = filledSamples.length > 0 ? filledSamples : (rec.isgq.samples || []).slice(0, 1);
 
     const samplesHtml = sampleRows
-        .map(
-            (s) => `
+        .map((s) => {
+            const matchedLot = rec.lots.find(
+                (l) => l.internalLot === s.lotNumber || l.supplierLot === s.lotNumber
+            );
+            const rawBitola = matchedLot?.bitola || rec.lots[0]?.bitola || '';
+            const bitolaDisplay = rawBitola
+                ? `${rawBitola.replace('.', ',')} mm`
+                : '-';
+            return `
             <tr>
-                <td style="width:20%;text-align:center;font-weight:800;">${s.lotNumber ? `Lote ${s.lotNumber}` : '&nbsp;'}</td>
-                <td style="width:15%;font-weight:800;padding-left:6px;">Nº: ${s.measuredMm ? equipCode : ''}</td>
-                <td style="width:15%;text-align:center;font-weight:700;">${s.measuredMm ? '1' : ''}</td>
+                <td style="width:20%;text-align:center;font-weight:900;">${bitolaDisplay}${s.lotNumber ? ` <span style="font-size:9px;font-weight:700;color:#334155;">(Lote ${s.lotNumber})</span>` : ''}</td>
+                <td style="width:15%;font-weight:800;padding-left:6px;">Nº: ${equipCode}</td>
+                <td style="width:15%;text-align:center;font-weight:700;">1</td>
                 <td style="width:15%;text-align:center;font-weight:900;">${s.measuredMm ? `${s.measuredMm} mm` : ''}</td>
                 <td style="width:16%;text-align:center;font-weight:900;color:${s.result === 'REPROVADO' ? '#b91c1c' : '#000'};">${s.result || ''}</td>
-                <td style="width:19%;text-align:center;font-size:9.5px;font-weight:700;">${s.measuredMm ? `${s.responsible || rec.isgq.responsibleName || ''} ${s.date ? s.date : ''}` : ''}</td>
+                <td style="width:19%;text-align:center;font-size:9.5px;font-weight:700;">&nbsp;</td>
             </tr>
-        `
-        )
+        `;
+        })
         .join('');
 
     const ox = rec.isgq.oxidationLevel;
@@ -622,20 +620,20 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
 <meta charset="UTF-8" />
 <title>Plano de Controle ISGQ 001 — ${rec.conferenceNumber || rec.code}</title>
 <style>
-  @page { size: A4 portrait; margin: 10mm; }
+  @page { size: A4 landscape; margin: 8mm; }
   body { font-family: Arial, Helvetica, sans-serif; color: #000; margin: 0; padding: 4px; background: #fff; }
-  .top { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
-  .top img { height: 52px; object-fit: contain; display: block; }
-  .top h1 { flex: 1; text-align: center; font-size: 16px; font-weight: 900; margin: 0; letter-spacing: 0.3px; }
-  table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
-  th, td { border: 1.5px solid #000; padding: 4px 6px; background: #fff; }
-  th { font-weight: 900; text-transform: uppercase; font-size: 9.5px; text-align: center; line-height: 1.2; }
-  .val { text-align: center; font-weight: 800; font-size: 11px; height: 22px; }
-  .gap { height: 10px; }
-  .gap-sm { height: 7px; }
+  .top { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; }
+  .top img { height: 50px; object-fit: contain; display: block; }
+  .top h1 { flex: 1; text-align: center; font-size: 18px; font-weight: 900; margin: 0; letter-spacing: 0.4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  th, td { border: 1.5px solid #000; padding: 4.5px 7px; background: #fff; }
+  th { font-weight: 900; text-transform: uppercase; font-size: 10px; text-align: center; line-height: 1.2; }
+  .val { text-align: center; font-weight: 800; font-size: 11.5px; height: 22px; }
+  .gap { height: 9px; }
+  .gap-sm { height: 6px; }
   .equip-sub { width: 35%; }
-  .bottom-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-top: 14px; }
-  .ox-wrap { width: 36%; }
+  .bottom-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-top: 12px; }
+  .ox-wrap { width: 32%; }
   .ox-title { text-align: center; font-weight: 900; font-size: 10.5px; padding: 4px 0 3px; }
   .laudo-wrap { width: 42%; }
 </style>
@@ -801,11 +799,11 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
         </thead>
         <tbody>
           <tr>
-            <td class="val" style="height:34px;color:${rec.isgq.visualResult === 'REPROVADO' ? '#b91c1c' : '#000'};">
+            <td class="val" style="height:48px;color:${rec.isgq.visualResult === 'REPROVADO' ? '#b91c1c' : '#000'};">
               ${rec.isgq.visualResult || rec.isgq.finalVerdict || ''}
             </td>
-            <td class="val" style="height:34px;font-size:10px;">
-              ${rec.isgq.visualResponsible || rec.isgq.responsibleName || ''} ${dateBr}
+            <td class="val" style="height:48px;">
+              &nbsp;
             </td>
           </tr>
         </tbody>
