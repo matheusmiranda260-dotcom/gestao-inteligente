@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import type { Page, User } from '../types';
+import MeasuringEquipmentPanel from './MeasuringEquipmentPanel';
+import {
+    MeasuringEquipmentItem,
+    getCalibrationAlertsSummary,
+    loadMeasuringEquipment,
+} from '../services/measuringEquipmentService';
 import {
     SGQ_CATEGORIES,
     SgqCategory,
@@ -48,6 +54,17 @@ const getFileBadge = (fileName: string) => {
 };
 
 const QualitySGQManager: React.FC<QualitySGQManagerProps> = ({ currentUser }) => {
+    const [activeTab, setActiveTab] = useState<'docs' | 'dsgq011'>(() => {
+        try {
+            const req = sessionStorage.getItem('msm_sgq_open_tab');
+            if (req === 'dsgq011') {
+                sessionStorage.removeItem('msm_sgq_open_tab');
+                return 'dsgq011';
+            }
+        } catch {}
+        return 'docs';
+    });
+    const [equipments, setEquipments] = useState<MeasuringEquipmentItem[]>([]);
     const [documents, setDocuments] = useState<SgqDocumentItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -87,9 +104,10 @@ const QualitySGQManager: React.FC<QualitySGQManagerProps> = ({ currentUser }) =>
         let mounted = true;
         (async () => {
             setLoading(true);
-            const items = await loadSgqDocuments();
+            const [items, eqps] = await Promise.all([loadSgqDocuments(), loadMeasuringEquipment()]);
             if (mounted) {
                 setDocuments(items);
+                setEquipments(eqps);
                 setLoading(false);
             }
         })();
@@ -107,6 +125,8 @@ const QualitySGQManager: React.FC<QualitySGQManagerProps> = ({ currentUser }) =>
             setSaving(false);
         }
     };
+
+    const calSummary = useMemo(() => getCalibrationAlertsSummary(equipments), [equipments]);
 
     // Stats
     const stats = useMemo(() => {
@@ -453,27 +473,81 @@ const QualitySGQManager: React.FC<QualitySGQManagerProps> = ({ currentUser }) =>
                             Lista Mestra de Procedimentos, Instruções, Documentos e Manuais Técnicos
                         </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <button
-                            onClick={handlePrintMasterList}
-                            className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-semibold flex items-center gap-2 transition"
-                        >
-                            <PrinterIcon className="h-4 w-4" />
-                            <span>Imprimir Lista</span>
-                        </button>
-                        <button
-                            onClick={() => openAddModal()}
-                            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-sm font-bold shadow-md flex items-center gap-2 transition"
-                        >
-                            <PlusIcon className="h-4 w-4" />
-                            <span>Novo Documento</span>
-                        </button>
-                    </div>
+                    {activeTab === 'docs' && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                onClick={handlePrintMasterList}
+                                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-semibold flex items-center gap-2 transition"
+                            >
+                                <PrinterIcon className="h-4 w-4" />
+                                <span>Imprimir Lista</span>
+                            </button>
+                            <button
+                                onClick={() => openAddModal()}
+                                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-sm font-bold shadow-md flex items-center gap-2 transition"
+                            >
+                                <PlusIcon className="h-4 w-4" />
+                                <span>Novo Documento</span>
+                            </button>
+                        </div>
+                    )}
                 </div>
             </header>
 
             <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
-                {/* KPI Cards */}
+                {/* Abas Principais ISO 9001 / SGQ */}
+                <div className="flex flex-wrap items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm w-fit">
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('docs')}
+                        className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-black transition cursor-pointer flex items-center gap-2 ${
+                            activeTab === 'docs'
+                                ? 'bg-[#0F3F5C] text-white shadow-sm'
+                                : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                    >
+                        <span>📋 Lista Mestra SGQ</span>
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-black/15">
+                            {stats.total}
+                        </span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('dsgq011')}
+                        className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-black transition cursor-pointer flex items-center gap-2 ${
+                            activeTab === 'dsgq011'
+                                ? 'bg-[#0F3F5C] text-white shadow-sm'
+                                : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                    >
+                        <span>📏 Equipamentos de Medição (DSGQ 011)</span>
+                        {calSummary.totalAlerts > 0 ? (
+                            <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-black animate-pulse ${
+                                    calSummary.expiredCount + calSummary.unfitCount > 0
+                                        ? 'bg-rose-600 text-white'
+                                        : 'bg-amber-400 text-slate-950'
+                                }`}
+                            >
+                                {calSummary.expiredCount + calSummary.unfitCount > 0 ? '🚨' : '⚠️'} {calSummary.totalAlerts}
+                            </span>
+                        ) : (
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-black/15">
+                                {calSummary.total}
+                            </span>
+                        )}
+                    </button>
+                </div>
+
+                {activeTab === 'dsgq011' ? (
+                    <MeasuringEquipmentPanel
+                        currentUser={currentUser}
+                        onItemsChanged={setEquipments}
+                        showToast={showToast}
+                    />
+                ) : (
+                    <>
+                        {/* KPI Cards */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                     <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
                         <div className="text-xs font-semibold text-slate-500 uppercase">Total na Lista</div>
@@ -796,6 +870,8 @@ const QualitySGQManager: React.FC<QualitySGQManagerProps> = ({ currentUser }) =>
                             );
                         })}
                     </div>
+                )}
+                    </>
                 )}
             </div>
 

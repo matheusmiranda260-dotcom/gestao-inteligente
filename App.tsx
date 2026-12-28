@@ -40,6 +40,11 @@ import Laboratory from './components/Laboratory';
 import DocumentManager from './components/DocumentManager';
 import MaintenanceManager from './components/MaintenanceManager';
 import QualitySGQManager from './components/QualitySGQManager';
+import {
+    CalibrationAlertsSummary,
+    getCalibrationAlertsSummary,
+    loadMeasuringEquipment,
+} from './services/measuringEquipmentService';
 import StatisticalControlManager from './components/StatisticalControlManager';
 import EpiRequestsManager from './components/EpiRequestsManager';
 import AdminProcessKanban from './components/AdminProcessKanban';
@@ -168,6 +173,7 @@ const App: React.FC = () => {
     const [pendingPcpDeliveryOps, setPendingPcpDeliveryOps] = useState<
         { id: string; orderNumber: string; machine: string; quantityLabel?: string }[]
     >([]);
+    const [calibrationAlerts, setCalibrationAlerts] = useState<CalibrationAlertsSummary | null>(null);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isPcpFullscreen, setIsPcpFullscreen] = useState<boolean>(() => {
         return localStorage.getItem('pcp_fullscreen_mode') === 'true';
@@ -4977,6 +4983,11 @@ const App: React.FC = () => {
                         quantityLabel: c.quantityLabel,
                     }));
                 setPendingPcpDeliveryOps(pcpDeliveryList);
+
+                try {
+                    const eqps = await loadMeasuringEquipment();
+                    setCalibrationAlerts(getCalibrationAlertsSummary(eqps));
+                } catch {}
             } catch {
                 // ignore
             }
@@ -4986,6 +4997,13 @@ const App: React.FC = () => {
         const interval = setInterval(syncPendingRequests, 25000);
         const channel = supabase
             .channel('gestor-epi-parts-requests-watch')
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'pcp_shift_config', filter: 'id=eq.sgq_dsgq011_measuring_equipment_v1' },
+                () => {
+                    syncPendingRequests();
+                }
+            )
             .on(
                 'postgres_changes',
                 { event: '*', schema: 'public', table: 'pcp_shift_config', filter: 'id=eq.epi_requests_v1' },
@@ -5081,6 +5099,26 @@ const App: React.FC = () => {
                         </div>
 
                         <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+                            {isGestorUser && calibrationAlerts && calibrationAlerts.totalAlerts > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        try { sessionStorage.setItem('msm_sgq_open_tab', 'dsgq011'); } catch {}
+                                        setPage('qualitySgq');
+                                    }}
+                                    title={`DSGQ 011 (Calibração): ${calibrationAlerts.expiredCount + calibrationAlerts.unfitCount} vencido(s)/inapto(s), ${calibrationAlerts.expiringSoonCount} próximo(s) a vencer`}
+                                    className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wide shadow-sm transition cursor-pointer animate-pulse ${
+                                        calibrationAlerts.expiredCount + calibrationAlerts.unfitCount > 0
+                                            ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                    }`}
+                                >
+                                    <span>📏</span>
+                                    <span>
+                                        {calibrationAlerts.totalAlerts} Calibr.
+                                    </span>
+                                </button>
+                            )}
                             {isGestorUser && pendingPcpDeliveryOps.length > 0 && (
                                 <button
                                     type="button"
@@ -5160,6 +5198,47 @@ const App: React.FC = () => {
                             <button onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"><svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg></button>
                         </div>
                     </header>
+                )}
+                {/* Faixa de Alerta no Dashboard / Quadro PCP para Equipamentos de Medição (DSGQ 011) Vencidos / Próximos a Vencer */}
+                {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && calibrationAlerts && calibrationAlerts.totalAlerts > 0 && (
+                    <div className="no-print px-4 pt-3">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                try { sessionStorage.setItem('msm_sgq_open_tab', 'dsgq011'); } catch {}
+                                setPage('qualitySgq');
+                            }}
+                            className={`w-full rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-left shadow-lg border-2 transition cursor-pointer ${
+                                calibrationAlerts.expiredCount + calibrationAlerts.unfitCount > 0
+                                    ? 'border-rose-500 bg-gradient-to-r from-rose-700 via-red-600 to-rose-600 hover:from-rose-800 hover:to-red-700 text-white'
+                                    : 'border-amber-400 bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 hover:from-amber-600 hover:to-amber-500 text-slate-950'
+                            }`}
+                        >
+                            <div className="flex items-center gap-3 min-w-0">
+                                <span className="text-2xl shrink-0">📏</span>
+                                <div className="min-w-0">
+                                    <div className="text-xs sm:text-sm font-black uppercase tracking-wide">
+                                        DSGQ 011 (ISO 9001):{' '}
+                                        {calibrationAlerts.expiredCount + calibrationAlerts.unfitCount > 0
+                                            ? `${calibrationAlerts.expiredCount + calibrationAlerts.unfitCount} equipamento(s) de medição VENCIDO(S)`
+                                            : `${calibrationAlerts.expiringSoonCount} equipamento(s) de medição PRÓXIMO(S) A VENCER`}
+                                        {calibrationAlerts.expiredCount + calibrationAlerts.unfitCount > 0 && calibrationAlerts.expiringSoonCount > 0
+                                            ? ` + ${calibrationAlerts.expiringSoonCount} a vencer`
+                                            : ''}
+                                    </div>
+                                    <div className="text-[11px] font-bold opacity-90 truncate">
+                                        {[...calibrationAlerts.expiredItems, ...calibrationAlerts.expiringItems]
+                                            .slice(0, 4)
+                                            .map((e) => `${e.code} (${e.name})`)
+                                            .join(' • ')}
+                                    </div>
+                                </div>
+                            </div>
+                            <span className="px-3 py-1.5 rounded-lg bg-black/20 font-black text-xs shrink-0">
+                                Abrir DSGQ 011 ›
+                            </span>
+                        </button>
+                    </div>
                 )}
                 {/* Faixa de Alerta no Dashboard / Quadro PCP quando houver OP Finalizada faltando levar p/ PCP (Samuel) */}
                 {currentUser && isGestorUser && !isPcpFocus && (page === 'pcpBoard' || page === 'productionDashboard') && pendingPcpDeliveryOps.length > 0 && (
