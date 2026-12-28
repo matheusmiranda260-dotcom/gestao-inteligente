@@ -13,6 +13,7 @@ export type ReceivingStageId =
 export interface ReceivingLotLine {
     id: string;
     internalLot: string;
+    supplierLot?: string; // Lote Fornecedor (opcional - ex: Ita Aços RJ)
     steelType: string;
     runNumber: string;
     materialType: string;
@@ -20,6 +21,7 @@ export interface ReceivingLotLine {
     productCode?: string;
     description?: string;
     labelWeight: number;
+    scaleWeight?: number; // Peso da Balança por lote (opcional - registro)
     quantity?: number;
 }
 
@@ -259,6 +261,8 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
     const bitolas = Array.from(new Set(rec.lots.map((l) => l.bitola).filter(Boolean))).join(', ') || '-';
     const steelTypes = Array.from(new Set(rec.lots.map((l) => l.steelType).filter(Boolean))).join(', ') || '-';
     const totalWeight = rec.lots.reduce((sum, l) => sum + Number(l.labelWeight || 0), 0);
+    const totalScaleWeight =
+        rec.lots.reduce((sum, l) => sum + Number(l.scaleWeight || 0), 0) || Number(rec.scaleWeightKg || 0);
 
     // Garante pelo menos 6 linhas na tabela de amostras como na ficha oficial
     const sampleRows = [...(rec.isgq.samples || [])];
@@ -384,7 +388,7 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
         <td class="val">${steelTypes}</td>
         <td class="val">${rec.supplier || '-'}</td>
         <td class="val">${Math.round(totalWeight).toLocaleString('pt-BR')} kg</td>
-        <td class="val">${rec.scaleWeightKg ? `${Math.round(rec.scaleWeightKg).toLocaleString('pt-BR')} kg` : '-'}</td>
+        <td class="val">${totalScaleWeight > 0 ? `${Math.round(totalScaleWeight).toLocaleString('pt-BR')} kg` : '-'}</td>
         <td class="val">${rec.nfe || '-'}</td>
         <td class="val" style="color:${rec.isgq.finalVerdict === 'REPROVADO' ? '#b91c1c' : '#047857'};">${rec.isgq.finalVerdict || '-'}</td>
       </tr>

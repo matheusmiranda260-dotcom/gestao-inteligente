@@ -115,7 +115,6 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
     const [supplier, setSupplier] = useState('');
     const [nfe, setNfe] = useState('');
     const [confNumber, setConfNumber] = useState('');
-    const [scaleWeight, setScaleWeight] = useState('');
     const [editorNotes, setEditorNotes] = useState('');
     const [lotRows, setLotRows] = useState<ReceivingLotLine[]>([]);
 
@@ -211,6 +210,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         return {
             id: `lot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             internalLot: nextLotNum,
+            supplierLot: '',
             steelType: prev?.steelType || '1006',
             runNumber: prev?.runNumber || '',
             materialType: prev?.materialType || (cat === 'Outros' ? 'Fio Máquina' : cat),
@@ -218,6 +218,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
             productCode: prev?.productCode || defaultGauge?.productCode || '',
             description: prev?.description || defaultGauge?.description || '',
             labelWeight: prev?.labelWeight || 0,
+            scaleWeight: 0,
         };
     };
 
@@ -229,7 +230,6 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         setSupplier('');
         setNfe('');
         setConfNumber('');
-        setScaleWeight('');
         setEditorNotes('');
         setLotRows([createBlankLotRow('Fio Máquina')]);
         setEditorModalOpen(true);
@@ -243,14 +243,20 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         setSupplier(rec.supplier || '');
         setNfe(rec.nfe || '');
         setConfNumber(rec.conferenceNumber || '');
-        setScaleWeight(rec.scaleWeightKg ? String(rec.scaleWeightKg) : '');
         setEditorNotes(rec.notes || '');
         setLotRows(rec.lots.length > 0 ? rec.lots.map((l) => ({ ...l })) : [createBlankLotRow(rec.materialCategory)]);
         setEditorModalOpen(true);
     };
 
     const handleSaveConferenceDraft = async (advanceToFiscal: boolean) => {
-        const validLots = lotRows.filter((l) => Number(l.labelWeight || 0) > 0 || l.internalLot.trim() || l.runNumber.trim());
+        const validLots = lotRows.filter(
+            (l) =>
+                Number(l.labelWeight || 0) > 0 ||
+                Number(l.scaleWeight || 0) > 0 ||
+                l.internalLot.trim() ||
+                (l.supplierLot || '').trim() ||
+                l.runNumber.trim()
+        );
 
         if (advanceToFiscal) {
             if (!supplier.trim() || !nfe.trim() || !confNumber.trim()) {
@@ -265,6 +271,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
 
         const nowIso = new Date().toISOString();
         const totalLabelWeightKg = validLots.reduce((sum, l) => sum + Number(l.labelWeight || 0), 0);
+        const totalScaleWeightKg = validLots.reduce((sum, l) => sum + Number(l.scaleWeight || 0), 0);
         const existing = editingRecordId ? store.records[editingRecordId] : undefined;
 
         const seq = existing ? existing.sequenceNumber : store.nextSequence || 1;
@@ -287,7 +294,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
             supplier: supplier.trim(),
             nfe: nfe.trim(),
             conferenceNumber: confNumber.trim(),
-            scaleWeightKg: scaleWeight ? Number(scaleWeight) : undefined,
+            scaleWeightKg: totalScaleWeightKg > 0 ? totalScaleWeightKg : undefined,
             notes: editorNotes.trim() || undefined,
             lots: validLots,
             totalLabelWeightKg,
@@ -306,7 +313,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                     action: advanceToFiscal
                         ? `Conferência ${confNumber || code} enviada para Fiscal (Logística)`
                         : `Rascunho ${confNumber || code} salvo sem finalizar`,
-                    note: `${validLots.length} lote(s) • ${Math.round(totalLabelWeightKg).toLocaleString('pt-BR')} kg${scaleWeight ? ` • Balança: ${Number(scaleWeight).toLocaleString('pt-BR')} kg` : ''}`,
+                    note: `${validLots.length} lote(s) • Etiqueta: ${Math.round(totalLabelWeightKg).toLocaleString('pt-BR')} kg${totalScaleWeightKg > 0 ? ` • Balança: ${Math.round(totalScaleWeightKg).toLocaleString('pt-BR')} kg` : ''}`,
                 },
             ],
         };
@@ -519,6 +526,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                     conferenceNumber: isgqModalRecord.conferenceNumber || isgqModalRecord.code,
                     lots: isgqModalRecord.lots.map((l, idx) => ({
                         internalLot: l.internalLot.trim() || `${isgqModalRecord.code}-${idx + 1}`,
+                        supplierLot: l.supplierLot || '',
                         steelType: l.steelType || '1006',
                         runNumber: l.runNumber || '',
                         materialType: (l.materialType || isgqModalRecord.materialCategory) as any,
@@ -590,7 +598,8 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
     };
 
     const editorTotalWeight = lotRows.reduce((sum, l) => sum + Number(l.labelWeight || 0), 0);
-    const scaleDiff = scaleWeight ? Number(scaleWeight) - editorTotalWeight : null;
+    const editorTotalScaleWeight = lotRows.reduce((sum, l) => sum + Number(l.scaleWeight || 0), 0);
+    const scaleDiff = editorTotalScaleWeight > 0 ? editorTotalScaleWeight - editorTotalWeight : null;
 
     return (
         <>
@@ -840,7 +849,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
             {/* MODAL 1: CRIAR / EDITAR CONFERÊNCIA DE ENTRADA (COM SALVAR SEM FINALIZAR) */}
             {editorModalOpen && (
                 <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
                         <div className="bg-gradient-to-r from-[#0A2A3D] via-amber-700 to-orange-600 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
                             <div>
                                 <div className="text-[10px] font-black uppercase tracking-wider text-amber-100">
@@ -896,8 +905,8 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                 </div>
                             ) : (
                                 <>
-                                    {/* Cabeçalho da Conferência + Peso Balança */}
-                                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                    {/* Cabeçalho da Conferência */}
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
                                         <div>
                                             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Data</label>
                                             <input
@@ -913,7 +922,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                 type="text"
                                                 value={supplier}
                                                 onChange={(e) => setSupplier(e.target.value)}
-                                                placeholder="Ex: CSN / Gerdau"
+                                                placeholder="Ex: CSN / Ita Aços RJ"
                                                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
                                             />
                                         </div>
@@ -937,29 +946,23 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
                                             />
                                         </div>
-                                        <div>
-                                            <label className="block text-[10px] font-black uppercase text-amber-700 mb-1">
-                                                ⚖️ Peso Balança (kg)
-                                            </label>
-                                            <input
-                                                type="number"
-                                                value={scaleWeight}
-                                                onChange={(e) => setScaleWeight(e.target.value)}
-                                                placeholder="Registro balança"
-                                                className="w-full px-2.5 py-1.5 rounded-lg border-2 border-amber-300 text-xs font-black bg-white"
-                                            />
-                                        </div>
                                     </div>
 
                                     {/* Tabela de Lotes / Rolos */}
                                     <div className="border border-slate-200 rounded-xl overflow-hidden">
-                                        <div className="bg-slate-100 px-3 py-2 flex items-center justify-between text-[11px] font-black text-slate-700">
+                                        <div className="bg-slate-100 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-black text-slate-700">
                                             <span>
-                                                Lotes / Rolos ({matCategory}) — {lotRows.length} linha(s) • Total Etiqueta:{' '}
+                                                Lotes / Rolos ({matCategory}) — {lotRows.length} linha(s) • Etiqueta:{' '}
                                                 <strong className="text-slate-950">{Math.round(editorTotalWeight).toLocaleString('pt-BR')} kg</strong>
+                                                {editorTotalScaleWeight > 0 && (
+                                                    <>
+                                                        {' '}• ⚖️ Balança:{' '}
+                                                        <strong className="text-amber-900">{Math.round(editorTotalScaleWeight).toLocaleString('pt-BR')} kg</strong>
+                                                    </>
+                                                )}
                                                 {scaleDiff !== null && (
                                                     <span className={`ml-2 px-1.5 py-0.5 rounded text-[10px] ${Math.abs(scaleDiff) > 50 ? 'bg-amber-200 text-amber-950' : 'bg-emerald-100 text-emerald-800'}`}>
-                                                        Dif. Balança: {scaleDiff > 0 ? `+${Math.round(scaleDiff)}` : Math.round(scaleDiff)} kg
+                                                        Dif.: {scaleDiff > 0 ? `+${Math.round(scaleDiff)}` : Math.round(scaleDiff)} kg
                                                     </span>
                                                 )}
                                             </span>
@@ -977,17 +980,19 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                 <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500">
                                                     <tr>
                                                         <th className="p-2 text-left">Lote Interno</th>
+                                                        <th className="p-2 text-left">Lote Fornecedor <span className="font-normal opacity-75">(Opc.)</span></th>
                                                         <th className="p-2 text-left">Tipo Aço</th>
                                                         <th className="p-2 text-left">Corrida</th>
                                                         <th className="p-2 text-left">Bitola / Produto</th>
                                                         <th className="p-2 text-right">Peso Etiqueta (kg)</th>
+                                                        <th className="p-2 text-right text-amber-700">⚖️ Peso Balança (kg)</th>
                                                         <th className="p-2 w-8"></th>
                                                     </tr>
                                                 </thead>
                                                 <tbody className="divide-y divide-slate-100">
                                                     {lotRows.map((row, idx) => (
                                                         <tr key={row.id}>
-                                                            <td className="p-1.5">
+                                                            <td className="p-1.5 min-w-[115px]">
                                                                 <input
                                                                     type="text"
                                                                     value={row.internalLot}
@@ -997,11 +1002,25 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                                             prev.map((r, i) => (i === idx ? { ...r, internalLot: val } : r))
                                                                         );
                                                                     }}
-                                                                    placeholder="Opcional agora (Merco)"
+                                                                    placeholder="Merco (opc.)"
                                                                     className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
                                                                 />
                                                             </td>
-                                                            <td className="p-1.5 w-24">
+                                                            <td className="p-1.5 min-w-[125px]">
+                                                                <input
+                                                                    type="text"
+                                                                    value={row.supplierLot || ''}
+                                                                    onChange={(e) => {
+                                                                        const val = e.target.value;
+                                                                        setLotRows((prev) =>
+                                                                            prev.map((r, i) => (i === idx ? { ...r, supplierLot: val } : r))
+                                                                        );
+                                                                    }}
+                                                                    placeholder="Ex: Ita Aços RJ"
+                                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
+                                                                />
+                                                            </td>
+                                                            <td className="p-1.5 w-20">
                                                                 <select
                                                                     value={row.steelType}
                                                                     onChange={(e) => {
@@ -1010,7 +1029,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                                             prev.map((r, i) => (i === idx ? { ...r, steelType: val } : r))
                                                                         );
                                                                     }}
-                                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                                                    className="w-full px-1.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
                                                                 >
                                                                     <option value="1006">1006</option>
                                                                     <option value="1008">1008</option>
@@ -1019,7 +1038,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                                     <option value="CA-60">CA-60</option>
                                                                 </select>
                                                             </td>
-                                                            <td className="p-1.5">
+                                                            <td className="p-1.5 min-w-[110px]">
                                                                 <input
                                                                     type="text"
                                                                     value={row.runNumber}
@@ -1033,7 +1052,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                                     className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
                                                                 />
                                                             </td>
-                                                            <td className="p-1.5">
+                                                            <td className="p-1.5 min-w-[170px]">
                                                                 <select
                                                                     value={`${row.bitola}||${row.productCode || ''}`}
                                                                     onChange={(e) => {
@@ -1063,7 +1082,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                                     ))}
                                                                 </select>
                                                             </td>
-                                                            <td className="p-1.5 w-32">
+                                                            <td className="p-1.5 w-28">
                                                                 <input
                                                                     type="number"
                                                                     value={row.labelWeight || ''}
@@ -1075,6 +1094,20 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                                     }}
                                                                     placeholder="kg"
                                                                     className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-black text-right"
+                                                                />
+                                                            </td>
+                                                            <td className="p-1.5 w-28">
+                                                                <input
+                                                                    type="number"
+                                                                    value={row.scaleWeight || ''}
+                                                                    onChange={(e) => {
+                                                                        const val = Number(e.target.value || 0);
+                                                                        setLotRows((prev) =>
+                                                                            prev.map((r, i) => (i === idx ? { ...r, scaleWeight: val } : r))
+                                                                        );
+                                                                    }}
+                                                                    placeholder="Balança kg"
+                                                                    className="w-full px-2 py-1.5 rounded-lg border-2 border-amber-300 text-xs font-black text-right bg-amber-50/40"
                                                                 />
                                                             </td>
                                                             <td className="p-1.5 text-center">

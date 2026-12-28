@@ -1414,7 +1414,7 @@ const App: React.FC = () => {
                 nfe: data.nfe,
                 conferenceNumber: data.conferenceNumber,
                 internalLot: lot.internalLot,
-                supplierLot: '', // No longer used in UI
+                supplierLot: (lot as any).supplierLot || '',
                 runNumber: lot.runNumber,
                 steelType: (lot.materialType === 'Eletrodos Treliças' || lot.materialType === 'Sabão') ? '' : (lot.steelType || '1006'),
                 materialType: lot.materialType,
