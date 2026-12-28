@@ -4,7 +4,7 @@ import type { Page, User } from '../types';
 import type { AdminProcessPhase } from '../services/adminProcessService';
 import {
     EpiRequest,
-    buildRequestsWhatsAppText,
+    copyRequestsImageForWhatsApp,
     getEpiRequestAdmStage,
     loadEpiRequests,
     printRequestsListDocument,
@@ -257,16 +257,20 @@ const AdminRequestsRow: React.FC<AdminRequestsRowProps> = ({
     const solicitedTotalCount = requests.filter((r) => getEpiRequestAdmStage(r) === 'solicitado').length;
 
     const handleCopyWhatsApp = async (card: GroupedRequestCard) => {
-        const text = buildRequestsWhatsAppText(
-            card.kind === 'epi_batch' ? `Requisição de EPIs — ${card.title}` : `Requisição de Peça/Ferramenta`,
-            card.sentTo,
-            card.items
-        );
         try {
-            await navigator.clipboard.writeText(text);
-            showNotification('📋 Texto copiado! Agora é só colar no WhatsApp.', 'success');
+            const res = await copyRequestsImageForWhatsApp(
+                card.kind === 'epi_batch' ? `Requisição de EPIs — ${card.title}` : `Requisição de Peça / Ferramenta`,
+                card.sentTo,
+                card.items,
+                userName
+            );
+            if (res === 'copied') {
+                showNotification('🖼️ Imagem oficial copiada! Agora dê Ctrl+V no WhatsApp.', 'success');
+            } else {
+                showNotification('📥 Imagem oficial baixada! Envie o arquivo PNG no WhatsApp.', 'info');
+            }
         } catch {
-            window.prompt('Copie o texto abaixo para o WhatsApp:', text);
+            showNotification('Não foi possível gerar a imagem para o WhatsApp.', 'error');
         }
     };
 

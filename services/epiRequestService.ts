@@ -1,3 +1,4 @@
+import html2canvas from 'html2canvas';
 import { supabase } from '../supabaseClient';
 
 export interface EpiCatalogItem {
@@ -89,6 +90,140 @@ export const buildRequestsWhatsAppText = (
     lines.push(`──────────────────`);
     lines.push(`_Enviado via Gestão Inteligente — Grupo Ita Aços_`);
     return lines.join('\n');
+};
+
+/**
+ * Gera uma imagem PNG em alta definição (escala 2x) com o mesmo layout oficial da impressão
+ * (porém SEM assinaturas e SEM coluna de Visto/Entrega) e copia direto para a área de transferência
+ * para colar com Ctrl+V no WhatsApp.
+ */
+export const copyRequestsImageForWhatsApp = async (
+    title: string,
+    sentTo: string,
+    items: EpiRequest[],
+    responsibleName: string
+): Promise<'copied' | 'downloaded'> => {
+    const todayBr = new Date().toLocaleDateString('pt-BR');
+    const rowsHtml = items
+        .map((it, idx) => {
+            const isPart = it.requestType === 'peca_ferramenta';
+            const dt = new Date(it.requestedAt).toLocaleDateString('pt-BR');
+            return `
+                <tr style="background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
+                    <td style="text-align:center;font-weight:700;padding:7px 6px;border:1px solid #9ca3af;">${idx + 1}</td>
+                    <td style="font-weight:800;padding:7px 8px;border:1px solid #9ca3af;color:#0f172a;">${it.employeeName}</td>
+                    <td style="padding:7px 8px;border:1px solid #9ca3af;color:#334155;">${it.machine || it.sector || '-'}</td>
+                    <td style="font-weight:800;padding:7px 8px;border:1px solid #9ca3af;color:#002060;">${it.item}${it.priority === 'Urgente' ? ' <span style="color:#b91c1c;font-weight:900;">[URGENTE]</span>' : ''}</td>
+                    <td style="text-align:center;font-weight:900;padding:7px 6px;border:1px solid #9ca3af;">${it.quantity}</td>
+                    <td style="text-align:center;padding:7px 6px;border:1px solid #9ca3af;">${it.size || '-'}</td>
+                    <td style="font-size:11px;padding:7px 8px;border:1px solid #9ca3af;color:#334155;">${it.notes || (isPart ? 'Peça/Ferram.' : 'EPI')}</td>
+                    <td style="text-align:center;font-size:11px;padding:7px 6px;border:1px solid #9ca3af;">${dt}</td>
+                </tr>
+            `;
+        })
+        .join('');
+
+    const container = document.createElement('div');
+    container.style.position = 'fixed';
+    container.style.left = '-10000px';
+    container.style.top = '0';
+    container.style.width = '980px';
+    container.style.background = '#ffffff';
+    container.style.padding = '18px';
+    container.style.fontFamily = 'Arial, Helvetica, sans-serif';
+    container.style.color = '#111827';
+    container.style.zIndex = '-1';
+
+    container.innerHTML = `
+      <div style="border:2px solid #002060;border-radius:8px;padding:14px;background:#ffffff;">
+        <div style="display:flex;align-items:center;justify-content:space-between;border:1.5px solid #002060;margin-bottom:12px;">
+          <div style="padding:8px 14px;border-right:1.5px solid #002060;background:#ffffff;">
+            <img src="${window.location.origin}/ita-acos-logo.png" alt="Grupo Ita Aços" style="height:44px;display:block;object-fit:contain;" />
+          </div>
+          <div style="flex:1;text-align:center;padding:8px 12px;">
+            <div style="font-size:17px;color:#002060;font-weight:900;text-transform:uppercase;">${title}</div>
+            <div style="margin-top:3px;font-size:12px;color:#334155;font-weight:700;">
+              Destino: ${sentTo} • Emissão: ${todayBr} • Responsável ADM: ${responsibleName}
+            </div>
+          </div>
+          <div style="background:#e5e7eb;padding:10px 16px;text-align:center;min-width:140px;align-self:stretch;display:flex;flex-direction:column;justify-content:center;border-left:1.5px solid #002060;">
+            <div style="font-size:9.5px;font-weight:800;color:#475569;text-transform:uppercase;">Total de Pedidos</div>
+            <div style="font-size:15px;font-weight:900;color:#111827;">${items.length} ${items.length === 1 ? 'item' : 'itens'}</div>
+          </div>
+        </div>
+
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead>
+            <tr>
+              <th style="width:32px;background:#e5e7eb;color:#111827;padding:7px 6px;font-size:10.5px;font-weight:900;text-transform:uppercase;border:1px solid #9ca3af;">#</th>
+              <th style="width:170px;background:#e5e7eb;color:#111827;padding:7px 8px;font-size:10.5px;font-weight:900;text-transform:uppercase;border:1px solid #9ca3af;text-align:left;">Colaborador</th>
+              <th style="width:120px;background:#e5e7eb;color:#111827;padding:7px 8px;font-size:10.5px;font-weight:900;text-transform:uppercase;border:1px solid #9ca3af;text-align:left;">Setor / Máq.</th>
+              <th style="background:#e5e7eb;color:#111827;padding:7px 8px;font-size:10.5px;font-weight:900;text-transform:uppercase;border:1px solid #9ca3af;text-align:left;">Item Solicitado</th>
+              <th style="width:52px;background:#e5e7eb;color:#111827;padding:7px 6px;font-size:10.5px;font-weight:900;text-transform:uppercase;border:1px solid #9ca3af;">Qtd</th>
+              <th style="width:82px;background:#e5e7eb;color:#111827;padding:7px 6px;font-size:10.5px;font-weight:900;text-transform:uppercase;border:1px solid #9ca3af;">Tam./Det.</th>
+              <th style="width:155px;background:#e5e7eb;color:#111827;padding:7px 8px;font-size:10.5px;font-weight:900;text-transform:uppercase;border:1px solid #9ca3af;text-align:left;">Observação</th>
+              <th style="width:78px;background:#e5e7eb;color:#111827;padding:7px 6px;font-size:10.5px;font-weight:900;text-transform:uppercase;border:1px solid #9ca3af;">Data</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    document.body.appendChild(container);
+    try {
+        // Aguarda carregamento da logo antes de renderizar o canvas
+        const imgs = Array.from(container.querySelectorAll('img'));
+        await Promise.all(
+            imgs.map(
+                (img) =>
+                    img.complete
+                        ? Promise.resolve()
+                        : new Promise((res) => {
+                              img.onload = res;
+                              img.onerror = res;
+                          })
+            )
+        );
+
+        const canvas = await html2canvas(container, {
+            scale: 2,
+            backgroundColor: '#ffffff',
+            useCORS: true,
+            logging: false,
+        });
+
+        const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), 'image/png', 1.0)
+        );
+        if (!blob) throw new Error('Falha ao gerar imagem PNG');
+
+        // Tenta copiar imagem diretamente para o Clipboard (Ctrl+V no WhatsApp Web)
+        if (navigator.clipboard && typeof (window as any).ClipboardItem !== 'undefined') {
+            try {
+                await navigator.clipboard.write([
+                    new (window as any).ClipboardItem({ 'image/png': blob }),
+                ]);
+                return 'copied';
+            } catch {
+                // fallback para download abaixo
+            }
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `requisicao_${todayBr.replace(/\//g, '-')}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        return 'downloaded';
+    } finally {
+        container.remove();
+    }
 };
 
 export const printRequestsListDocument = (
