@@ -65,29 +65,36 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
         const scene = new THREE.Scene();
         scene.background = new THREE.Color('#09111f');
 
-        const width = container.clientWidth || 640;
-        const height = container.clientHeight || 440;
-        const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100);
-        camera.position.set(6.2, 3.6, 6.6);
+        const width = Math.max(container.clientWidth, 320);
+        const height = Math.max(container.clientHeight, 320);
+        const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
+        camera.position.set(5.6, 3.0, 5.8);
+        camera.lookAt(0, 0, 0);
         cameraRef.current = camera;
 
         const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-        renderer.setSize(width, height);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(width, height, false);
+        renderer.domElement.style.width = '100%';
+        renderer.domElement.style.height = '100%';
+        renderer.domElement.style.display = 'block';
         renderer.shadowMap.enabled = true;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.18;
+        renderer.toneMappingExposure = 1.22;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
         const controls = new OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 0, 0);
         controls.enableDamping = true;
         controls.dampingFactor = 0.07;
         controls.minDistance = 3.2;
         controls.maxDistance = 18;
+        controls.update();
         controlsRef.current = controls;
 
         // Iluminação industrial de estúdio
+        scene.add(new THREE.AmbientLight(0xffffff, 0.55));
         scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95));
 
         const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
@@ -512,15 +519,24 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
         renderer.domElement.addEventListener('pointerdown', onPointerDown);
         renderer.domElement.addEventListener('pointerup', onPointerUp);
 
-        const onResize = () => {
+        const syncSize = () => {
             if (!container) return;
-            const w = container.clientWidth || 640;
-            const h = container.clientHeight || 440;
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            if (w < 10 || h < 10) return;
             camera.aspect = w / h;
             camera.updateProjectionMatrix();
-            renderer.setSize(w, h);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.setSize(w, h, false);
         };
-        window.addEventListener('resize', onResize);
+        window.addEventListener('resize', syncSize);
+        let resizeObserver: ResizeObserver | null = null;
+        if (typeof ResizeObserver !== 'undefined') {
+            resizeObserver = new ResizeObserver(() => syncSize());
+            resizeObserver.observe(container);
+        }
+        // Sincroniza novamente após o layout do modal assentar
+        const initialResizeTimer = window.setTimeout(syncSize, 60);
 
         let rafId = 0;
         const clock = new THREE.Clock();
@@ -571,7 +587,9 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
 
         return () => {
             cancelAnimationFrame(rafId);
-            window.removeEventListener('resize', onResize);
+            window.clearTimeout(initialResizeTimer);
+            window.removeEventListener('resize', syncSize);
+            if (resizeObserver) resizeObserver.disconnect();
             renderer.domElement.removeEventListener('pointerdown', onPointerDown);
             renderer.domElement.removeEventListener('pointerup', onPointerUp);
             controls.dispose();
@@ -581,7 +599,7 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
 
     return (
         <div className="relative w-full h-full min-h-[380px] rounded-xl overflow-hidden bg-[#09111f] border border-slate-700">
-            <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+            <div ref={mountRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
             <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-bold text-slate-300/90">
                 <span className="px-2 py-0.5 rounded bg-slate-950/75 border border-white/10">
                     🖱️ Arraste: Girar 360° • Scroll: Zoom • Clique: Selecionar Peça
