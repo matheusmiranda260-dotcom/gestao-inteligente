@@ -37,6 +37,7 @@ export interface IsgqDiameterSample {
 export interface ReceivingLaudoAttachment {
     id: string;
     name: string;
+    docKind?: 'nf' | 'certificado' | 'outro';
     storagePath: string;
     url: string;
     size?: number;

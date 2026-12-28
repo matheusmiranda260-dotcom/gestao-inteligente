@@ -716,18 +716,23 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         }
     };
 
-    const handleUploadLaudoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleUploadLaudoFile = async (
+        e: React.ChangeEvent<HTMLInputElement>,
+        docKind: 'nf' | 'certificado' | 'outro' = 'certificado'
+    ) => {
         const file = e.target.files?.[0];
         if (!file || !isgqModalRecord || !isgqDraft) return;
         setUploadingLaudo(true);
         try {
             const att = await uploadReceivingLaudo(isgqModalRecord.code, file, userName);
+            const taggedAtt = { ...att, docKind };
             setIsgqDraft((prev) =>
-                prev ? { ...prev, attachments: [...prev.attachments, att] } : prev
+                prev ? { ...prev, attachments: [...prev.attachments, taggedAtt] } : prev
             );
-            showNotification(`📎 Laudo "${file.name}" anexado com sucesso!`, 'success');
+            const label = docKind === 'nf' ? 'Nota Fiscal (NF)' : docKind === 'certificado' ? 'Certificado da Usina' : 'Anexo';
+            showNotification(`📎 ${label} "${file.name}" anexado com sucesso!`, 'success');
         } catch (err: any) {
-            showNotification(err?.message || 'Erro ao enviar laudo.', 'error');
+            showNotification(err?.message || 'Erro ao enviar documento.', 'error');
         } finally {
             setUploadingLaudo(false);
             e.target.value = '';
@@ -767,6 +772,33 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         e.preventDefault();
         if (!isgqModalRecord || !isgqDraft) return;
         setPasswordError('');
+
+        if (!isgqDraft.certificateNumber || !isgqDraft.certificateNumber.trim()) {
+            showNotification('❌ Informe o Nº do Certificado da Usina antes de finalizar!', 'warning');
+            return;
+        }
+        const certNorm = isgqDraft.certificateNumber.trim().toLowerCase();
+        const dupCertRec = Object.values(store.records).find(
+            (r) => r.id !== isgqModalRecord.id && (r.isgq?.certificateNumber || '').trim().toLowerCase() === certNorm
+        );
+        if (dupCertRec) {
+            setDuplicateAlert({
+                fieldLabel: 'Nº Certificado',
+                value: isgqDraft.certificateNumber.trim(),
+                sourceInfo: `já está cadastrado na Conferência ${dupCertRec.conferenceNumber || dupCertRec.code} (NF ${dupCertRec.nfe || '-'})`,
+            });
+            return;
+        }
+
+        const hasNfAttached = isgqDraft.attachments.some((a) => a.docKind === 'nf');
+        const hasCertAttached = isgqDraft.attachments.some((a) => a.docKind === 'certificado' || !a.docKind);
+        if (!hasNfAttached || !hasCertAttached) {
+            const missing: string[] = [];
+            if (!hasNfAttached) missing.push('Nota Fiscal (NF)');
+            if (!hasCertAttached) missing.push('Certificado da Usina');
+            showNotification(`❌ Anexe os documentos obrigatórios antes de finalizar: ${missing.join(' e ')}.`, 'warning');
+            return;
+        }
 
         if (measuringEquipments.length > 0 && !isgqDraft.equipmentId) {
             showNotification('Selecione o Equipamento de Medição (DSGQ 011) usado na conferência!', 'warning');
@@ -1758,13 +1790,20 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-0.5">Nº Certificado</label>
+                                    <label className="block text-[10px] font-black uppercase text-rose-700 mb-0.5">
+                                        Nº Certificado *
+                                    </label>
                                     <input
                                         type="text"
+                                        required
                                         value={isgqDraft.certificateNumber}
                                         onChange={(e) => setIsgqDraft({ ...isgqDraft, certificateNumber: e.target.value })}
-                                        placeholder="Nº Certif. Usina"
-                                        className="w-full px-2 py-1 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                        placeholder="Obrigatório (Nº Certif. Usina)"
+                                        className={`w-full px-2 py-1 rounded-lg border-2 text-xs font-black bg-white ${
+                                            isgqDraft.certificateNumber.trim()
+                                                ? 'border-emerald-400'
+                                                : 'border-rose-300'
+                                        }`}
                                     />
                                 </div>
                                 <div>
@@ -2150,55 +2189,125 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                 </div>
                             </div>
 
-                            {/* Anexar Laudo / Certificado da Usina */}
-                            <div className="border border-sky-200 bg-sky-50/50 rounded-xl p-3 space-y-2">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="text-xs font-black text-sky-950">
-                                        📎 Laudos / Certificados da Usina Anexados ({isgqDraft.attachments.length})
-                                    </div>
-                                    <label className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-black cursor-pointer">
-                                        {uploadingLaudo ? 'Enviando...' : '+ Anexar Laudo (PDF / Foto)'}
-                                        <input
-                                            type="file"
-                                            accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
-                                            disabled={uploadingLaudo}
-                                            onChange={handleUploadLaudoFile}
-                                            className="hidden"
-                                        />
-                                    </label>
-                                </div>
-                                {isgqDraft.attachments.length > 0 && (
-                                    <div className="flex flex-wrap gap-2">
-                                        {isgqDraft.attachments.map((att) => (
+                            {/* Anexos Obrigatórios: NF + Certificado da Usina */}
+                            {(() => {
+                                const nfAtts = isgqDraft.attachments.filter((a) => a.docKind === 'nf');
+                                const certAtts = isgqDraft.attachments.filter((a) => a.docKind === 'certificado' || !a.docKind);
+                                return (
+                                    <div className="border-2 border-sky-200 bg-sky-50/50 rounded-xl p-3 space-y-2.5">
+                                        <div className="text-xs font-black text-sky-950 uppercase">
+                                            📎 Documentos Obrigatórios para Finalizar (NF + Certificado) *
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                            {/* Slot 1: Nota Fiscal (NF) */}
                                             <div
-                                                key={att.id}
-                                                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-xs font-bold text-sky-900"
+                                                className={`p-2.5 rounded-xl border-2 bg-white space-y-1.5 ${
+                                                    nfAtts.length > 0 ? 'border-emerald-300' : 'border-rose-300'
+                                                }`}
                                             >
-                                                <a
-                                                    href={att.url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="hover:underline truncate max-w-[220px]"
-                                                >
-                                                    📄 {att.name}
-                                                </a>
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setIsgqDraft({
-                                                            ...isgqDraft,
-                                                            attachments: isgqDraft.attachments.filter((x) => x.id !== att.id),
-                                                        })
-                                                    }
-                                                    className="text-rose-600 font-black cursor-pointer"
-                                                >
-                                                    ×
-                                                </button>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="text-[11px] font-black text-slate-800">
+                                                        {nfAtts.length > 0 ? '✅' : '⚠️'} Nota Fiscal (NF) *
+                                                    </span>
+                                                    <label className="px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-[10.5px] font-black cursor-pointer">
+                                                        {uploadingLaudo ? 'Enviando...' : '+ Anexar NF'}
+                                                        <input
+                                                            type="file"
+                                                            accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                                                            disabled={uploadingLaudo}
+                                                            onChange={(e) => handleUploadLaudoFile(e, 'nf')}
+                                                            className="hidden"
+                                                        />
+                                                    </label>
+                                                </div>
+                                                {nfAtts.length > 0 ? (
+                                                    <div className="flex flex-wrap gap-1.5">
+                                                        {nfAtts.map((att) => (
+                                                            <span
+                                                                key={att.id}
+                                                                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900"
+                                                            >
+                                                                <a href={att.url} target="_blank" rel="noopener noreferrer" className="hover:underline truncate max-w-[180px]">
+                                                                    📄 {att.name}
+                                                                </a>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setIsgqDraft({
+                                                                            ...isgqDraft,
+                                                                            attachments: isgqDraft.attachments.filter((x) => x.id !== att.id),
+                                                                        })
+                                                                    }
+                                                                    className="text-rose-600 font-black cursor-pointer"
+                                                                >
+                                                                    ×
+                                                                </button>
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <div className="text-[10px] font-bold text-rose-600">
+                                                        Obrigatório anexar PDF ou foto da NF
+                                                    </div>
+                                                )}
                                             </div>
-                                        ))}
+
+                                            {/* Slot 2: Certificado da Usina */}
+                                            <div
+                                                className={`p-2.5 rounded-xl border-2 bg-white space-y-1.5 ${
+                                                    certAtts.length > 0 ? 'border-emerald-300' : 'border-rose-300'
+                                                }`}
+                                            >
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="text-[11px] font-black text-slate-800">
+                                                        {certAtts.length > 0 ? '✅' : '⚠️'} Certificado da Usina *
+                                                    </span>
+                                                    <label className="px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white text-[10.5px] font-black cursor-pointer">
+                                                        {uploadingLaudo ? 'Enviando...' : '+ Anexar Certif.'}
+                                                        <input
+                                                            type="file"
+                                                            accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                                                            disabled={uploadingLaudo}
+                                                            onChange={(e) => handleUploadLaudoFile(e, 'certificado')}
+                                                            className="hidden"
+                                                        />
+                                                    </label>
+                                                </div>
+                                                {certAtts.length > 0 ? (
+                                                    <div className="flex flex-wrap gap-1.5">
+                                                        {certAtts.map((att) => (
+                                                            <span
+                                                                key={att.id}
+                                                                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900"
+                                                            >
+                                                                <a href={att.url} target="_blank" rel="noopener noreferrer" className="hover:underline truncate max-w-[180px]">
+                                                                    📜 {att.name}
+                                                                </a>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setIsgqDraft({
+                                                                            ...isgqDraft,
+                                                                            attachments: isgqDraft.attachments.filter((x) => x.id !== att.id),
+                                                                        })
+                                                                    }
+                                                                    className="text-rose-600 font-black cursor-pointer"
+                                                                >
+                                                                    ×
+                                                                </button>
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <div className="text-[10px] font-bold text-rose-600">
+                                                        Obrigatório anexar PDF ou foto do Certificado
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
                                     </div>
-                                )}
-                            </div>
+                                );
+                            })()}
 
                             {/* Confirmação com Senha para Entrada Oficial no Estoque */}
                             <div className="bg-emerald-50 border-2 border-emerald-300 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
