@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient';
 import AdminTransferRow from './AdminTransferRow';
 import AdminReceivingRow from './AdminReceivingRow';
 import AdminRequestsRow from './AdminRequestsRow';
+import { MalhaGridSvg, TrefilaCoilSvg, TrelicaTrussSvg } from './AdminLaneIcons';
 import {
     DefaultMalhaGauges,
     DefaultTrelicaGauges,
@@ -730,12 +731,12 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
             icon: string;
             alwaysShow: boolean;
         }[] = [
-            { name: 'Trefila 1', sector: 'Trefila', gradient: 'from-[#1B3B59] to-[#2F6487]', icon: '⚙️', alwaysShow: true },
-            { name: 'Trefila 2', sector: 'Trefila', gradient: 'from-[#0F4C75] to-[#3282B8]', icon: '⚙️', alwaysShow: false },
-            { name: 'Treliça 1', sector: 'Treliça', gradient: 'from-[#6366F1] to-[#A855F7]', icon: '🏗️', alwaysShow: true },
-            { name: 'Treliça 2', sector: 'Treliça', gradient: 'from-[#3B82F6] to-[#6366F1]', icon: '🏗️', alwaysShow: true },
-            { name: 'Malha 1', sector: 'Malha', gradient: 'from-[#EC4899] to-[#F97316]', icon: '▦', alwaysShow: true },
-            { name: 'Malha 2', sector: 'Malha', gradient: 'from-[#DB2777] to-[#EA580C]', icon: '▦', alwaysShow: false },
+            { name: 'Trefila 1', sector: 'Trefila', gradient: 'from-[#0369A1] via-[#0284C7] to-[#0EA5E9]', icon: 'trefila', alwaysShow: true },
+            { name: 'Trefila 2', sector: 'Trefila', gradient: 'from-[#075985] via-[#0369A1] to-[#0284C7]', icon: 'trefila', alwaysShow: false },
+            { name: 'Treliça 1', sector: 'Treliça', gradient: 'from-[#1D4ED8] via-[#2563EB] to-[#3B82F6]', icon: 'trelica', alwaysShow: true },
+            { name: 'Treliça 2', sector: 'Treliça', gradient: 'from-[#1E293B] via-[#334155] to-[#475569]', icon: 'trelica', alwaysShow: true },
+            { name: 'Malha 1', sector: 'Malha', gradient: 'from-[#C2410C] via-[#EA580C] to-[#F97316]', icon: 'malha', alwaysShow: true },
+            { name: 'Malha 2', sector: 'Malha', gradient: 'from-[#9A3412] via-[#C2410C] to-[#EA580C]', icon: 'malha', alwaysShow: false },
         ];
 
         const activeMachineNames = new Set(
@@ -922,19 +923,19 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                             title: 'Abertura / Recebimento',
                             subtitle: '1. Receb. → 2. Criar OP',
                             emoji: '📩',
-                            headerClass: 'bg-sky-700 text-white',
-                            cellBg: 'bg-sky-50/35',
-                            cardAccent: 'border-l-4 border-l-sky-600',
-                            emptyText: 'Sem OP em abertura',
+                            headerClass: 'bg-[#0056D2] text-white',
+                            cellBg: 'bg-slate-50/45',
+                            cardAccent: 'border-l-4 border-l-[#0056D2]',
+                            emptyText: 'Sem atividades',
                         },
                         {
                             phase: 'producao',
                             title: 'Em Andamento / Produção',
                             subtitle: '3. Fila → 4. Operando',
                             emoji: '⚙️',
-                            headerClass: 'bg-indigo-700 text-white',
-                            cellBg: 'bg-indigo-50/35',
-                            cardAccent: 'border-l-4 border-l-indigo-600',
+                            headerClass: 'bg-[#1E293B] text-white',
+                            cellBg: 'bg-slate-50/25',
+                            cardAccent: 'border-l-4 border-l-[#4F46E5]',
                             emptyText: 'Máquina livre',
                         },
                         {
@@ -942,20 +943,20 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                             title: 'Fechamento ADM / Qualidade',
                             subtitle: 'Planilha • Merco • PCP • Baixa • ISGQ',
                             emoji: '📊',
-                            headerClass: 'bg-amber-500 text-slate-950',
-                            cellBg: 'bg-amber-50/40',
-                            cardAccent: 'border-l-4 border-l-amber-500',
-                            emptyText: 'Sem fechamento',
+                            headerClass: 'bg-[#EA580C] text-white',
+                            cellBg: 'bg-orange-50/25',
+                            cardAccent: 'border-l-4 border-l-[#EA580C]',
+                            emptyText: 'Sem fechamentos',
                         },
                         {
                             phase: 'concluido',
                             title: 'Zeradas / Concluídas',
                             subtitle: 'Arquivadas e Finalizadas',
                             emoji: '✅',
-                            headerClass: 'bg-emerald-700 text-white',
+                            headerClass: 'bg-[#15803D] text-white',
                             cellBg: 'bg-emerald-50/35',
-                            cardAccent: 'border-l-4 border-l-emerald-600',
-                            emptyText: 'Nenhuma zerada',
+                            cardAccent: 'border-l-4 border-l-[#15803D]',
+                            emptyText: 'Nenhuma concluída',
                         },
                     ];
 
@@ -1023,35 +1024,39 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
 
                                             return (
                                                 <div key={lane.name} className={`grid items-stretch ${hasNoOpAlert ? 'ring-2 ring-inset ring-rose-500' : ''}`} style={gridColsStyle}>
-                                                    {/* Bloco Colorido Fixo da Máquina (Compacto) */}
+                                                    {/* Bloco Colorido Fixo da Máquina (Sofisticado com Ilustração Vetorial) */}
                                                     <div
-                                                        className={`bg-gradient-to-br ${hasNoOpAlert ? 'from-rose-700 to-red-600' : lane.gradient} text-white p-2 flex flex-col justify-between gap-1 border-r border-slate-200`}
+                                                        className={`bg-gradient-to-br ${hasNoOpAlert ? 'from-red-700 via-red-600 to-orange-600' : lane.gradient} text-white p-2 flex flex-col justify-between gap-1 border-r border-slate-200 relative overflow-hidden`}
                                                     >
-                                                        <div className="flex items-start justify-between gap-1">
-                                                            <div className="min-w-0">
-                                                                <div className="text-xs font-black tracking-tight uppercase leading-tight">
-                                                                    {lane.name}
-                                                                </div>
-                                                                <div className="text-[9.5px] font-semibold text-white/90 mt-0.5">
-                                                                    {hasNoOpAlert ? (
-                                                                        <span className="font-black text-amber-200 animate-pulse">
-                                                                            🚨 {isOperating ? 'SEM PRÓX. OP' : 'SEM OP'}
-                                                                        </span>
-                                                                    ) : (
-                                                                        <>
-                                                                            {activeCount} {activeCount === 1 ? 'OP' : 'OPs'} •{' '}
-                                                                            {isOperating ? 'Operando' : activeCount > 0 ? 'Ativa' : 'Livre'}
-                                                                        </>
-                                                                    )}
-                                                                </div>
+                                                        <div>
+                                                            <div className="text-[11.5px] font-black tracking-wide uppercase leading-tight">
+                                                                {lane.name}
                                                             </div>
-                                                            <span className="text-sm opacity-85 shrink-0">{hasNoOpAlert ? '🚨' : lane.icon}</span>
+                                                            <div className="text-[9.5px] font-semibold text-white/85 mt-0.5">
+                                                                {hasNoOpAlert ? (
+                                                                    <span className="font-black text-amber-200 animate-pulse">
+                                                                        🚨 {isOperating ? 'SEM PRÓX. OP' : 'SEM OP'}
+                                                                    </span>
+                                                                ) : (
+                                                                    <>
+                                                                        {activeCount} {activeCount === 1 ? 'OP' : 'OPs'} •{' '}
+                                                                        {isOperating ? 'Operando' : activeCount > 0 ? 'Ativa' : 'Livre'}
+                                                                    </>
+                                                                )}
+                                                            </div>
                                                         </div>
+
+                                                        <div className="flex items-center justify-center py-0.5 text-white/90">
+                                                            {lane.icon === 'trefila' && <TrefilaCoilSvg className="w-12 h-7" />}
+                                                            {lane.icon === 'trelica' && <TrelicaTrussSvg className="w-14 h-7" />}
+                                                            {lane.icon === 'malha' && <MalhaGridSvg className="w-12 h-7" />}
+                                                        </div>
+
                                                         <div className="flex flex-col gap-1">
                                                             <button
                                                                 type="button"
                                                                 onClick={() => openNewModalForMachine(lane.sector, lane.name)}
-                                                                className="w-full py-0.5 px-1.5 rounded bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center"
+                                                                className="w-full py-0.5 px-1.5 rounded-md bg-black/20 hover:bg-black/30 border border-white/20 text-white text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center"
                                                             >
                                                                 + Receber OP
                                                             </button>
@@ -1059,13 +1064,13 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleToggleNoOpAlert(lane.name, isOperating)}
-                                                                    className={`w-full py-0.5 px-1.5 rounded text-[8.5px] font-black uppercase tracking-wide transition cursor-pointer text-center ${
+                                                                    className={`w-full py-0.5 px-1.5 rounded-md text-[8.5px] font-black uppercase tracking-wide transition cursor-pointer text-center ${
                                                                         hasNoOpAlert
-                                                                            ? 'bg-white text-rose-700 hover:bg-rose-50 shadow-sm'
-                                                                            : 'bg-rose-500/90 hover:bg-rose-500 text-white border border-rose-300/60'
+                                                                            ? 'bg-white text-red-700 hover:bg-red-50 shadow-sm'
+                                                                            : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
                                                                     }`}
                                                                 >
-                                                                    {hasNoOpAlert ? '✓ Tirar Alerta' : '🚨 Sem OP'}
+                                                                    {hasNoOpAlert ? '✓ Tirar Alerta' : '⚠ Sem OP'}
                                                                 </button>
                                                             )}
                                                         </div>

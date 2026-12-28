@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabaseClient';
+import { ReceivingDockSvg } from './AdminLaneIcons';
 import type { ConferenceData, StockGauge, StockItem, User } from '../types';
 import type { AdminProcessPhase } from '../services/adminProcessService';
 import { getSgqFileUrl, loadSgqDocuments } from '../services/sgqService';
@@ -58,17 +59,17 @@ const STAGE_TO_PHASE: Record<ReceivingStageId, AdminProcessPhase> = {
 };
 
 const PHASE_CELL_BG: Record<AdminProcessPhase, string> = {
-    abertura: 'bg-sky-50/35',
-    producao: 'bg-indigo-50/35',
-    fechamento: 'bg-amber-50/40',
+    abertura: 'bg-slate-50/45',
+    producao: 'bg-slate-50/25',
+    fechamento: 'bg-orange-50/25',
     concluido: 'bg-emerald-50/35',
 };
 
 const PHASE_CARD_ACCENT: Record<AdminProcessPhase, string> = {
-    abertura: 'border-l-4 border-l-sky-600',
-    producao: 'border-l-4 border-l-indigo-600',
-    fechamento: 'border-l-4 border-l-amber-500',
-    concluido: 'border-l-4 border-l-emerald-600',
+    abertura: 'border-l-4 border-l-[#0056D2]',
+    producao: 'border-l-4 border-l-[#6D28D9]',
+    fechamento: 'border-l-4 border-l-[#EA580C]',
+    concluido: 'border-l-4 border-l-[#15803D]',
 };
 
 const TIMER_STAGE_META: Record<
@@ -945,23 +946,23 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         <>
             {/* Linha Fixa: 📥 ENTRADA MATÉRIA-PRIMA alinhada com as 4 colunas do Processos ADM */}
             <div className="grid items-stretch" style={gridColsStyle}>
-                {/* Bloco Colorido Fixo à Esquerda */}
-                <div className="bg-gradient-to-br from-amber-600 via-orange-600 to-amber-700 text-white p-2 flex flex-col justify-between gap-1 border-r border-slate-200">
-                    <div className="flex items-start justify-between gap-1">
-                        <div className="min-w-0">
-                            <div className="text-xs font-black tracking-tight uppercase leading-tight">
-                                ENTRADA M.P.
-                            </div>
-                            <div className="text-[9.5px] font-semibold text-white/90 mt-0.5">
-                                {activeCount} {activeCount === 1 ? 'em andamento' : 'em andamento'}
-                            </div>
+                {/* Bloco Colorido Fixo à Esquerda — Roxo Profundo + Recebimento SVG */}
+                <div className="bg-gradient-to-br from-[#5B21B6] via-[#6D28D9] to-[#7C3AED] text-white p-2 flex flex-col justify-between gap-1 border-r border-slate-200">
+                    <div>
+                        <div className="text-[11px] font-black tracking-wide uppercase leading-tight">
+                            ENTRADA M.P.
                         </div>
-                        <span className="text-sm opacity-90 shrink-0">📥</span>
+                        <div className="text-[9.5px] font-semibold text-white/85 mt-0.5">
+                            {activeCount} em andamento
+                        </div>
+                    </div>
+                    <div className="flex items-center justify-center py-0.5 text-white/95">
+                        <ReceivingDockSvg className="w-11 h-7" />
                     </div>
                     <button
                         type="button"
                         onClick={openNewReceivingModal}
-                        className="w-full py-0.5 px-1.5 rounded bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center"
+                        className="w-full py-0.5 px-1.5 rounded-md bg-black/20 hover:bg-black/30 border border-white/20 text-white text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center"
                     >
                         + Nova Entrada
                     </button>

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabaseClient';
+import { TransferTruckSvg } from './AdminLaneIcons';
 import type { StockItem, User } from '../types';
 import type { AdminProcessPhase } from '../services/adminProcessService';
 import {
@@ -46,17 +47,17 @@ const PHASE_TO_TRANSFER_STAGE: Record<AdminProcessPhase, TransferStageId> = {
 };
 
 const PHASE_CELL_BG: Record<AdminProcessPhase, string> = {
-    abertura: 'bg-sky-50/35',
-    producao: 'bg-indigo-50/35',
-    fechamento: 'bg-amber-50/40',
+    abertura: 'bg-slate-50/45',
+    producao: 'bg-slate-50/25',
+    fechamento: 'bg-orange-50/25',
     concluido: 'bg-emerald-50/35',
 };
 
 const PHASE_CARD_ACCENT: Record<AdminProcessPhase, string> = {
-    abertura: 'border-l-4 border-l-sky-600',
-    producao: 'border-l-4 border-l-indigo-600',
-    fechamento: 'border-l-4 border-l-amber-500',
-    concluido: 'border-l-4 border-l-emerald-600',
+    abertura: 'border-l-4 border-l-[#0056D2]',
+    producao: 'border-l-4 border-l-[#059669]',
+    fechamento: 'border-l-4 border-l-[#EA580C]',
+    concluido: 'border-l-4 border-l-[#15803D]',
 };
 
 const normalizeMatCategory = (raw?: string): TransferMaterialCategory | null => {
@@ -574,24 +575,24 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
         <>
             {/* Linha Fixa: 🚛 TRANSFERÊNCIAS alinhada com as 4 colunas do Processos ADM */}
             <div className="grid items-stretch" style={gridColsStyle}>
-                {/* Bloco Colorido Fixo à Esquerda */}
-                <div className="bg-gradient-to-br from-teal-700 via-emerald-700 to-cyan-800 text-white p-2 flex flex-col justify-between gap-1 border-r border-slate-200">
-                    <div className="flex items-start justify-between gap-1">
-                        <div className="min-w-0">
-                            <div className="text-xs font-black tracking-tight uppercase leading-tight">
-                                TRANSFERÊNCIAS
-                            </div>
-                            <div className="text-[9.5px] font-semibold text-white/90 mt-0.5">
-                                {activeCount} {activeCount === 1 ? 'ativa' : 'ativas'} •{' '}
-                                {inTransitCount > 0 ? 'Em Trânsito' : activeCount > 0 ? 'Separando' : 'Livre'}
-                            </div>
+                {/* Bloco Colorido Fixo à Esquerda — Verde Esmeralda + Caminhão SVG */}
+                <div className="bg-gradient-to-br from-[#047857] via-[#059669] to-[#10B981] text-white p-2 flex flex-col justify-between gap-1 border-r border-slate-200">
+                    <div>
+                        <div className="text-[11px] font-black tracking-wide uppercase leading-tight">
+                            TRANSFERÊNCIAS
                         </div>
-                        <span className="text-sm opacity-90 shrink-0">🚛</span>
+                        <div className="text-[9.5px] font-semibold text-white/85 mt-0.5">
+                            {activeCount} {activeCount === 1 ? 'ativa' : 'ativas'} •{' '}
+                            {inTransitCount > 0 ? 'Em Trânsito' : activeCount > 0 ? 'Separando' : 'Livre'}
+                        </div>
+                    </div>
+                    <div className="flex items-center justify-center py-0.5 text-white/95">
+                        <TransferTruckSvg className="w-12 h-7" />
                     </div>
                     <button
                         type="button"
                         onClick={openCreateWizard}
-                        className="w-full py-0.5 px-1.5 rounded bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center"
+                        className="w-full py-0.5 px-1.5 rounded-md bg-black/20 hover:bg-black/30 border border-white/20 text-white text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center"
                     >
                         + Nova Transf.
                     </button>
