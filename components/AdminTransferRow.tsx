@@ -353,6 +353,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                 bitolaOrModel: s.description || `${s.materialType} ${s.bitola || ''}`.trim(),
                 productCode: s.productCode,
                 weightKg: Number(s.remainingQuantity ?? s.initialQuantity ?? s.weight ?? 0),
+                quantityPcs: Number(s.quantity || 0) > 0 ? Number(s.quantity) : undefined,
                 runNumber: s.runNumber,
             }));
 
@@ -506,7 +507,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
         );
 
         if (andPrint) {
-            printTransferRomaneio(updatedOrder, newTrip);
+            printTransferRomaneio(updatedOrder, newTrip, stock);
         }
     };
 
@@ -680,7 +681,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={() => printTransferRomaneio(order)}
+                                        onClick={() => printTransferRomaneio(order, undefined, stock)}
                                         className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
                                         title={`Imprimir Ordem Mãe ${order.code}`}
                                     >
@@ -1456,7 +1457,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                 <button
                                     type="button"
                                     onClick={() => {
-                                        printTransferRomaneio(createdMotherModal);
+                                        printTransferRomaneio(createdMotherModal, undefined, stock);
                                         setCreatedMotherModal(null);
                                     }}
                                     className="w-full py-2.5 px-4 rounded-xl bg-[#0F3F5C] hover:bg-[#145374] text-white font-black text-xs shadow-md cursor-pointer"
@@ -1707,7 +1708,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                 </div>
                                 <button
                                     type="button"
-                                    onClick={() => printTransferRomaneio(detailOrder)}
+                                    onClick={() => printTransferRomaneio(detailOrder, undefined, stock)}
                                     className="px-3 py-1.5 rounded-lg bg-[#0F3F5C] hover:bg-[#145374] text-white text-xs font-black cursor-pointer"
                                 >
                                     🖨️ Imprimir Ordem Mãe ({detailOrder.code})
@@ -1742,7 +1743,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                             </div>
                                             <button
                                                 type="button"
-                                                onClick={() => printTransferRomaneio(detailOrder, trip)}
+                                                onClick={() => printTransferRomaneio(detailOrder, trip, stock)}
                                                 className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-teal-100 border border-teal-300 text-teal-900 text-[11px] font-black cursor-pointer"
                                             >
                                                 🖨️ Imprimir Parcial
