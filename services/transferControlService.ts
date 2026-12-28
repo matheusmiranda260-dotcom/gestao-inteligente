@@ -142,7 +142,8 @@ export const saveTransferControlStore = async (store: TransferControlStore): Pro
 };
 
 /**
- * Abre janela de impressão A4 profissional para Transferência Mãe (TRF-001) ou Viagem Parcial (TRF-001-01).
+ * Abre janela de impressão A4 no padrão oficial "REQUISIÇÃO INTERNA — TRANSFERÊNCIA DE MATERIAL"
+ * (Grupo Ita Aços) + lista completa dos lotes selecionados para Mãe (TRF-001) ou Parcial (TRF-001-01).
  */
 export const printTransferRomaneio = (
     order: TransferMotherOrder,
@@ -161,20 +162,47 @@ export const printTransferRomaneio = (
         .filter((it) => !it.shippedInTripCode)
         .reduce((sum, it) => sum + Number(it.weightKg || 0), 0);
 
-    const dateBr = trip
-        ? `${trip.date.split('-').reverse().join('/')} às ${trip.time}`
-        : new Date(order.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    // Agrupa materiais por Código + Descrição para exibir no campo MATERIAL da ficha oficial
+    const groupedMap = new Map<string, { label: string; count: number; weight: number }>();
+    itemsToPrint.forEach((it) => {
+        const key = `${it.materialType}|${it.productCode || ''}|${it.bitolaOrModel}`;
+        const label = `${it.productCode ? `[${it.productCode}] ` : ''}${it.bitolaOrModel || it.materialType}`;
+        const cur = groupedMap.get(key) || { label, count: 0, weight: 0 };
+        cur.count += 1;
+        cur.weight += Number(it.weightKg || 0);
+        groupedMap.set(key, cur);
+    });
+    const materialSummaryHtml = Array.from(groupedMap.values())
+        .map((g) => `<div>${g.label} <span style="font-size:11px;color:#475569;font-weight:700;">(${g.count} ${g.count === 1 ? 'lote' : 'lotes'} • ${Math.round(g.weight).toLocaleString('pt-BR')} kg)</span></div>`)
+        .join('');
+
+    const formatShortBrDate = (isoOrYmd: string) => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(isoOrYmd)) {
+            const [y, m, d] = isoOrYmd.split('-');
+            return `${d}/${m}/${y.slice(-2)}`;
+        }
+        const dt = new Date(isoOrYmd);
+        if (isNaN(dt.getTime())) return isoOrYmd;
+        const dd = String(dt.getDate()).padStart(2, '0');
+        const mm = String(dt.getMonth() + 1).padStart(2, '0');
+        const yy = String(dt.getFullYear()).slice(-2);
+        return `${dd}/${mm}/${yy}`;
+    };
+
+    const dateDisplay = trip
+        ? `${formatShortBrDate(trip.date)} às ${trip.time}`
+        : formatShortBrDate(order.createdAt);
 
     const rowsHtml = itemsToPrint
         .map(
             (it, idx) => `
             <tr>
                 <td style="text-align:center;font-weight:700;">${idx + 1}</td>
-                <td style="font-weight:800;">${it.lotNumber || '-'}</td>
-                <td>${it.materialType}</td>
-                <td>${it.productCode ? `[${it.productCode}] ` : ''}${it.bitolaOrModel}</td>
-                <td style="text-align:right;font-weight:800;">${Math.round(it.weightKg || 0).toLocaleString('pt-BR')} kg</td>
-                <td style="text-align:center;font-size:11px;">${it.shippedInTripCode || 'Aguardando'}</td>
+                <td style="font-weight:900;color:#002060;">${it.lotNumber || '-'}</td>
+                <td style="font-weight:700;">${it.materialType}</td>
+                <td>${it.productCode ? `<strong>[${it.productCode}]</strong> ` : ''}${it.bitolaOrModel}</td>
+                <td style="text-align:right;font-weight:900;">${Math.round(it.weightKg || 0).toLocaleString('pt-BR')} kg</td>
+                <td style="text-align:center;font-size:11px;font-weight:700;">${it.shippedInTripCode || (isPartial ? docCode : 'Aguardando')}</td>
             </tr>
         `
         )
@@ -184,108 +212,142 @@ export const printTransferRomaneio = (
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
-<title>Romaneio ${docCode} — Grupo Ita Aços</title>
+<title>Requisição Interna ${docCode} — Grupo Ita Aços</title>
 <style>
   @page { size: A4 portrait; margin: 10mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 12px; }
-  .header { display: flex; align-items: center; justify-content: space-between; border: 2px solid #002060; border-radius: 8px; overflow: hidden; margin-bottom: 14px; }
-  .logo-box { padding: 10px 14px; background: #fff; border-right: 2px solid #002060; }
-  .logo-box img { height: 48px; object-fit: contain; display: block; }
-  .title-box { flex: 1; text-align: center; padding: 8px 12px; }
-  .title-box h1 { margin: 0; font-size: 18px; color: #002060; text-transform: uppercase; letter-spacing: 0.5px; }
-  .title-box p { margin: 3px 0 0; font-size: 11px; color: #475569; font-weight: 700; }
-  .code-box { background: #002060; color: #fff; padding: 10px 16px; text-align: center; min-width: 150px; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #002060; margin: 0; padding: 8px; }
+  .sheet { border: 2px solid #002060; border-radius: 10px; padding: 14px; background: #fff; }
+  .header { display: flex; align-items: center; justify-content: space-between; border: 2px solid #002060; margin-bottom: 12px; }
+  .logo-box { padding: 8px 16px; background: #fff; border-right: 2px solid #002060; display: flex; align-items: center; }
+  .logo-box img { height: 50px; object-fit: contain; display: block; }
+  .title-box { flex: 1; text-align: center; padding: 8px 10px; }
+  .title-box h1 { margin: 0; font-size: 20px; color: #002060; font-weight: 900; letter-spacing: 0.4px; }
+  .title-box p { margin: 3px 0 0; font-size: 13px; color: #002060; font-weight: 800; letter-spacing: 0.3px; }
+  .code-box { background: #002060; color: #fff; padding: 10px 14px; text-align: center; min-width: 138px; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
   .code-box .lbl { font-size: 9px; text-transform: uppercase; opacity: 0.85; font-weight: 700; }
-  .code-box .val { font-size: 20px; font-weight: 900; margin-top: 2px; }
-  .meta-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
-  .meta-card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 10px; background: #f8fafc; }
-  .meta-card .k { font-size: 9px; text-transform: uppercase; color: #64748b; font-weight: 800; }
-  .meta-card .v { font-size: 12px; font-weight: 800; color: #0f172a; margin-top: 2px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12px; }
-  th { background: #002060; color: #fff; padding: 7px 8px; text-transform: uppercase; font-size: 10px; border: 1px solid #002060; text-align: left; }
-  td { padding: 6px 8px; border: 1px solid #cbd5e1; }
-  tr:nth-child(even) td { background: #f8fafc; }
-  .totals { display: flex; justify-content: space-between; align-items: stretch; gap: 10px; margin-bottom: 18px; }
-  .total-box { flex: 1; border: 2px solid #002060; border-radius: 8px; padding: 10px 14px; background: #eff6ff; }
-  .total-box .k { font-size: 10px; text-transform: uppercase; color: #1e3a8a; font-weight: 800; }
-  .total-box .v { font-size: 18px; font-weight: 900; color: #002060; margin-top: 2px; }
-  .notes { border: 1px dashed #94a3b8; border-radius: 6px; padding: 8px 10px; font-size: 11px; margin-bottom: 24px; background: #fffbeb; }
-  .signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 32px; text-align: center; font-size: 11px; }
-  .sign-line { border-top: 1px solid #334155; padding-top: 5px; font-weight: 700; color: #334155; }
+  .code-box .val { font-size: 19px; font-weight: 900; margin-top: 2px; }
+
+  .ficha-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+  .ficha-table td { border: 1.5px solid #002060; padding: 9px 12px; vertical-align: middle; }
+  .ficha-table .lbl-col { width: 36%; text-align: center; font-weight: 900; font-size: 12px; color: #002060; text-transform: uppercase; background: #f8fafc; }
+  .ficha-table .val-col { width: 64%; text-align: center; font-weight: 900; font-size: 14px; color: #0f172a; }
+  .sign-space { height: 34px; color: #94a3b8; font-style: italic; font-weight: 600; font-size: 12px; }
+
+  .section-title { background: #002060; color: #fff; padding: 6px 10px; font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; display: flex; justify-content: space-between; align-items: center; }
+  .lots-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 11.5px; color: #0f172a; }
+  .lots-table th { background: #e2e8f0; color: #002060; padding: 6px 8px; text-transform: uppercase; font-size: 10px; font-weight: 900; border: 1px solid #94a3b8; text-align: left; }
+  .lots-table td { padding: 5px 8px; border: 1px solid #cbd5e1; }
+  .lots-table tr:nth-child(even) td { background: #f8fafc; }
+
+  .footer-bar { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; }
+  .foot-box { flex: 1; border: 1.5px solid #002060; border-radius: 6px; padding: 7px 10px; background: #eff6ff; }
+  .foot-box .k { font-size: 9px; font-weight: 900; text-transform: uppercase; color: #1e3a8a; }
+  .foot-box .v { font-size: 14px; font-weight: 900; color: #002060; margin-top: 2px; }
+  .notes { border: 1px dashed #64748b; border-radius: 6px; padding: 7px 10px; font-size: 11px; color: #0f172a; margin-top: 10px; background: #fffbeb; }
 </style>
 </head>
 <body>
-  <div class="header">
-    <div class="logo-box"><img src="${window.location.origin}/ita-acos-logo.png" alt="Ita Aços" /></div>
-    <div class="title-box">
-      <h1>${isPartial ? 'Romaneio de Transporte Parcial' : 'Ordem de Transferência de Material'}</h1>
-      <p>${isPartial ? `Referente à Transferência Mãe ${order.code} • Viagem #${trip?.tripNumber}` : 'Controle Geral de Transferência (Mãe) • Estoque Baixado no MSM'}</p>
+  <div class="sheet">
+    <div class="header">
+      <div class="logo-box"><img src="${window.location.origin}/ita-acos-logo.png" alt="Grupo Ita Aços" /></div>
+      <div class="title-box">
+        <h1>REQUISIÇÃO INTERNA</h1>
+        <p>${isPartial ? `TRANSFERÊNCIA DE MATERIAL • PARCIAL #${trip?.tripNumber}` : 'TRANSFERÊNCIA DE MATERIAL'}</p>
+      </div>
+      <div class="code-box">
+        <div class="lbl">${isPartial ? 'Viagem Parcial' : 'Nº Transferência'}</div>
+        <div class="val">${docCode}</div>
+      </div>
     </div>
-    <div class="code-box">
-      <div class="lbl">${isPartial ? 'Viagem Parcial' : 'Código Mãe'}</div>
-      <div class="val">${docCode}</div>
-    </div>
-  </div>
 
-  <div class="meta-grid">
-    <div class="meta-card"><div class="k">Destino / Filial</div><div class="v">${order.destination}</div></div>
-    <div class="meta-card"><div class="k">Data / Hora</div><div class="v">${dateBr}</div></div>
-    <div class="meta-card"><div class="k">Responsável ADM</div><div class="v">${trip ? trip.createdBy : order.createdBy}</div></div>
-    ${
-        trip
-            ? `<div class="meta-card"><div class="k">Caminhão / Placa</div><div class="v">${trip.truckPlate || '-'}</div></div>
-               <div class="meta-card"><div class="k">Motorista</div><div class="v">${trip.driverName || '-'}</div></div>
-               <div class="meta-card"><div class="k">NF / Romaneio</div><div class="v">${trip.invoiceNumber || '-'}</div></div>`
-            : `<div class="meta-card"><div class="k">Categoria</div><div class="v">${order.materialCategory}</div></div>
-               <div class="meta-card"><div class="k">Total de Lotes (Mãe)</div><div class="v">${order.items.length} lote(s)</div></div>
-               <div class="meta-card"><div class="k">Status Estoque</div><div class="v">${order.stockDeducted ? 'Baixado no MSM' : 'Pendente'}</div></div>`
-    }
-  </div>
-
-  <table>
-    <thead>
+    <table class="ficha-table">
       <tr>
-        <th style="width:36px;text-align:center;">#</th>
-        <th style="width:110px;">Lote</th>
-        <th style="width:105px;">Material</th>
-        <th>Bitola / Modelo / Código</th>
-        <th style="width:105px;text-align:right;">Peso (kg)</th>
-        <th style="width:105px;text-align:center;">Viagem</th>
+        <td class="lbl-col">MATERIAL:</td>
+        <td class="val-col" style="font-size:13px;line-height:1.35;">${materialSummaryHtml}</td>
       </tr>
-    </thead>
-    <tbody>
-      ${rowsHtml}
-    </tbody>
-  </table>
+      <tr>
+        <td class="lbl-col">QUANTIDADE:</td>
+        <td class="val-col">${itemsToPrint.length} ${itemsToPrint.length === 1 ? 'lote' : 'lotes'}</td>
+      </tr>
+      <tr>
+        <td class="lbl-col">PESO:</td>
+        <td class="val-col" style="font-size:16px;color:#002060;">${Math.round(totalWeight).toLocaleString('pt-BR')} kg</td>
+      </tr>
+      <tr>
+        <td class="lbl-col">SETOR SAÍDA:</td>
+        <td class="val-col">LAMINAÇÃO E TREFILAÇÃO</td>
+      </tr>
+      <tr>
+        <td class="lbl-col">SETOR ENTRADA:</td>
+        <td class="val-col" style="color:#002060;font-size:15px;">${order.destination}</td>
+      </tr>
+      ${
+          trip
+              ? `<tr>
+                   <td class="lbl-col">TRANSPORTE / VIAGEM:</td>
+                   <td class="val-col" style="font-size:12px;">
+                     Caminhão: ${trip.truckPlate || '-'} &nbsp;•&nbsp; Motorista: ${trip.driverName || '-'}${trip.invoiceNumber ? ` &nbsp;•&nbsp; NF: ${trip.invoiceNumber}` : ''}
+                   </td>
+                 </tr>`
+              : ''
+      }
+      <tr>
+        <td class="lbl-col">ASSINATURA RESPONSÁVEL:<br/>SETOR LAMINAÇÃO E TREFILAÇÃO:</td>
+        <td class="val-col sign-space">Assinatura...</td>
+      </tr>
+      <tr>
+        <td class="lbl-col">ASSINATURA RESPONSÁVEL:<br/>SETOR ${order.destination.toUpperCase()}:</td>
+        <td class="val-col sign-space">Assinatura...</td>
+      </tr>
+      <tr>
+        <td class="lbl-col">DATA DA<br/>TRANSFERÊNCIA DE MATERIAL</td>
+        <td class="val-col" style="font-size:16px;color:#002060;">${dateDisplay}</td>
+      </tr>
+    </table>
 
-  <div class="totals">
-    <div class="total-box">
-      <div class="k">${isPartial ? 'Nesta Viagem' : 'Total da Transferência'}</div>
-      <div class="v">${itemsToPrint.length} lote(s) • ${Math.round(totalWeight).toLocaleString('pt-BR')} kg</div>
+    <div class="section-title">
+      <span>LISTA DE LOTES SELECIONADOS (${docCode})</span>
+      <span>RESPONSÁVEL ADM: ${(trip ? trip.createdBy : order.createdBy).toUpperCase()}</span>
     </div>
-    <div class="total-box" style="background:#f8fafc;border-color:#475569;">
-      <div class="k" style="color:#475569;">Saldo Restante da Mãe (${order.code})</div>
-      <div class="v" style="color:#0f172a;">${remainingCount} lote(s) • ${Math.round(remainingWeight).toLocaleString('pt-BR')} kg</div>
+    <table class="lots-table">
+      <thead>
+        <tr>
+          <th style="width:32px;text-align:center;">#</th>
+          <th style="width:110px;">Nº do Lote</th>
+          <th style="width:100px;">Material</th>
+          <th>Código / Descrição / Modelo</th>
+          <th style="width:95px;text-align:right;">Peso (kg)</th>
+          <th style="width:95px;text-align:center;">Viagem</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+      </tbody>
+    </table>
+
+    <div class="footer-bar">
+      <div class="foot-box">
+        <div class="k">${isPartial ? 'Total Carregado Nesta Viagem' : 'Total Geral da Transferência'}</div>
+        <div class="v">${itemsToPrint.length} lote(s) • ${Math.round(totalWeight).toLocaleString('pt-BR')} kg</div>
+      </div>
+      <div class="foot-box" style="background:#f8fafc;border-color:#475569;">
+        <div class="k" style="color:#475569;">Saldo Restante da Ordem Mãe (${order.code})</div>
+        <div class="v" style="color:#0f172a;">${remainingCount} lote(s) • ${Math.round(remainingWeight).toLocaleString('pt-BR')} kg</div>
+      </div>
     </div>
-  </div>
 
-  ${
-      (trip?.notes || order.notes)
-          ? `<div class="notes"><strong>Observações:</strong> ${trip?.notes || order.notes}</div>`
-          : ''
-  }
-
-  <div class="signs">
-    <div class="sign-line">Expedição / Responsável</div>
-    <div class="sign-line">Motorista (${trip?.driverName || '___________________'})</div>
-    <div class="sign-line">Recebimento / Conferência</div>
+    ${
+        (trip?.notes || order.notes)
+            ? `<div class="notes"><strong>Observações:</strong> ${trip?.notes || order.notes}</div>`
+            : ''
+    }
   </div>
 
   <script>window.onload = () => { window.print(); };</script>
 </body>
 </html>`;
 
-    const win = window.open('', '_blank', 'width=900,height=750');
+    const win = window.open('', '_blank', 'width=900,height=800');
     if (win) {
         win.document.open();
         win.document.write(html);

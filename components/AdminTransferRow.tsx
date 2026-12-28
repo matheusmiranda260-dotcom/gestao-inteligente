@@ -82,13 +82,18 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
     const [store, setStore] = useState<TransferControlStore>(getDefaultTransferStore);
     const [queueIdxByPhase, setQueueIdxByPhase] = useState<Record<string, number>>({});
 
-    // Modal: Nova Transferência Mãe
+    // Modal: Nova Transferência Mãe (Wizard Dinâmico Passo a Passo)
     const [isCreateOpen, setIsCreateOpen] = useState(false);
-    const [destInput, setDestInput] = useState('');
-    const [matFilter, setMatFilter] = useState<'Todos' | TransferMaterialCategory>('CA-60');
+    const [wizardStep, setWizardStep] = useState<'sector' | 'material' | 'model' | 'lots' | 'ask_more' | 'confirm'>('sector');
+    const [sectorChoice, setSectorChoice] = useState<'' | 'CA-50' | 'COLUNA' | 'OUTROS'>('');
+    const [customSectorInput, setCustomSectorInput] = useState('');
+    const [selectedMaterial, setSelectedMaterial] = useState<TransferMaterialCategory | null>(null);
+    const [selectedModelKey, setSelectedModelKey] = useState<string | null>(null);
+    const [modelSearch, setModelSearch] = useState('');
     const [lotSearch, setLotSearch] = useState('');
     const [selectedStockIds, setSelectedStockIds] = useState<Set<string>>(new Set());
     const [manualItems, setManualItems] = useState<TransferItemLine[]>([]);
+    const [showManualAdder, setShowManualAdder] = useState(false);
     const [manualMat, setManualMat] = useState<TransferMaterialCategory>('Treliça');
     const [manualDesc, setManualDesc] = useState('');
     const [manualWeight, setManualWeight] = useState('');
@@ -161,29 +166,116 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
     const activeCount = allOrders.filter((o) => o.stage !== 'concluido').length;
     const inTransitCount = allOrders.filter((o) => o.stage === 'em_transporte').length;
 
-    // Lotes disponíveis na Gestão de Lotes para CA-60, Fio Máquina, Treliça e Malha
-    const availableStockLots = useMemo(() => {
-        const q = lotSearch.trim().toLowerCase();
-        return stock
-            .filter((s) => {
-                if (!s || !s.internalLot) return false;
-                const cat = normalizeMatCategory(s.materialType);
-                if (!cat) return false;
-                const st = String(s.status || '').toLowerCase();
-                if (st.includes('consumido') || st.includes('transferido') || st.includes('sucata') || st.includes('finalizado')) {
-                    return false;
-                }
-                const rem = Number(s.remainingQuantity ?? s.initialQuantity ?? s.weight ?? 0);
-                if (rem <= 0) return false;
-                if (matFilter !== 'Todos' && cat !== matFilter) return false;
-                if (q) {
-                    const hay = `${s.internalLot} ${s.bitola || ''} ${s.productCode || ''} ${s.description || ''} ${s.runNumber || ''}`.toLowerCase();
-                    return hay.includes(q);
-                }
-                return true;
+    const resolvedDestination =
+        sectorChoice === 'OUTROS' ? customSectorInput.trim() : sectorChoice;
+
+    const openCreateWizard = () => {
+        setWizardStep('sector');
+        setSectorChoice('');
+        setCustomSectorInput('');
+        setSelectedMaterial(null);
+        setSelectedModelKey(null);
+        setModelSearch('');
+        setLotSearch('');
+        setSelectedStockIds(new Set());
+        setManualItems([]);
+        setShowManualAdder(false);
+        setManualDesc('');
+        setManualWeight('');
+        setCreateNotes('');
+        setConfirmPassword('');
+        setPasswordError('');
+        setIsCreateOpen(true);
+    };
+
+    // Todos os lotes disponíveis na Gestão de Lotes (CA-60, Fio Máquina, Treliça, Malha)
+    const allAvailableLots = useMemo(() => {
+        return stock.filter((s) => {
+            if (!s || !s.internalLot) return false;
+            const cat = normalizeMatCategory(s.materialType);
+            if (!cat) return false;
+            const st = String(s.status || '').toLowerCase();
+            if (st.includes('consumido') || st.includes('transferido') || st.includes('sucata') || st.includes('finalizado')) {
+                return false;
+            }
+            const rem = Number(s.remainingQuantity ?? s.initialQuantity ?? s.weight ?? 0);
+            return rem > 0;
+        });
+    }, [stock]);
+
+    const materialLotCounts = useMemo(() => {
+        const counts: Record<TransferMaterialCategory, number> = {
+            'Fio Máquina': 0,
+            'CA-60': 0,
+            'Treliça': 0,
+            'Malha': 0,
+        };
+        allAvailableLots.forEach((s) => {
+            const cat = normalizeMatCategory(s.materialType);
+            if (cat) counts[cat] += 1;
+        });
+        return counts;
+    }, [allAvailableLots]);
+
+    // Agrupamento de modelos (Cód. + Descrição) para o material selecionado
+    const modelsForSelectedMaterial = useMemo(() => {
+        if (!selectedMaterial) return [];
+        const map = new Map<
+            string,
+            {
+                key: string;
+                productCode: string;
+                description: string;
+                bitola: string;
+                lots: StockItem[];
+                totalWeight: number;
+                selectedCount: number;
+            }
+        >();
+
+        allAvailableLots.forEach((s) => {
+            if (normalizeMatCategory(s.materialType) !== selectedMaterial) return;
+            const code = String(s.productCode || '').trim();
+            const desc = String(s.description || `${s.materialType} ${s.bitola || ''}`).trim();
+            const bitola = String(s.bitola || '').trim();
+            const key = `${code}||${desc}`;
+            const cur = map.get(key) || {
+                key,
+                productCode: code,
+                description: desc,
+                bitola,
+                lots: [],
+                totalWeight: 0,
+                selectedCount: 0,
+            };
+            cur.lots.push(s);
+            cur.totalWeight += Number(s.remainingQuantity ?? s.initialQuantity ?? s.weight ?? 0);
+            if (selectedStockIds.has(s.id)) cur.selectedCount += 1;
+            map.set(key, cur);
+        });
+
+        const q = modelSearch.trim().toLowerCase();
+        return Array.from(map.values())
+            .filter((m) => {
+                if (!q) return true;
+                return `${m.productCode} ${m.description} ${m.bitola}`.toLowerCase().includes(q);
             })
-            .slice(0, 120);
-    }, [stock, matFilter, lotSearch]);
+            .sort((a, b) => b.lots.length - a.lots.length);
+    }, [allAvailableLots, selectedMaterial, selectedStockIds, modelSearch]);
+
+    const activeModelGroup = useMemo(
+        () => modelsForSelectedMaterial.find((m) => m.key === selectedModelKey) || null,
+        [modelsForSelectedMaterial, selectedModelKey]
+    );
+
+    const lotsForSelectedModel = useMemo(() => {
+        if (!activeModelGroup) return [];
+        const q = lotSearch.trim().toLowerCase();
+        return activeModelGroup.lots.filter((s) => {
+            if (!q) return true;
+            return `${s.internalLot} ${s.runNumber || ''} ${s.bitola || ''}`.toLowerCase().includes(q);
+        });
+    }, [activeModelGroup, lotSearch]);
 
     const selectedStockItemsList = useMemo(
         () => stock.filter((s) => selectedStockIds.has(s.id)),
@@ -202,28 +294,33 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
             showNotification('Informe a descrição/modelo e o peso (kg) do item.', 'warning');
             return;
         }
+        const matToUse = selectedMaterial || manualMat;
         const item: TransferItemLine = {
             id: `manual:${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            lotNumber: `${manualMat.slice(0, 3).toUpperCase()}-${manualItems.length + 1}`,
-            materialType: manualMat,
+            lotNumber: `${matToUse.slice(0, 3).toUpperCase()}-${manualItems.length + 1}`,
+            materialType: matToUse,
             bitolaOrModel: manualDesc.trim(),
             weightKg: Number(manualWeight),
         };
         setManualItems((prev) => [...prev, item]);
         setManualDesc('');
         setManualWeight('');
+        setShowManualAdder(false);
+        setWizardStep('ask_more');
     };
 
     const handleCreateTransferMother = async (e: React.FormEvent) => {
         e.preventDefault();
         setPasswordError('');
 
-        if (!destInput.trim()) {
-            showNotification('Informe o destino / filial da transferência.', 'warning');
+        if (!resolvedDestination) {
+            showNotification('Selecione o setor de entrada da transferência.', 'warning');
+            setWizardStep('sector');
             return;
         }
         if (previewTotalItemsCount === 0) {
             showNotification('Selecione pelo menos 1 lote ou adicione 1 item para transferir.', 'warning');
+            setWizardStep('material');
             return;
         }
 
@@ -269,7 +366,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
             if (stockIdsToDeduct.length > 0 && onDeductTransferStock) {
                 await onDeductTransferStock({
                     transferCode: code,
-                    destination: destInput.trim(),
+                    destination: resolvedDestination,
                     stockItemIds: stockIdsToDeduct,
                     performedBy: userName,
                 });
@@ -280,7 +377,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                 id: `trf:${Date.now()}`,
                 code,
                 sequenceNumber: seq,
-                destination: destInput.trim(),
+                destination: resolvedDestination,
                 materialCategory: category,
                 notes: createNotes.trim() || undefined,
                 items: allLines,
@@ -296,7 +393,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                         at: nowIso,
                         by: userName,
                         action: `Transferência Mãe ${code} criada`,
-                        note: `Destino: ${destInput.trim()} • ${allLines.length} lote(s) • ${Math.round(previewTotalWeightKg).toLocaleString('pt-BR')} kg (estoque baixado com senha)`,
+                        note: `Setor Entrada: ${resolvedDestination} • ${allLines.length} lote(s) • ${Math.round(previewTotalWeightKg).toLocaleString('pt-BR')} kg (estoque baixado com senha)`,
                     },
                 ],
             };
@@ -312,11 +409,6 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
 
             // Reset modal e abre confirmação para imprimir Mãe
             setIsCreateOpen(false);
-            setDestInput('');
-            setSelectedStockIds(new Set());
-            setManualItems([]);
-            setCreateNotes('');
-            setConfirmPassword('');
             setCreatedMotherModal(newOrder);
             showNotification(
                 `✅ Transferência ${code} criada e ${stockIdsToDeduct.length} lote(s) baixado(s) do estoque!`,
@@ -487,11 +579,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                     </div>
                     <button
                         type="button"
-                        onClick={() => {
-                            setConfirmPassword('');
-                            setPasswordError('');
-                            setIsCreateOpen(true);
-                        }}
+                        onClick={openCreateWizard}
                         className="w-full py-0.5 px-1.5 rounded bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center"
                     >
                         + Nova Transf.
@@ -662,14 +750,16 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                 })}
             </div>
 
-            {/* MODAL 1: CRIAR NOVA TRANSFERÊNCIA MÃE (TRF-XXX) + BAIXA IMEDIATA COM SENHA */}
+            {/* MODAL 1: WIZARD DINÂMICO DE NOVA TRANSFERÊNCIA (1. Setor → 2. Material → 3. Modelo → 4. Lotes → Mais? → 5. Confirmar) */}
             {isCreateOpen && (
                 <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
                     <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
-                        <div className="bg-gradient-to-r from-teal-700 to-emerald-700 text-white px-5 py-4 flex items-center justify-between shrink-0">
+                        {/* Cabeçalho */}
+                        <div className="bg-gradient-to-r from-[#0A2A3D] via-teal-800 to-emerald-700 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
                             <div>
-                                <div className="text-[10px] font-black uppercase tracking-wider text-teal-100">
-                                    Ordem de Transferência (Mãe) • Próximo Código: {formatMotherCode(store.nextSequence)}
+                                <div className="text-[10px] font-black uppercase tracking-wider text-teal-200">
+                                    Requisição Interna • Código: {formatMotherCode(store.nextSequence)}
+                                    {resolvedDestination ? ` • Para: ${resolvedDestination}` : ''}
                                 </div>
                                 <h2 className="text-lg font-black !text-white">
                                     🚛 Nova Transferência de Material
@@ -684,89 +774,392 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                             </button>
                         </div>
 
-                        <form onSubmit={handleCreateTransferMother} className="p-5 overflow-y-auto space-y-4 flex-1">
-                            {/* Alerta obrigatório de baixa imediata */}
-                            <div className="bg-rose-50 border-2 border-rose-300 rounded-xl p-3 text-xs text-rose-950 flex items-start gap-2.5">
-                                <span className="text-lg shrink-0">⚠️</span>
-                                <div>
-                                    <div className="font-black uppercase">
-                                        ATENÇÃO: Baixa Imediata no Estoque na Criação!
+                        {/* Barra de Etapas do Wizard */}
+                        <div className="bg-slate-100 border-b border-slate-200 px-4 py-2 flex items-center justify-between gap-1 overflow-x-auto shrink-0">
+                            {[
+                                { id: 'sector', num: '1', label: 'Setor' },
+                                { id: 'material', num: '2', label: 'Material' },
+                                { id: 'model', num: '3', label: 'Modelo' },
+                                { id: 'lots', num: '4', label: 'Lotes' },
+                                { id: 'confirm', num: '5', label: 'Gerar Doc.' },
+                            ].map((st) => {
+                                const isCurrent =
+                                    wizardStep === st.id ||
+                                    (wizardStep === 'ask_more' && st.id === 'lots');
+                                const canJump =
+                                    st.id === 'sector' ||
+                                    (st.id === 'material' && Boolean(resolvedDestination)) ||
+                                    (st.id === 'model' && Boolean(resolvedDestination && selectedMaterial)) ||
+                                    (st.id === 'lots' && Boolean(resolvedDestination && selectedMaterial && selectedModelKey)) ||
+                                    (st.id === 'confirm' && Boolean(resolvedDestination && previewTotalItemsCount > 0));
+                                return (
+                                    <button
+                                        key={st.id}
+                                        type="button"
+                                        disabled={!canJump}
+                                        onClick={() => canJump && setWizardStep(st.id as any)}
+                                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-black transition shrink-0 ${
+                                            isCurrent
+                                                ? 'bg-teal-700 text-white shadow-sm'
+                                                : canJump
+                                                    ? 'bg-white text-slate-700 hover:bg-teal-50 border border-slate-200 cursor-pointer'
+                                                    : 'bg-slate-200/60 text-slate-400 cursor-not-allowed'
+                                        }`}
+                                    >
+                                        <span className="w-4 h-4 rounded-full bg-black/15 flex items-center justify-center text-[10px]">
+                                            {st.num}
+                                        </span>
+                                        <span>{st.label}</span>
+                                    </button>
+                                );
+                            })}
+                            {previewTotalItemsCount > 0 && (
+                                <span className="ml-auto px-2.5 py-1 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-black shrink-0">
+                                    📦 {previewTotalItemsCount} {previewTotalItemsCount === 1 ? 'lote' : 'lotes'} • {Math.round(previewTotalWeightKg).toLocaleString('pt-BR')} kg
+                                </span>
+                            )}
+                        </div>
+
+                        <div className="p-5 overflow-y-auto space-y-4 flex-1">
+                            {/* PASSO 1: PARA QUAL SETOR? */}
+                            {wizardStep === 'sector' && (
+                                <div className="space-y-4">
+                                    <div>
+                                        <div className="text-xs font-black uppercase text-teal-800">
+                                            Etapa 1 de 5 • Setor de Entrada
+                                        </div>
+                                        <h3 className="text-base font-black text-slate-900 mt-0.5">
+                                            Para qual setor será feita a transferência?
+                                        </h3>
+                                        <p className="text-xs text-slate-500 font-semibold mt-0.5">
+                                            Setor de saída padrão: <strong className="text-slate-700">LAMINAÇÃO E TREFILAÇÃO</strong>
+                                        </p>
                                     </div>
-                                    <p className="mt-0.5 font-semibold text-rose-900/90">
-                                        Ao confirmar esta transferência (<strong>{formatMotherCode(store.nextSequence)}</strong>), todos os lotes selecionados abaixo serão <strong>baixados imediatamente da Gestão de Lotes</strong> (status: Transferido). Depois você controla o carregamento parcial por viagem ({formatMotherCode(store.nextSequence)}-01, -02...) até zerar!
-                                    </p>
-                                </div>
-                            </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
-                                        Destino / Filial / Cliente *
-                                    </label>
-                                    <input
-                                        type="text"
-                                        required
-                                        value={destInput}
-                                        onChange={(e) => setDestInput(e.target.value)}
-                                        placeholder="Ex: Filial Sorocaba / Obra Centro / Galpão 2"
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-teal-500"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
-                                        Observação (Opcional)
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={createNotes}
-                                        onChange={(e) => setCreateNotes(e.target.value)}
-                                        placeholder="Ex: Entregar em 2 caminhões..."
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500"
-                                    />
-                                </div>
-                            </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        {([
+                                            { id: 'CA-50', emoji: '🏗️', desc: 'Setor CA-50' },
+                                            { id: 'COLUNA', emoji: '🏛️', desc: 'Setor Coluna' },
+                                            { id: 'OUTROS', emoji: '📦', desc: 'Informar outro setor/destino' },
+                                        ] as const).map((opt) => {
+                                            const active = sectorChoice === opt.id;
+                                            return (
+                                                <button
+                                                    key={opt.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSectorChoice(opt.id);
+                                                        if (opt.id !== 'OUTROS') {
+                                                            setWizardStep('material');
+                                                        }
+                                                    }}
+                                                    className={`p-4 rounded-2xl border-2 text-left transition cursor-pointer flex flex-col gap-1.5 ${
+                                                        active
+                                                            ? 'border-teal-600 bg-teal-50 shadow-md'
+                                                            : 'border-slate-200 bg-white hover:border-teal-400 hover:bg-teal-50/40'
+                                                    }`}
+                                                >
+                                                    <span className="text-2xl">{opt.emoji}</span>
+                                                    <span className="text-base font-black text-slate-900">{opt.id}</span>
+                                                    <span className="text-[11px] font-semibold text-slate-500">{opt.desc}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
 
-                            {/* Seletor de Lotes do Estoque (CA-60, Fio Máquina, Treliça, Malha) */}
-                            <div className="border border-slate-200 rounded-xl overflow-hidden">
-                                <div className="bg-slate-100 p-2.5 flex flex-wrap items-center justify-between gap-2">
-                                    <div className="flex flex-wrap items-center gap-1">
-                                        {(['CA-60', 'Fio Máquina', 'Treliça', 'Malha', 'Todos'] as const).map((m) => (
+                                    {sectorChoice === 'OUTROS' && (
+                                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                                            <label className="block text-[11px] font-black uppercase text-slate-600">
+                                                Digite o Setor / Destino *
+                                            </label>
+                                            <input
+                                                type="text"
+                                                autoFocus
+                                                value={customSectorInput}
+                                                onChange={(e) => setCustomSectorInput(e.target.value)}
+                                                placeholder="Ex: Filial Sorocaba, Estribo, Obra Centro, Expedição..."
+                                                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                                            />
+                                            <div className="flex justify-end">
+                                                <button
+                                                    type="button"
+                                                    disabled={!customSectorInput.trim()}
+                                                    onClick={() => setWizardStep('material')}
+                                                    className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-xs font-black cursor-pointer"
+                                                >
+                                                    Avançar para Material ›
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* PASSO 2: QUAL MATERIAL? */}
+                            {wizardStep === 'material' && (
+                                <div className="space-y-4">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div>
+                                            <div className="text-xs font-black uppercase text-teal-800">
+                                                Etapa 2 de 5 • Escolha o Material
+                                            </div>
+                                            <h3 className="text-base font-black text-slate-900 mt-0.5">
+                                                Qual material você vai transferir para <span className="text-teal-700">{resolvedDestination}</span>?
+                                            </h3>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setWizardStep('sector')}
+                                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black cursor-pointer"
+                                        >
+                                            ← Setor
+                                        </button>
+                                    </div>
+
+                                    {previewTotalItemsCount > 0 && (
+                                        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center justify-between gap-2">
+                                            <div className="text-xs font-black text-emerald-950">
+                                                ✅ Já selecionados nesta transferência: {previewTotalItemsCount} lote(s) • {Math.round(previewTotalWeightKg).toLocaleString('pt-BR')} kg
+                                            </div>
                                             <button
-                                                key={m}
                                                 type="button"
-                                                onClick={() => setMatFilter(m)}
-                                                className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer ${
-                                                    matFilter === m
-                                                        ? 'bg-teal-700 text-white'
-                                                        : 'bg-white text-slate-600 hover:bg-slate-200'
-                                                }`}
+                                                onClick={() => setWizardStep('confirm')}
+                                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer shrink-0"
                                             >
-                                                {m}
+                                                Ir p/ Finalizar ›
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    <div className="grid grid-cols-2 gap-3">
+                                        {([
+                                            { id: 'Fio Máquina', emoji: '🧵', color: 'hover:border-sky-400 hover:bg-sky-50/40' },
+                                            { id: 'CA-60', emoji: '🔩', color: 'hover:border-teal-400 hover:bg-teal-50/40' },
+                                            { id: 'Treliça', emoji: '📐', color: 'hover:border-indigo-400 hover:bg-indigo-50/40' },
+                                            { id: 'Malha', emoji: '🔲', color: 'hover:border-purple-400 hover:bg-purple-50/40' },
+                                        ] as const).map((m) => (
+                                            <button
+                                                key={m.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedMaterial(m.id);
+                                                    setSelectedModelKey(null);
+                                                    setModelSearch('');
+                                                    setShowManualAdder(false);
+                                                    setWizardStep('model');
+                                                }}
+                                                className={`p-4 rounded-2xl border-2 border-slate-200 bg-white text-left transition cursor-pointer flex items-center justify-between gap-2 ${m.color}`}
+                                            >
+                                                <div className="flex items-center gap-3">
+                                                    <span className="text-2xl">{m.emoji}</span>
+                                                    <div>
+                                                        <div className="text-sm font-black text-slate-900">{m.id}</div>
+                                                        <div className="text-[11px] font-semibold text-slate-500">
+                                                            {materialLotCounts[m.id]} {materialLotCounts[m.id] === 1 ? 'lote disponível' : 'lotes disponíveis'}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <span className="text-slate-400 font-black text-lg">›</span>
                                             </button>
                                         ))}
                                     </div>
-                                    <input
-                                        type="text"
-                                        value={lotSearch}
-                                        onChange={(e) => setLotSearch(e.target.value)}
-                                        placeholder="Buscar lote, bitola ou cód..."
-                                        className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold bg-white w-full sm:w-48"
-                                    />
                                 </div>
+                            )}
 
-                                <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 bg-white">
-                                    {availableStockLots.length === 0 ? (
-                                        <div className="p-4 text-center text-xs font-semibold text-slate-400">
-                                            Nenhum lote disponível em estoque para este filtro. (Você pode adicionar itens manuais abaixo para Treliça/Malha!)
+                            {/* PASSO 3: QUAL MODELO (CÓD. + DESCRIÇÃO)? */}
+                            {wizardStep === 'model' && selectedMaterial && (
+                                <div className="space-y-3">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div>
+                                            <div className="text-xs font-black uppercase text-teal-800">
+                                                Etapa 3 de 5 • {selectedMaterial}
+                                            </div>
+                                            <h3 className="text-base font-black text-slate-900 mt-0.5">
+                                                Selecione o Modelo / Código de {selectedMaterial}:
+                                            </h3>
                                         </div>
-                                    ) : (
-                                        availableStockLots.map((s) => {
+                                        <button
+                                            type="button"
+                                            onClick={() => setWizardStep('material')}
+                                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black cursor-pointer"
+                                        >
+                                            ← Materiais
+                                        </button>
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            type="text"
+                                            value={modelSearch}
+                                            onChange={(e) => setModelSearch(e.target.value)}
+                                            placeholder="Buscar por código, bitola ou descrição..."
+                                            className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setManualMat(selectedMaterial);
+                                                setShowManualAdder((v) => !v);
+                                            }}
+                                            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-black cursor-pointer shrink-0"
+                                        >
+                                            + Item Avulso
+                                        </button>
+                                    </div>
+
+                                    {showManualAdder && (
+                                        <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3 space-y-2">
+                                            <div className="text-[11px] font-black uppercase text-indigo-900">
+                                                Adicionar {selectedMaterial} Avulso (sem lote individual na Gestão de Lotes)
+                                            </div>
+                                            <div className="flex flex-wrap gap-2">
+                                                <input
+                                                    type="text"
+                                                    value={manualDesc}
+                                                    onChange={(e) => setManualDesc(e.target.value)}
+                                                    placeholder="Ex: TRELIÇA H12 PESADA 6M (4734 peças)"
+                                                    className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-indigo-300 text-xs font-bold bg-white"
+                                                />
+                                                <input
+                                                    type="number"
+                                                    value={manualWeight}
+                                                    onChange={(e) => setManualWeight(e.target.value)}
+                                                    placeholder="Peso (kg)"
+                                                    className="w-28 px-3 py-2 rounded-lg border border-indigo-300 text-xs font-bold bg-white"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={handleAddManualItem}
+                                                    className="px-4 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-black cursor-pointer"
+                                                >
+                                                    + Incluir
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                                        {modelsForSelectedMaterial.length === 0 ? (
+                                            <div className="p-6 text-center rounded-xl border border-dashed border-slate-300 text-xs font-semibold text-slate-500">
+                                                Nenhum lote cadastrado disponível para <strong>{selectedMaterial}</strong>. Use o botão <strong>"+ Item Avulso"</strong> acima se quiser lançar manualmente.
+                                            </div>
+                                        ) : (
+                                            modelsForSelectedMaterial.map((m) => (
+                                                <button
+                                                    key={m.key}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSelectedModelKey(m.key);
+                                                        setLotSearch('');
+                                                        setWizardStep('lots');
+                                                    }}
+                                                    className={`w-full p-3 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-3 ${
+                                                        m.selectedCount > 0
+                                                            ? 'border-teal-500 bg-teal-50/70'
+                                                            : 'border-slate-200 bg-white hover:border-teal-400 hover:bg-slate-50'
+                                                    }`}
+                                                >
+                                                    <div className="min-w-0">
+                                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                                            {m.productCode && (
+                                                                <span className="px-2 py-0.5 rounded bg-[#0A2A3D] text-white text-[10px] font-black">
+                                                                    Cód {m.productCode}
+                                                                </span>
+                                                            )}
+                                                            <span className="text-xs font-black text-slate-900">
+                                                                {m.description}
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-[11px] font-semibold text-slate-500 mt-1">
+                                                            {m.lots.length} {m.lots.length === 1 ? 'lote disponível' : 'lotes disponíveis'} •{' '}
+                                                            <strong className="text-slate-700">
+                                                                {Math.round(m.totalWeight).toLocaleString('pt-BR')} kg
+                                                            </strong>
+                                                            {m.selectedCount > 0 && (
+                                                                <span className="ml-2 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                                                                    ✓ {m.selectedCount} já marcado(s)
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <span className="text-teal-700 font-black text-sm shrink-0">
+                                                        Escolher Lotes ›
+                                                    </span>
+                                                </button>
+                                            ))
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* PASSO 4: SELECIONAR LOTES DO MODELO */}
+                            {wizardStep === 'lots' && activeModelGroup && (
+                                <div className="space-y-3">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div>
+                                            <div className="text-xs font-black uppercase text-teal-800">
+                                                Etapa 4 de 5 • Selecionar Lotes
+                                            </div>
+                                            <h3 className="text-sm font-black text-slate-900 mt-0.5">
+                                                {activeModelGroup.productCode ? `[Cód ${activeModelGroup.productCode}] ` : ''}
+                                                {activeModelGroup.description}
+                                            </h3>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setWizardStep('model')}
+                                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black cursor-pointer"
+                                        >
+                                            ← Modelos
+                                        </button>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200">
+                                        <input
+                                            type="text"
+                                            value={lotSearch}
+                                            onChange={(e) => setLotSearch(e.target.value)}
+                                            placeholder="Buscar nº do lote ou corrida..."
+                                            className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                        />
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedStockIds((prev) => {
+                                                        const next = new Set(prev);
+                                                        lotsForSelectedModel.forEach((l) => next.add(l.id));
+                                                        return next;
+                                                    });
+                                                }}
+                                                className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-black cursor-pointer"
+                                            >
+                                                ✓ Marcar Todos ({lotsForSelectedModel.length})
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedStockIds((prev) => {
+                                                        const next = new Set(prev);
+                                                        lotsForSelectedModel.forEach((l) => next.delete(l.id));
+                                                        return next;
+                                                    });
+                                                }}
+                                                className="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-black cursor-pointer"
+                                            >
+                                                Limpar
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl bg-white">
+                                        {lotsForSelectedModel.map((s) => {
                                             const checked = selectedStockIds.has(s.id);
                                             const w = Number(s.remainingQuantity ?? s.initialQuantity ?? s.weight ?? 0);
                                             return (
                                                 <label
                                                     key={s.id}
-                                                    className={`flex items-center justify-between gap-2 px-3 py-2 text-xs cursor-pointer transition ${
+                                                    className={`flex items-center justify-between gap-2 px-3 py-2.5 text-xs cursor-pointer transition ${
                                                         checked ? 'bg-teal-50' : 'hover:bg-slate-50'
                                                     }`}
                                                 >
@@ -785,22 +1178,14 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                                             className="w-4 h-4 accent-teal-600"
                                                         />
                                                         <div className="min-w-0">
-                                                            <div className="font-black text-slate-800 truncate">
-                                                                Lote {s.internalLot}{' '}
-                                                                <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
-                                                                    {s.materialType} {s.bitola || ''}
-                                                                </span>
-                                                                {s.productCode && (
-                                                                    <span className="ml-1 text-[10px] text-teal-700 font-black">
-                                                                        Cód {s.productCode}
+                                                            <div className="font-black text-slate-900">
+                                                                Lote {s.internalLot}
+                                                                {s.runNumber && (
+                                                                    <span className="ml-2 text-[10px] font-semibold text-slate-500">
+                                                                        Corrida: {s.runNumber}
                                                                     </span>
                                                                 )}
                                                             </div>
-                                                            {s.description && (
-                                                                <div className="text-[10px] text-slate-500 truncate">
-                                                                    {s.description}
-                                                                </div>
-                                                            )}
                                                         </div>
                                                     </div>
                                                     <span className="font-black text-slate-800 shrink-0">
@@ -808,133 +1193,250 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                                     </span>
                                                 </label>
                                             );
-                                        })
-                                    )}
-                                </div>
-
-                                {/* Adicionar item avulso (ex.: Treliça ou Malha sem lote individual) */}
-                                <div className="bg-slate-50 border-t border-slate-200 p-2.5 space-y-2">
-                                    <div className="text-[10px] font-black uppercase text-slate-500">
-                                        + Adicionar Item Avulso (ex.: Pacotes de Treliça / Malha):
+                                        })}
                                     </div>
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <select
-                                            value={manualMat}
-                                            onChange={(e) => setManualMat(e.target.value as TransferMaterialCategory)}
-                                            className="px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
-                                        >
-                                            <option value="Treliça">Treliça</option>
-                                            <option value="Malha">Malha</option>
-                                            <option value="CA-60">CA-60</option>
-                                            <option value="Fio Máquina">Fio Máquina</option>
-                                        </select>
-                                        <input
-                                            type="text"
-                                            value={manualDesc}
-                                            onChange={(e) => setManualDesc(e.target.value)}
-                                            placeholder="Ex: ET12 LEVE 12m (200 pçs) / Malha Q61..."
-                                            className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
-                                        />
-                                        <input
-                                            type="number"
-                                            value={manualWeight}
-                                            onChange={(e) => setManualWeight(e.target.value)}
-                                            placeholder="Peso (kg)"
-                                            className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
-                                        />
+
+                                    <div className="flex items-center justify-between pt-1">
+                                        <span className="text-xs font-bold text-slate-600">
+                                            Marcados neste modelo:{' '}
+                                            <strong className="text-teal-800">{activeModelGroup.selectedCount} lote(s)</strong>
+                                        </span>
                                         <button
                                             type="button"
-                                            onClick={handleAddManualItem}
-                                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-black cursor-pointer"
+                                            disabled={previewTotalItemsCount === 0}
+                                            onClick={() => setWizardStep('ask_more')}
+                                            className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-xs font-black shadow-md cursor-pointer"
                                         >
-                                            + Add
+                                            Confirmar Lotes Selecionados ›
                                         </button>
                                     </div>
-                                    {manualItems.length > 0 && (
-                                        <div className="flex flex-wrap gap-1.5 pt-1">
+                                </div>
+                            )}
+
+                            {/* PASSO 4B: DESEJA TRANSFERIR MAIS ALGUM OUTRO MATERIAL? */}
+                            {wizardStep === 'ask_more' && (
+                                <div className="space-y-4">
+                                    <div className="bg-teal-50 border-2 border-teal-300 rounded-2xl p-4 text-center space-y-2">
+                                        <div className="text-2xl">📦</div>
+                                        <h3 className="text-base font-black text-teal-950">
+                                            Deseja transferir mais algum outro material ou modelo nesta mesma transferência?
+                                        </h3>
+                                        <p className="text-xs font-semibold text-teal-800">
+                                            Até agora você selecionou <strong>{previewTotalItemsCount} lote(s)</strong> totalizando{' '}
+                                            <strong>{Math.round(previewTotalWeightKg).toLocaleString('pt-BR')} kg</strong> para{' '}
+                                            <strong>{resolvedDestination}</strong>.
+                                        </p>
+                                        <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedMaterial(null);
+                                                    setSelectedModelKey(null);
+                                                    setWizardStep('material');
+                                                }}
+                                                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-white hover:bg-teal-100 border-2 border-teal-600 text-teal-900 text-xs font-black cursor-pointer"
+                                            >
+                                                ➕ Sim, adicionar outro material / modelo
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setWizardStep('confirm')}
+                                                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-black shadow-md cursor-pointer"
+                                            >
+                                                ✅ Não, avançar e gerar documento ›
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Lista resumida dos lotes já selecionados */}
+                                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                                        <div className="bg-slate-100 px-3 py-2 text-[11px] font-black uppercase text-slate-700">
+                                            Lotes / Itens já incluídos na {formatMotherCode(store.nextSequence)} ({previewTotalItemsCount})
+                                        </div>
+                                        <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 bg-white">
+                                            {selectedStockItemsList.map((s) => (
+                                                <div key={s.id} className="px-3 py-2 flex items-center justify-between text-xs">
+                                                    <div className="truncate">
+                                                        <strong className="text-slate-900">Lote {s.internalLot}</strong>{' '}
+                                                        <span className="text-slate-500">
+                                                            • {s.materialType} {s.productCode ? `[${s.productCode}] ` : ''}{s.description || s.bitola}
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        <span className="font-black text-slate-800">
+                                                            {Math.round(Number(s.remainingQuantity ?? s.initialQuantity ?? s.weight ?? 0)).toLocaleString('pt-BR')} kg
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setSelectedStockIds((prev) => {
+                                                                    const next = new Set(prev);
+                                                                    next.delete(s.id);
+                                                                    return next;
+                                                                });
+                                                            }}
+                                                            className="text-rose-600 hover:text-rose-800 font-black px-1 cursor-pointer"
+                                                            title="Remover lote"
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ))}
                                             {manualItems.map((m) => (
-                                                <span
-                                                    key={m.id}
-                                                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-bold"
-                                                >
-                                                    {m.materialType}: {m.bitolaOrModel} ({Math.round(m.weightKg)} kg)
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setManualItems((prev) => prev.filter((x) => x.id !== m.id))}
-                                                        className="text-rose-600 font-black cursor-pointer"
-                                                    >
-                                                        ×
-                                                    </button>
-                                                </span>
+                                                <div key={m.id} className="px-3 py-2 flex items-center justify-between text-xs bg-indigo-50/40">
+                                                    <div className="truncate">
+                                                        <strong className="text-indigo-900">{m.lotNumber}</strong>{' '}
+                                                        <span className="text-slate-600">• {m.materialType}: {m.bitolaOrModel}</span>
+                                                    </div>
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        <span className="font-black text-slate-800">
+                                                            {Math.round(m.weightKg).toLocaleString('pt-BR')} kg
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setManualItems((prev) => prev.filter((x) => x.id !== m.id))}
+                                                            className="text-rose-600 hover:text-rose-800 font-black px-1 cursor-pointer"
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    </div>
+                                                </div>
                                             ))}
                                         </div>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Resumo Selecionado + Senha */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center bg-teal-50/70 border border-teal-200 rounded-xl p-3">
-                                <div>
-                                    <div className="text-[10px] font-black uppercase text-teal-800">
-                                        Resumo da Transferência {formatMotherCode(store.nextSequence)}
-                                    </div>
-                                    <div className="text-sm font-black text-teal-950 mt-0.5">
-                                        {previewTotalItemsCount} {previewTotalItemsCount === 1 ? 'lote/item' : 'lotes/itens'} •{' '}
-                                        {Math.round(previewTotalWeightKg).toLocaleString('pt-BR')} kg
                                     </div>
                                 </div>
-                                <div>
-                                    <label className="block text-[10px] font-black uppercase text-slate-700 mb-1">
-                                        🔐 Senha do usuário ({userName}) p/ baixar estoque *
-                                    </label>
-                                    <input
-                                        type="password"
-                                        required
-                                        value={confirmPassword}
-                                        onChange={(e) => {
-                                            setConfirmPassword(e.target.value);
-                                            if (passwordError) setPasswordError('');
-                                        }}
-                                        placeholder="Digite sua senha de login..."
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                                    />
-                                    {passwordError && (
-                                        <div className="text-[11px] font-black text-rose-600 mt-1">❌ {passwordError}</div>
-                                    )}
-                                </div>
-                            </div>
+                            )}
 
-                            <div className="flex items-center justify-end gap-2 pt-1">
-                                <button
-                                    type="button"
-                                    disabled={isSubmitting}
-                                    onClick={() => setIsCreateOpen(false)}
-                                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black cursor-pointer"
-                                >
-                                    Cancelar
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={isSubmitting || previewTotalItemsCount === 0}
-                                    className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-xs font-black shadow-md cursor-pointer"
-                                >
-                                    {isSubmitting
-                                        ? 'Criando e baixando estoque...'
-                                        : `✅ Criar ${formatMotherCode(store.nextSequence)} e Baixar Estoque ›`}
-                                </button>
-                            </div>
-                        </form>
+                            {/* PASSO 5: REVISÃO FINAL, ALERTA DE BAIXA IMEDIATA E SENHA */}
+                            {wizardStep === 'confirm' && (
+                                <form onSubmit={handleCreateTransferMother} className="space-y-4">
+                                    {/* Alerta obrigatório de baixa imediata */}
+                                    <div className="bg-rose-50 border-2 border-rose-300 rounded-xl p-3 text-xs text-rose-950 flex items-start gap-2.5">
+                                        <span className="text-lg shrink-0">⚠️</span>
+                                        <div>
+                                            <div className="font-black uppercase">
+                                                ATENÇÃO: Baixa Imediata no Estoque na Criação!
+                                            </div>
+                                            <p className="mt-0.5 font-semibold text-rose-900/90">
+                                                Ao confirmar <strong>{formatMotherCode(store.nextSequence)}</strong>, os{' '}
+                                                <strong>{selectedStockItemsList.length} lote(s)</strong> da Gestão de Lotes serão{' '}
+                                                <strong>baixados imediatamente</strong> (status: Transferido) e o documento oficial de Requisição Interna será gerado.
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    {/* Resumo Setor + Totais */}
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs">
+                                        <div>
+                                            <div className="text-[10px] font-black uppercase text-slate-500">Setor Saída</div>
+                                            <div className="font-black text-slate-900">LAMINAÇÃO E TREFILAÇÃO</div>
+                                        </div>
+                                        <div>
+                                            <div className="text-[10px] font-black uppercase text-slate-500">Setor Entrada</div>
+                                            <div className="font-black text-teal-800">{resolvedDestination}</div>
+                                        </div>
+                                        <div>
+                                            <div className="text-[10px] font-black uppercase text-slate-500">Total Selecionado</div>
+                                            <div className="font-black text-slate-900">
+                                                {previewTotalItemsCount} lote(s) • {Math.round(previewTotalWeightKg).toLocaleString('pt-BR')} kg
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Lista resumida */}
+                                    <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 bg-white">
+                                        {selectedStockItemsList.map((s) => (
+                                            <div key={s.id} className="px-3 py-1.5 flex items-center justify-between text-xs">
+                                                <span className="truncate">
+                                                    <strong>Lote {s.internalLot}</strong> • {s.materialType}{' '}
+                                                    {s.productCode ? `[${s.productCode}] ` : ''}
+                                                    {s.description || s.bitola}
+                                                </span>
+                                                <span className="font-black text-slate-800 shrink-0 ml-2">
+                                                    {Math.round(Number(s.remainingQuantity ?? s.initialQuantity ?? s.weight ?? 0)).toLocaleString('pt-BR')} kg
+                                                </span>
+                                            </div>
+                                        ))}
+                                        {manualItems.map((m) => (
+                                            <div key={m.id} className="px-3 py-1.5 flex items-center justify-between text-xs bg-indigo-50/30">
+                                                <span className="truncate">
+                                                    <strong>{m.lotNumber}</strong> • {m.materialType}: {m.bitolaOrModel}
+                                                </span>
+                                                <span className="font-black text-slate-800 shrink-0 ml-2">
+                                                    {Math.round(m.weightKg).toLocaleString('pt-BR')} kg
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">
+                                                Observação (Opcional)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={createNotes}
+                                                onChange={(e) => setCreateNotes(e.target.value)}
+                                                placeholder="Ex: Transporte em 2 viagens..."
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-slate-700 mb-1">
+                                                🔐 Senha do usuário ({userName}) p/ baixar estoque *
+                                            </label>
+                                            <input
+                                                type="password"
+                                                required
+                                                value={confirmPassword}
+                                                onChange={(e) => {
+                                                    setConfirmPassword(e.target.value);
+                                                    if (passwordError) setPasswordError('');
+                                                }}
+                                                placeholder="Digite sua senha de login..."
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                                            />
+                                            {passwordError && (
+                                                <div className="text-[11px] font-black text-rose-600 mt-1">❌ {passwordError}</div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-center justify-between gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            disabled={isSubmitting}
+                                            onClick={() => setWizardStep('ask_more')}
+                                            className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black cursor-pointer"
+                                        >
+                                            ← Voltar / Adicionar Mais
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            disabled={isSubmitting || previewTotalItemsCount === 0}
+                                            className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-xs font-black shadow-md cursor-pointer"
+                                        >
+                                            {isSubmitting
+                                                ? 'Gerando e baixando estoque...'
+                                                : `✅ Confirmar, Baixar Estoque e Gerar ${formatMotherCode(store.nextSequence)} ›`}
+                                        </button>
+                                    </div>
+                                </form>
+                            )}
+                        </div>
                     </div>
                 </div>
             )}
 
-            {/* MODAL PÓS-CRIAÇÃO: IMPRIMIR ORDEM MÃE NA HORA */}
+            {/* MODAL PÓS-CRIAÇÃO: IMPRIMIR REQUISIÇÃO INTERNA NA HORA */}
             {createdMotherModal && (
                 <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
                     <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
                         <div className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-5 py-4">
                             <div className="text-[10px] font-black uppercase tracking-wider text-emerald-100">
-                                Estoque Baixado com Sucesso
+                                Estoque Baixado • Documento Pronto
                             </div>
                             <h2 className="text-lg font-black !text-white mt-0.5">
                                 ✅ Transferência {createdMotherModal.code} Criada!
@@ -943,7 +1445,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                         <div className="p-5 space-y-4">
                             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs space-y-1">
                                 <div className="font-black text-emerald-950">
-                                    Destino: {createdMotherModal.destination}
+                                    Setor Entrada: {createdMotherModal.destination}
                                 </div>
                                 <div className="font-semibold text-emerald-800">
                                     {createdMotherModal.items.length} lote(s) •{' '}
@@ -959,7 +1461,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                     }}
                                     className="w-full py-2.5 px-4 rounded-xl bg-[#0F3F5C] hover:bg-[#145374] text-white font-black text-xs shadow-md cursor-pointer"
                                 >
-                                    🖨️ Imprimir Ordem de Transferência ({createdMotherModal.code})
+                                    🖨️ Imprimir Requisição Interna + Lista de Lotes ({createdMotherModal.code})
                                 </button>
                                 <button
                                     type="button"
@@ -970,7 +1472,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                     }}
                                     className="w-full py-2.5 px-4 rounded-xl bg-teal-100 hover:bg-teal-200 border border-teal-300 text-teal-950 font-black text-xs cursor-pointer"
                                 >
-                                    🚛 Já Lançar 1ª Viagem ({formatPartialCode(createdMotherModal.code, 1)}) ›
+                                    🚛 Já Lançar 1ª Viagem Parcial ({formatPartialCode(createdMotherModal.code, 1)}) ›
                                 </button>
                                 <button
                                     type="button"
