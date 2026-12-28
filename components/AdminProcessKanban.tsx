@@ -54,6 +54,7 @@ interface AdminProcessKanbanProps {
     productionOrders: ProductionOrderData[];
     gauges: StockGauge[];
     stock?: StockItem[];
+    conferences?: ConferenceData[];
     users?: User[];
     currentUser: User | null;
     setPage: (page: Page) => void;
@@ -98,6 +99,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     productionOrders,
     gauges,
     stock = [],
+    conferences = [],
     users = [],
     currentUser,
     setPage,
@@ -1669,6 +1671,8 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                         {sectorFilter === 'Todas' && (
                                             <AdminReceivingRow
                                                 gauges={gauges}
+                                                stock={stock}
+                                                conferences={conferences}
                                                 users={users}
                                                 currentUser={currentUser}
                                                 activePhases={activePhaseColumns.map((c) => c.phase)}

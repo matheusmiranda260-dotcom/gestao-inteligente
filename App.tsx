@@ -4636,6 +4636,7 @@ const App: React.FC = () => {
                     productionOrders={productionOrders}
                     gauges={gauges}
                     stock={stock}
+                    conferences={conferences}
                     users={users}
                     currentUser={currentUser}
                     setPage={setPage}

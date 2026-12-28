@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabaseClient';
-import type { ConferenceData, StockGauge, User } from '../types';
+import type { ConferenceData, StockGauge, StockItem, User } from '../types';
 import type { AdminProcessPhase } from '../services/adminProcessService';
 import { getSgqFileUrl, loadSgqDocuments } from '../services/sgqService';
 import {
@@ -25,6 +25,8 @@ import {
 
 interface AdminReceivingRowProps {
     gauges: StockGauge[];
+    stock?: StockItem[];
+    conferences?: ConferenceData[];
     users: User[];
     currentUser: User | null;
     activePhases: AdminProcessPhase[];
@@ -96,6 +98,8 @@ const TIMER_STAGE_META: Record<
 
 const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
     gauges,
+    stock = [],
+    conferences = [],
     users,
     currentUser,
     activePhases,
@@ -211,15 +215,15 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         })();
         return {
             id: `lot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            internalLot: nextLotNum,
+            internalLot: '',
             supplierLot: '',
             steelType: prev?.steelType || '1006',
-            runNumber: prev?.runNumber || '',
+            runNumber: '',
             materialType: prev?.materialType || (cat === 'Outros' ? 'Fio Máquina' : cat),
             bitola: prev?.bitola || defaultGauge?.gauge || '5.50',
             productCode: prev?.productCode || defaultGauge?.productCode || '',
             description: prev?.description || defaultGauge?.description || '',
-            labelWeight: prev?.labelWeight || 0,
+            labelWeight: 0,
             scaleWeight: 0,
         };
     };
@@ -259,6 +263,63 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                 (l.supplierLot || '').trim() ||
                 l.runNumber.trim()
         );
+
+        const norm = (v?: string) => String(v || '').trim().toLowerCase();
+        const otherRecords = Object.values(store.records).filter((r) => r.id !== editingRecordId);
+
+        // Validação de unicidade: Nº Conferência, Nº NF, Lote Fornecedor e Corrida não podem se repetir
+        if (confNumber.trim()) {
+            const confNorm = norm(confNumber);
+            const dupInRecs = otherRecords.some((r) => norm(r.conferenceNumber) === confNorm);
+            const dupInConfs = conferences.some((c) => norm(c.conferenceNumber) === confNorm);
+            if (dupInRecs || dupInConfs) {
+                showNotification(`❌ Nº Conferência "${confNumber.trim()}" já existe no sistema! Não é permitido repetir.`, 'error');
+                return;
+            }
+        }
+        if (nfe.trim()) {
+            const nfeNorm = norm(nfe);
+            const dupInRecs = otherRecords.some((r) => norm(r.nfe) === nfeNorm);
+            const dupInConfs = conferences.some((c) => norm(c.nfe) === nfeNorm);
+            if (dupInRecs || dupInConfs) {
+                showNotification(`❌ Nº NF "${nfe.trim()}" já existe no sistema! Não é permitido repetir.`, 'error');
+                return;
+            }
+        }
+
+        const existingSupplierLots = new Set<string>();
+        const existingRunNumbers = new Set<string>();
+        stock.forEach((s) => {
+            if (s.supplierLot) existingSupplierLots.add(norm(s.supplierLot));
+            if (s.runNumber) existingRunNumbers.add(norm(s.runNumber));
+        });
+        otherRecords.forEach((r) => {
+            r.lots.forEach((l) => {
+                if (l.supplierLot) existingSupplierLots.add(norm(l.supplierLot));
+                if (l.runNumber) existingRunNumbers.add(norm(l.runNumber));
+            });
+        });
+
+        const seenSupLotInThis = new Set<string>();
+        const seenRunInThis = new Set<string>();
+        for (const l of validLots) {
+            const sup = norm(l.supplierLot);
+            if (sup) {
+                if (seenSupLotInThis.has(sup) || existingSupplierLots.has(sup)) {
+                    showNotification(`❌ Lote Fornecedor "${l.supplierLot}" está repetido! Nenhum número pode se repetir.`, 'error');
+                    return;
+                }
+                seenSupLotInThis.add(sup);
+            }
+            const run = norm(l.runNumber);
+            if (run) {
+                if (seenRunInThis.has(run) || existingRunNumbers.has(run)) {
+                    showNotification(`❌ Corrida "${l.runNumber}" está repetida! Nenhum número pode se repetir.`, 'error');
+                    return;
+                }
+                seenRunInThis.add(run);
+            }
+        }
 
         if (advanceToFiscal) {
             if (!supplier.trim() || !nfe.trim() || !confNumber.trim()) {
@@ -360,6 +421,40 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
     const handleCloseTimerStage = async (advance: boolean) => {
         if (!timerModal) return;
         const { record, stage, startedAtMs, mercoLotsDraft } = timerModal;
+
+        // Validação de unicidade de Lote Interno na etapa MERCO
+        if (stage === 'merco') {
+            const norm = (v?: string) => String(v || '').trim().toLowerCase();
+            if (advance) {
+                const missingInternal = mercoLotsDraft.filter((l) => !l.internalLot.trim()).length;
+                if (missingInternal > 0) {
+                    showNotification(`Preencha o Nº Lote Interno (MERCO) de todos os ${mercoLotsDraft.length} rolos antes de concluir!`, 'warning');
+                    return;
+                }
+            }
+            const existingInternal = new Set<string>();
+            stock.forEach((s) => {
+                if (s.internalLot) existingInternal.add(norm(s.internalLot));
+            });
+            Object.values(store.records)
+                .filter((r) => r.id !== record.id)
+                .forEach((r) => {
+                    r.lots.forEach((l) => {
+                        if (l.internalLot) existingInternal.add(norm(l.internalLot));
+                    });
+                });
+            const seenInThis = new Set<string>();
+            for (const l of mercoLotsDraft) {
+                const il = norm(l.internalLot);
+                if (!il) continue;
+                if (seenInThis.has(il) || existingInternal.has(il)) {
+                    showNotification(`❌ Lote Interno "${l.internalLot}" já existe ou está repetido! Nenhum número pode se repetir.`, 'error');
+                    return;
+                }
+                seenInThis.add(il);
+            }
+        }
+
         const elapsed = Math.max(1000, Date.now() - startedAtMs);
         const prevMs = record.stageTimersMs?.[stage] || 0;
         const nextTimers = { ...record.stageTimersMs, [stage]: prevMs + elapsed };
@@ -1795,13 +1890,15 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                     >
                                         🖨️ Conf. Entrada
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => printIsgq001ControlPlan(detailRecord)}
-                                        className="px-3 py-2 rounded-xl bg-[#002060] hover:bg-blue-900 text-white font-black cursor-pointer"
-                                    >
-                                        🖨️ ISGQ-001
-                                    </button>
+                                    {(detailRecord.stage === 'isgq001' || detailRecord.stage === 'concluido') && (
+                                        <button
+                                            type="button"
+                                            onClick={() => printIsgq001ControlPlan(detailRecord)}
+                                            className="px-3 py-2 rounded-xl bg-[#002060] hover:bg-blue-900 text-white font-black cursor-pointer"
+                                        >
+                                            🖨️ ISGQ-001
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() => setDetailRecord(null)}
