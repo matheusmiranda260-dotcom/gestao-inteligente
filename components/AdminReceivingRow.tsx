@@ -145,6 +145,13 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
     // Modal 4: Detalhes / Histórico / Reimpressão
     const [detailRecord, setDetailRecord] = useState<ReceivingProcessRecord | null>(null);
 
+    // Modal Central de Alerta de Duplicidade (exige clicar OK para corrigir)
+    const [duplicateAlert, setDuplicateAlert] = useState<{
+        fieldLabel: string;
+        value: string;
+        sourceInfo: string;
+    } | null>(null);
+
     const userName = currentUser?.username || 'gestor';
 
     useEffect(() => {
@@ -270,33 +277,47 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         // Validação de unicidade: Nº Conferência, Nº NF, Lote Fornecedor e Corrida não podem se repetir
         if (confNumber.trim()) {
             const confNorm = norm(confNumber);
-            const dupInRecs = otherRecords.some((r) => norm(r.conferenceNumber) === confNorm);
-            const dupInConfs = conferences.some((c) => norm(c.conferenceNumber) === confNorm);
-            if (dupInRecs || dupInConfs) {
-                showNotification(`❌ Nº Conferência "${confNumber.trim()}" já existe no sistema! Não é permitido repetir.`, 'error');
+            const dupRec = otherRecords.find((r) => norm(r.conferenceNumber) === confNorm);
+            const dupConf = conferences.find((c) => norm(c.conferenceNumber) === confNorm);
+            if (dupRec || dupConf) {
+                setDuplicateAlert({
+                    fieldLabel: 'Nº Conferência',
+                    value: confNumber.trim(),
+                    sourceInfo: dupRec
+                        ? `já está registrado na entrada ${dupRec.code} (NF ${dupRec.nfe || '-'} • ${dupRec.supplier || '-'})`
+                        : `já está registrado na Gestão de Lotes (NF ${dupConf?.nfe || '-'} • ${dupConf?.supplier || '-'})`,
+                });
                 return;
             }
         }
         if (nfe.trim()) {
             const nfeNorm = norm(nfe);
-            const dupInRecs = otherRecords.some((r) => norm(r.nfe) === nfeNorm);
-            const dupInConfs = conferences.some((c) => norm(c.nfe) === nfeNorm);
-            if (dupInRecs || dupInConfs) {
-                showNotification(`❌ Nº NF "${nfe.trim()}" já existe no sistema! Não é permitido repetir.`, 'error');
+            const dupRec = otherRecords.find((r) => norm(r.nfe) === nfeNorm);
+            const dupConf = conferences.find((c) => norm(c.nfe) === nfeNorm);
+            if (dupRec || dupConf) {
+                setDuplicateAlert({
+                    fieldLabel: 'Nº NF (NFe)',
+                    value: nfe.trim(),
+                    sourceInfo: dupRec
+                        ? `já está cadastrado na Conferência ${dupRec.conferenceNumber || dupRec.code} (${dupRec.supplier || '-'})`
+                        : `já está cadastrado na Conferência ${dupConf?.conferenceNumber || '-'} (${dupConf?.supplier || '-'})`,
+                });
                 return;
             }
         }
 
-        const existingSupplierLots = new Set<string>();
-        const existingRunNumbers = new Set<string>();
+        const existingSupplierLots = new Map<string, string>();
+        const existingRunNumbers = new Map<string, string>();
         stock.forEach((s) => {
-            if (s.supplierLot) existingSupplierLots.add(norm(s.supplierLot));
-            if (s.runNumber) existingRunNumbers.add(norm(s.runNumber));
+            const origin = `Conferência ${s.conferenceNumber || '-'} (Lote ${s.internalLot || '-'} • NF ${s.nfe || '-'})`;
+            if (s.supplierLot) existingSupplierLots.set(norm(s.supplierLot), origin);
+            if (s.runNumber) existingRunNumbers.set(norm(s.runNumber), origin);
         });
         otherRecords.forEach((r) => {
+            const origin = `Conferência ${r.conferenceNumber || r.code} (NF ${r.nfe || '-'} • ${r.supplier || '-'})`;
             r.lots.forEach((l) => {
-                if (l.supplierLot) existingSupplierLots.add(norm(l.supplierLot));
-                if (l.runNumber) existingRunNumbers.add(norm(l.runNumber));
+                if (l.supplierLot) existingSupplierLots.set(norm(l.supplierLot), origin);
+                if (l.runNumber) existingRunNumbers.set(norm(l.runNumber), origin);
             });
         });
 
@@ -305,16 +326,40 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         for (const l of validLots) {
             const sup = norm(l.supplierLot);
             if (sup) {
-                if (seenSupLotInThis.has(sup) || existingSupplierLots.has(sup)) {
-                    showNotification(`❌ Lote Fornecedor "${l.supplierLot}" está repetido! Nenhum número pode se repetir.`, 'error');
+                if (seenSupLotInThis.has(sup)) {
+                    setDuplicateAlert({
+                        fieldLabel: 'Lote Fornecedor',
+                        value: l.supplierLot || '',
+                        sourceInfo: 'está repetido em mais de uma linha desta mesma conferência',
+                    });
+                    return;
+                }
+                if (existingSupplierLots.has(sup)) {
+                    setDuplicateAlert({
+                        fieldLabel: 'Lote Fornecedor',
+                        value: l.supplierLot || '',
+                        sourceInfo: `já existe na ${existingSupplierLots.get(sup)}`,
+                    });
                     return;
                 }
                 seenSupLotInThis.add(sup);
             }
             const run = norm(l.runNumber);
             if (run) {
-                if (seenRunInThis.has(run) || existingRunNumbers.has(run)) {
-                    showNotification(`❌ Corrida "${l.runNumber}" está repetida! Nenhum número pode se repetir.`, 'error');
+                if (seenRunInThis.has(run)) {
+                    setDuplicateAlert({
+                        fieldLabel: 'Corrida',
+                        value: l.runNumber,
+                        sourceInfo: 'está repetida em mais de uma linha desta mesma conferência',
+                    });
+                    return;
+                }
+                if (existingRunNumbers.has(run)) {
+                    setDuplicateAlert({
+                        fieldLabel: 'Corrida',
+                        value: l.runNumber,
+                        sourceInfo: `já existe na ${existingRunNumbers.get(run)}`,
+                    });
                     return;
                 }
                 seenRunInThis.add(run);
@@ -432,23 +477,45 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                     return;
                 }
             }
-            const existingInternal = new Set<string>();
+            const existingInternal = new Map<string, string>();
             stock.forEach((s) => {
-                if (s.internalLot) existingInternal.add(norm(s.internalLot));
+                if (s.internalLot) {
+                    existingInternal.set(
+                        norm(s.internalLot),
+                        `Conferência ${s.conferenceNumber || '-'} (NF ${s.nfe || '-'} • ${s.materialType || ''})`
+                    );
+                }
             });
             Object.values(store.records)
                 .filter((r) => r.id !== record.id)
                 .forEach((r) => {
                     r.lots.forEach((l) => {
-                        if (l.internalLot) existingInternal.add(norm(l.internalLot));
+                        if (l.internalLot) {
+                            existingInternal.set(
+                                norm(l.internalLot),
+                                `Conferência ${r.conferenceNumber || r.code} (NF ${r.nfe || '-'})`
+                            );
+                        }
                     });
                 });
             const seenInThis = new Set<string>();
             for (const l of mercoLotsDraft) {
                 const il = norm(l.internalLot);
                 if (!il) continue;
-                if (seenInThis.has(il) || existingInternal.has(il)) {
-                    showNotification(`❌ Lote Interno "${l.internalLot}" já existe ou está repetido! Nenhum número pode se repetir.`, 'error');
+                if (seenInThis.has(il)) {
+                    setDuplicateAlert({
+                        fieldLabel: 'Lote Interno (MERCO)',
+                        value: l.internalLot,
+                        sourceInfo: 'está repetido em mais de um rolo desta mesma conferência',
+                    });
+                    return;
+                }
+                if (existingInternal.has(il)) {
+                    setDuplicateAlert({
+                        fieldLabel: 'Lote Interno (MERCO)',
+                        value: l.internalLot,
+                        sourceInfo: `já existe na ${existingInternal.get(il)}`,
+                    });
                     return;
                 }
                 seenInThis.add(il);
@@ -1968,6 +2035,48 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                     Voltar para Processos ADM
                                 </button>
                             </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {/* MODAL CENTRAL DE ALERTA DE DUPLICIDADE (BLOQUEIA ATÉ CLICAR OK) */}
+            {duplicateAlert && (
+                <div className="fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border-2 border-rose-500 animate-in fade-in zoom-in-95 duration-150">
+                        <div className="bg-gradient-to-r from-rose-600 to-red-600 text-white px-5 py-4 flex items-center gap-3">
+                            <span className="text-3xl shrink-0">🚫</span>
+                            <div>
+                                <div className="text-[10px] font-black uppercase tracking-wider text-rose-100">
+                                    Número Duplicado Detectado
+                                </div>
+                                <h3 className="text-base font-black !text-white leading-tight">
+                                    Não é possível prosseguir!
+                                </h3>
+                            </div>
+                        </div>
+                        <div className="p-5 space-y-4">
+                            <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-sm text-rose-950 space-y-1.5">
+                                <div className="font-black text-rose-700 text-xs uppercase">
+                                    {duplicateAlert.fieldLabel} duplicado:
+                                </div>
+                                <div className="text-lg font-black text-slate-950">
+                                    "{duplicateAlert.value}"
+                                </div>
+                                <p className="text-xs font-bold text-rose-900 leading-relaxed">
+                                    Este número <strong>{duplicateAlert.sourceInfo}</strong>. Por segurança e rastreabilidade, nenhum número pode se repetir no sistema.
+                                </p>
+                            </div>
+                            <p className="text-xs font-semibold text-slate-600 text-center">
+                                Clique em <strong>OK</strong> abaixo para voltar e corrigir o número duplicado.
+                            </p>
+                            <button
+                                type="button"
+                                autoFocus
+                                onClick={() => setDuplicateAlert(null)}
+                                className="w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm shadow-md cursor-pointer"
+                            >
+                                OK, vou corrigir
+                            </button>
                         </div>
                     </div>
                 </div>
