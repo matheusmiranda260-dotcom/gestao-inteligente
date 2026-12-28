@@ -1,0 +1,1775 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { supabase } from '../supabaseClient';
+import type { ConferenceData, StockGauge, User } from '../types';
+import type { AdminProcessPhase } from '../services/adminProcessService';
+import { getSgqFileUrl, loadSgqDocuments } from '../services/sgqService';
+import {
+    IsgqDiameterSample,
+    IsgqInspectionData,
+    ReceivingControlStore,
+    ReceivingLotLine,
+    ReceivingMaterialCategory,
+    ReceivingProcessRecord,
+    ReceivingStageId,
+    buildDefaultIsgqData,
+    computeIsgqRecommendedSamples,
+    formatDurationCompact,
+    formatReceivingCode,
+    getDefaultReceivingStore,
+    loadReceivingControlStore,
+    printIsgq001ControlPlan,
+    saveReceivingControlStore,
+    uploadReceivingLaudo,
+} from '../services/rawMaterialReceivingService';
+
+interface AdminReceivingRowProps {
+    gauges: StockGauge[];
+    users: User[];
+    currentUser: User | null;
+    activePhases: AdminProcessPhase[];
+    gridColsStyle: React.CSSProperties;
+    searchTerm: string;
+    onFinalizeReceivingToStock?: (data: ConferenceData) => Promise<void>;
+    showNotification: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
+}
+
+const STAGE_TO_PHASE: Record<ReceivingStageId, AdminProcessPhase> = {
+    rascunho: 'abertura',
+    fiscal: 'producao',
+    merco: 'producao',
+    etiquetar: 'producao',
+    isgq001: 'fechamento',
+    concluido: 'concluido',
+};
+
+const PHASE_CELL_BG: Record<AdminProcessPhase, string> = {
+    abertura: 'bg-sky-50/45',
+    producao: 'bg-violet-50/45',
+    fechamento: 'bg-amber-50/50',
+    concluido: 'bg-emerald-50/40',
+};
+
+const PHASE_CARD_ACCENT: Record<AdminProcessPhase, string> = {
+    abertura: 'border-l-4 border-l-sky-500',
+    producao: 'border-l-4 border-l-violet-500',
+    fechamento: 'border-l-4 border-l-amber-500',
+    concluido: 'border-l-4 border-l-emerald-500',
+};
+
+const TIMER_STAGE_META: Record<
+    'fiscal' | 'merco' | 'etiquetar',
+    {
+        title: string;
+        shortLabel: string;
+        emoji: string;
+        nextStage: ReceivingStageId;
+        nextLabel: string;
+        description: string;
+    }
+> = {
+    fiscal: {
+        title: 'Levar para Fiscal (Logística)',
+        shortLabel: 'Fiscal',
+        emoji: '🧾',
+        nextStage: 'merco',
+        nextLabel: '3. Gerar Lote (MERCO)',
+        description: 'Controle de tempo do envio da NFe / conferência para o Fiscal (Logística).',
+    },
+    merco: {
+        title: 'Gerar Lote Interno (MERCO)',
+        shortLabel: 'Lote Merco',
+        emoji: '🏷️',
+        nextStage: 'etiquetar',
+        nextLabel: '4. Etiquetar Rolos',
+        description: 'Controle de tempo da geração dos lotes internos no Merco. Se quiser, já preencha ou confira os números de lote abaixo.',
+    },
+    etiquetar: {
+        title: 'Etiquetar os Rolos',
+        shortLabel: 'Etiquetar',
+        emoji: '📌',
+        nextStage: 'isgq001',
+        nextLabel: '5. Inspeção ISGQ-001',
+        description: 'Controle de tempo da etiquetagem física dos rolos no pátio antes da inspeção de qualidade ISGQ-001.',
+    },
+};
+
+const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
+    gauges,
+    users,
+    currentUser,
+    activePhases,
+    gridColsStyle,
+    searchTerm,
+    onFinalizeReceivingToStock,
+    showNotification,
+}) => {
+    const [store, setStore] = useState<ReceivingControlStore>(getDefaultReceivingStore);
+    const [queueIdxByPhase, setQueueIdxByPhase] = useState<Record<string, number>>({});
+
+    // Modal 1: Criar / Editar Conferência (Rascunho)
+    const [editorModalOpen, setEditorModalOpen] = useState(false);
+    const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
+    const [editorStep, setEditorStep] = useState<'material' | 'form'>('material');
+    const [matCategory, setMatCategory] = useState<ReceivingMaterialCategory>('Fio Máquina');
+    const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10));
+    const [supplier, setSupplier] = useState('');
+    const [nfe, setNfe] = useState('');
+    const [confNumber, setConfNumber] = useState('');
+    const [scaleWeight, setScaleWeight] = useState('');
+    const [editorNotes, setEditorNotes] = useState('');
+    const [lotRows, setLotRows] = useState<ReceivingLotLine[]>([]);
+
+    // Modal 2: Cronômetro das etapas Fiscal / Merco / Etiquetar
+    const [timerModal, setTimerModal] = useState<{
+        record: ReceivingProcessRecord;
+        stage: 'fiscal' | 'merco' | 'etiquetar';
+        startedAtMs: number;
+        mercoLotsDraft: ReceivingLotLine[];
+    } | null>(null);
+    const [nowTick, setNowTick] = useState(Date.now());
+
+    // Modal 3: Inspeção ISGQ-001 + Laudo + Entrada Final no Estoque
+    const [isgqModalRecord, setIsgqModalRecord] = useState<ReceivingProcessRecord | null>(null);
+    const [isgqDraft, setIsgqDraft] = useState<IsgqInspectionData | null>(null);
+    const [isgqStartedAtMs, setIsgqStartedAtMs] = useState<number>(Date.now());
+    const [uploadingLaudo, setUploadingLaudo] = useState(false);
+    const [confirmPassword, setConfirmPassword] = useState('');
+    const [passwordError, setPasswordError] = useState('');
+    const [isSubmittingStock, setIsSubmittingStock] = useState(false);
+
+    // Modal 4: Detalhes / Histórico / Reimpressão
+    const [detailRecord, setDetailRecord] = useState<ReceivingProcessRecord | null>(null);
+
+    const userName = currentUser?.username || 'gestor';
+
+    useEffect(() => {
+        let mounted = true;
+        loadReceivingControlStore().then((loaded) => {
+            if (mounted) setStore(loaded);
+        });
+
+        const channel = supabase
+            .channel('admin-receiving-control-realtime')
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'pcp_shift_config', filter: 'id=eq.admin_receiving_control_v1' },
+                async () => {
+                    const fresh = await loadReceivingControlStore();
+                    if (mounted) setStore(fresh);
+                }
+            )
+            .subscribe();
+
+        return () => {
+            mounted = false;
+            supabase.removeChannel(channel);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!timerModal) return;
+        const iv = window.setInterval(() => setNowTick(Date.now()), 1000);
+        return () => window.clearInterval(iv);
+    }, [timerModal]);
+
+    const persistStore = async (next: ReceivingControlStore) => {
+        setStore(next);
+        await saveReceivingControlStore(next);
+    };
+
+    const bitolaOptionsForCategory = useMemo(() => {
+        const filtered = gauges.filter((g) => {
+            if (matCategory === 'Fio Máquina') return g.materialType === 'Fio Máquina';
+            if (matCategory === 'CA-60') return g.materialType === 'CA-60';
+            return true;
+        });
+        return filtered.length > 0 ? filtered : gauges;
+    }, [gauges, matCategory]);
+
+    const allRecords = useMemo(() => {
+        const q = searchTerm.trim().toLowerCase();
+        return Object.values(store.records)
+            .filter((r) => !r.archived)
+            .filter((r) => {
+                if (!q) return true;
+                const hay = `${r.code} ${r.conferenceNumber} ${r.supplier} ${r.nfe} ${r.materialCategory} ${r.lots.map((l) => l.internalLot).join(' ')}`.toLowerCase();
+                return hay.includes(q);
+            })
+            .sort((a, b) => b.sequenceNumber - a.sequenceNumber);
+    }, [store.records, searchTerm]);
+
+    const activeCount = allRecords.filter((r) => r.stage !== 'concluido').length;
+
+    const createBlankLotRow = (cat: ReceivingMaterialCategory, prev?: ReceivingLotLine): ReceivingLotLine => {
+        const defaultGauge = bitolaOptionsForCategory[0];
+        const nextLotNum = (() => {
+            if (!prev?.internalLot) return '';
+            const m = prev.internalLot.match(/^(\D*)(\d+)$/);
+            if (m) return `${m[1]}${Number(m[2]) + 1}`;
+            return '';
+        })();
+        return {
+            id: `lot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            internalLot: nextLotNum,
+            steelType: prev?.steelType || '1006',
+            runNumber: prev?.runNumber || '',
+            materialType: prev?.materialType || (cat === 'Outros' ? 'Fio Máquina' : cat),
+            bitola: prev?.bitola || defaultGauge?.gauge || '5.50',
+            productCode: prev?.productCode || defaultGauge?.productCode || '',
+            description: prev?.description || defaultGauge?.description || '',
+            labelWeight: prev?.labelWeight || 0,
+        };
+    };
+
+    const openNewReceivingModal = () => {
+        setEditingRecordId(null);
+        setEditorStep('material');
+        setMatCategory('Fio Máquina');
+        setEntryDate(new Date().toISOString().slice(0, 10));
+        setSupplier('');
+        setNfe('');
+        setConfNumber('');
+        setScaleWeight('');
+        setEditorNotes('');
+        setLotRows([createBlankLotRow('Fio Máquina')]);
+        setEditorModalOpen(true);
+    };
+
+    const openEditDraftModal = (rec: ReceivingProcessRecord) => {
+        setEditingRecordId(rec.id);
+        setEditorStep('form');
+        setMatCategory(rec.materialCategory);
+        setEntryDate(rec.entryDate || new Date().toISOString().slice(0, 10));
+        setSupplier(rec.supplier || '');
+        setNfe(rec.nfe || '');
+        setConfNumber(rec.conferenceNumber || '');
+        setScaleWeight(rec.scaleWeightKg ? String(rec.scaleWeightKg) : '');
+        setEditorNotes(rec.notes || '');
+        setLotRows(rec.lots.length > 0 ? rec.lots.map((l) => ({ ...l })) : [createBlankLotRow(rec.materialCategory)]);
+        setEditorModalOpen(true);
+    };
+
+    const handleSaveConferenceDraft = async (advanceToFiscal: boolean) => {
+        const validLots = lotRows.filter((l) => Number(l.labelWeight || 0) > 0 || l.internalLot.trim() || l.runNumber.trim());
+
+        if (advanceToFiscal) {
+            if (!supplier.trim() || !nfe.trim() || !confNumber.trim()) {
+                showNotification('Para avançar ao Fiscal, preencha Fornecedor, NFe e Nº Conferência.', 'warning');
+                return;
+            }
+            if (validLots.length === 0) {
+                showNotification('Adicione pelo menos 1 lote com peso para avançar ao Fiscal.', 'warning');
+                return;
+            }
+        }
+
+        const nowIso = new Date().toISOString();
+        const totalLabelWeightKg = validLots.reduce((sum, l) => sum + Number(l.labelWeight || 0), 0);
+        const existing = editingRecordId ? store.records[editingRecordId] : undefined;
+
+        const seq = existing ? existing.sequenceNumber : store.nextSequence || 1;
+        const code = existing ? existing.code : formatReceivingCode(seq);
+        const targetStage: ReceivingStageId = advanceToFiscal ? 'fiscal' : 'rascunho';
+
+        const isgqData = existing?.isgq
+            ? {
+                  ...existing.isgq,
+                  recommendedSamples: computeIsgqRecommendedSamples(validLots.length),
+              }
+            : buildDefaultIsgqData(validLots.length, userName);
+
+        const record: ReceivingProcessRecord = {
+            id: existing ? existing.id : `ent:${Date.now()}`,
+            code,
+            sequenceNumber: seq,
+            materialCategory: matCategory,
+            entryDate,
+            supplier: supplier.trim(),
+            nfe: nfe.trim(),
+            conferenceNumber: confNumber.trim(),
+            scaleWeightKg: scaleWeight ? Number(scaleWeight) : undefined,
+            notes: editorNotes.trim() || undefined,
+            lots: validLots,
+            totalLabelWeightKg,
+            stage: targetStage,
+            stageEnteredAt: nowIso,
+            stageTimersMs: existing?.stageTimersMs || {},
+            isgq: isgqData,
+            stockEntered: existing?.stockEntered || false,
+            createdAt: existing?.createdAt || nowIso,
+            createdBy: existing?.createdBy || userName,
+            history: [
+                ...(existing?.history || []),
+                {
+                    at: nowIso,
+                    by: userName,
+                    action: advanceToFiscal
+                        ? `Conferência ${confNumber || code} enviada para Fiscal (Logística)`
+                        : `Rascunho ${confNumber || code} salvo sem finalizar`,
+                    note: `${validLots.length} lote(s) • ${Math.round(totalLabelWeightKg).toLocaleString('pt-BR')} kg${scaleWeight ? ` • Balança: ${Number(scaleWeight).toLocaleString('pt-BR')} kg` : ''}`,
+                },
+            ],
+        };
+
+        await persistStore({
+            nextSequence: existing ? store.nextSequence : seq + 1,
+            records: {
+                ...store.records,
+                [record.id]: record,
+            },
+        });
+
+        setEditorModalOpen(false);
+        showNotification(
+            advanceToFiscal
+                ? `✅ ${code} avançou para Fiscal (Logística)!`
+                : `💾 Rascunho ${code} salvo! Você pode continuar depois.`,
+            'success'
+        );
+    };
+
+    const openTimerStageModal = (rec: ReceivingProcessRecord, stage: 'fiscal' | 'merco' | 'etiquetar') => {
+        setNowTick(Date.now());
+        setTimerModal({
+            record: rec,
+            stage,
+            startedAtMs: Date.now(),
+            mercoLotsDraft: rec.lots.map((l) => ({ ...l })),
+        });
+    };
+
+    const handleCloseTimerStage = async (advance: boolean) => {
+        if (!timerModal) return;
+        const { record, stage, startedAtMs, mercoLotsDraft } = timerModal;
+        const elapsed = Math.max(1000, Date.now() - startedAtMs);
+        const prevMs = record.stageTimersMs?.[stage] || 0;
+        const nextTimers = { ...record.stageTimersMs, [stage]: prevMs + elapsed };
+        const meta = TIMER_STAGE_META[stage];
+        const nowIso = new Date().toISOString();
+
+        const updatedLots = stage === 'merco' ? mercoLotsDraft : record.lots;
+        const nextStage: ReceivingStageId = advance ? meta.nextStage : record.stage;
+
+        const updated: ReceivingProcessRecord = {
+            ...record,
+            lots: updatedLots,
+            stage: nextStage,
+            stageEnteredAt: advance ? nowIso : record.stageEnteredAt,
+            stageTimersMs: nextTimers,
+            history: [
+                ...record.history,
+                {
+                    at: nowIso,
+                    by: userName,
+                    action: advance
+                        ? `${meta.title} concluído → ${meta.nextLabel}`
+                        : `Tempo registrado em ${meta.title} (sem finalizar)`,
+                    note: `Tempo da etapa: ${formatDurationCompact(prevMs + elapsed)}`,
+                },
+            ],
+        };
+
+        await persistStore({
+            ...store,
+            records: {
+                ...store.records,
+                [updated.id]: updated,
+            },
+        });
+
+        setTimerModal(null);
+        showNotification(
+            advance
+                ? `✅ ${meta.shortLabel} concluído (${formatDurationCompact(prevMs + elapsed)})!`
+                : `⏸️ Tempo salvo em ${meta.shortLabel} (${formatDurationCompact(prevMs + elapsed)}).`,
+            'success'
+        );
+    };
+
+    const openIsgqModal = (rec: ReceivingProcessRecord) => {
+        const recCount = computeIsgqRecommendedSamples(rec.lots.length);
+        const baseIsgq: IsgqInspectionData = rec.isgq
+            ? {
+                  ...rec.isgq,
+                  recommendedSamples: recCount,
+                  samples:
+                      rec.isgq.samples && rec.isgq.samples.length > 0
+                          ? rec.isgq.samples.map((s) => ({ ...s }))
+                          : buildDefaultIsgqData(rec.lots.length, userName).samples,
+                  attachments: [...(rec.isgq.attachments || [])],
+              }
+            : buildDefaultIsgqData(rec.lots.length, userName);
+
+        setIsgqModalRecord(rec);
+        setIsgqDraft(baseIsgq);
+        setIsgqStartedAtMs(Date.now());
+        setConfirmPassword('');
+        setPasswordError('');
+    };
+
+    const handleOpenOfficialIsgq001Doc = async () => {
+        try {
+            const docs = await loadSgqDocuments();
+            const isgqDoc = docs.find((d) => d.id === 'isgq-1' || d.code?.toUpperCase().includes('ISGQ 001'));
+            const att = isgqDoc?.attachments?.[0];
+            if (!att) {
+                showNotification('Nenhum arquivo anexado na ISGQ 001 do SGQ.', 'warning');
+                return;
+            }
+            const url = getSgqFileUrl(att);
+            if (url) {
+                window.open(url, '_blank', 'noopener,noreferrer');
+            }
+        } catch {
+            showNotification('Não foi possível abrir o documento ISGQ 001.', 'error');
+        }
+    };
+
+    const handleUploadLaudoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file || !isgqModalRecord || !isgqDraft) return;
+        setUploadingLaudo(true);
+        try {
+            const att = await uploadReceivingLaudo(isgqModalRecord.code, file, userName);
+            setIsgqDraft((prev) =>
+                prev ? { ...prev, attachments: [...prev.attachments, att] } : prev
+            );
+            showNotification(`📎 Laudo "${file.name}" anexado com sucesso!`, 'success');
+        } catch (err: any) {
+            showNotification(err?.message || 'Erro ao enviar laudo.', 'error');
+        } finally {
+            setUploadingLaudo(false);
+            e.target.value = '';
+        }
+    };
+
+    const handleSaveIsgqDraftOnly = async () => {
+        if (!isgqModalRecord || !isgqDraft) return;
+        const elapsed = Math.max(1000, Date.now() - isgqStartedAtMs);
+        const nextTimers = {
+            ...isgqModalRecord.stageTimersMs,
+            isgq001: (isgqModalRecord.stageTimersMs?.isgq001 || 0) + elapsed,
+        };
+        const updated: ReceivingProcessRecord = {
+            ...isgqModalRecord,
+            isgq: isgqDraft,
+            stageTimersMs: nextTimers,
+            history: [
+                ...isgqModalRecord.history,
+                {
+                    at: new Date().toISOString(),
+                    by: userName,
+                    action: 'Rascunho da inspeção ISGQ-001 salvo',
+                },
+            ],
+        };
+        await persistStore({
+            ...store,
+            records: { ...store.records, [updated.id]: updated },
+        });
+        setIsgqModalRecord(null);
+        setIsgqDraft(null);
+        showNotification('💾 Inspeção ISGQ-001 salva sem finalizar!', 'info');
+    };
+
+    const handleFinalizeReceivingAll = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!isgqModalRecord || !isgqDraft) return;
+        setPasswordError('');
+
+        if (!isgqDraft.finalVerdict) {
+            showNotification('Selecione o Laudo Final (APROVADO, CONDICIONAL ou REPROVADO).', 'warning');
+            return;
+        }
+        if (isgqModalRecord.lots.length === 0) {
+            showNotification('Esta conferência não possui lotes para dar entrada no estoque.', 'warning');
+            return;
+        }
+
+        const matchedUser =
+            users.find((u) => u.id === currentUser?.id) ||
+            users.find((u) => u.username?.toLowerCase() === currentUser?.username?.toLowerCase()) ||
+            currentUser;
+        const expectedPassword = matchedUser?.password || currentUser?.password || '';
+        if (!confirmPassword.trim()) {
+            setPasswordError('Digite sua senha de login para confirmar a entrada oficial no estoque.');
+            return;
+        }
+        if (expectedPassword && confirmPassword !== expectedPassword) {
+            setPasswordError('Senha incorreta! Digite a mesma senha do seu login.');
+            return;
+        }
+
+        setIsSubmittingStock(true);
+        try {
+            const nowIso = new Date().toISOString();
+            const elapsed = Math.max(1000, Date.now() - isgqStartedAtMs);
+            const nextTimers = {
+                ...isgqModalRecord.stageTimersMs,
+                isgq001: (isgqModalRecord.stageTimersMs?.isgq001 || 0) + elapsed,
+            };
+
+            // Somente dá entrada no estoque se ainda não entrou e se não foi REPROVADO
+            let enteredStock = isgqModalRecord.stockEntered;
+            if (!enteredStock && isgqDraft.finalVerdict !== 'REPROVADO' && onFinalizeReceivingToStock) {
+                const confPayload: ConferenceData = {
+                    entryDate: isgqModalRecord.entryDate,
+                    supplier: isgqModalRecord.supplier || 'Não informado',
+                    nfe: isgqModalRecord.nfe || isgqModalRecord.code,
+                    conferenceNumber: isgqModalRecord.conferenceNumber || isgqModalRecord.code,
+                    lots: isgqModalRecord.lots.map((l, idx) => ({
+                        internalLot: l.internalLot.trim() || `${isgqModalRecord.code}-${idx + 1}`,
+                        steelType: l.steelType || '1006',
+                        runNumber: l.runNumber || '',
+                        materialType: (l.materialType || isgqModalRecord.materialCategory) as any,
+                        bitola: l.bitola as any,
+                        productCode: l.productCode || '',
+                        description: l.description || `${l.materialType} ${l.bitola}`,
+                        labelWeight: Number(l.labelWeight || 0),
+                        quantity: l.quantity,
+                        supplier: isgqModalRecord.supplier || 'Não informado',
+                    })),
+                };
+                await onFinalizeReceivingToStock(confPayload);
+                enteredStock = true;
+            }
+
+            const updated: ReceivingProcessRecord = {
+                ...isgqModalRecord,
+                isgq: isgqDraft,
+                stage: 'concluido',
+                stageEnteredAt: nowIso,
+                stageTimersMs: nextTimers,
+                stockEntered: enteredStock,
+                history: [
+                    ...isgqModalRecord.history,
+                    {
+                        at: nowIso,
+                        by: userName,
+                        action:
+                            isgqDraft.finalVerdict === 'REPROVADO'
+                                ? `ISGQ-001 REPROVADO — Encerrado sem entrada no estoque`
+                                : `ISGQ-001 ${isgqDraft.finalVerdict} — ${isgqModalRecord.lots.length} lote(s) lançados na Gestão de Lotes`,
+                        note: `Certif.: ${isgqDraft.certificateNumber || '-'} • Laudos anexados: ${isgqDraft.attachments.length}`,
+                    },
+                ],
+            };
+
+            await persistStore({
+                ...store,
+                records: { ...store.records, [updated.id]: updated },
+            });
+
+            setIsgqModalRecord(null);
+            setIsgqDraft(null);
+            setConfirmPassword('');
+            showNotification(
+                isgqDraft.finalVerdict === 'REPROVADO'
+                    ? `⚠️ ${updated.code} encerrado como REPROVADO (não entrou no estoque).`
+                    : `✅ ${updated.code} finalizado! ${updated.lots.length} lote(s) entraram como Disponível na Gestão de Lotes!`,
+                'success'
+            );
+        } catch (err: any) {
+            showNotification(err?.message || 'Erro ao lançar conferência no estoque.', 'error');
+        } finally {
+            setIsSubmittingStock(false);
+        }
+    };
+
+    const handleDeleteDraft = async (rec: ReceivingProcessRecord) => {
+        if (rec.stockEntered) {
+            showNotification('Esta conferência já deu entrada no estoque e não pode ser excluída por aqui.', 'warning');
+            return;
+        }
+        if (!window.confirm(`Excluir a conferência ${rec.code} (${rec.conferenceNumber || 'Rascunho'})?`)) return;
+        const nextRecords = { ...store.records };
+        delete nextRecords[rec.id];
+        await persistStore({ ...store, records: nextRecords });
+        setDetailRecord(null);
+        showNotification(`Conferência ${rec.code} removida.`, 'info');
+    };
+
+    const editorTotalWeight = lotRows.reduce((sum, l) => sum + Number(l.labelWeight || 0), 0);
+    const scaleDiff = scaleWeight ? Number(scaleWeight) - editorTotalWeight : null;
+
+    return (
+        <>
+            {/* Linha Fixa: 📥 ENTRADA MATÉRIA-PRIMA alinhada com as 4 colunas do Processos ADM */}
+            <div className="grid items-stretch" style={gridColsStyle}>
+                {/* Bloco Colorido Fixo à Esquerda */}
+                <div className="bg-gradient-to-br from-amber-600 via-orange-600 to-amber-700 text-white p-2 flex flex-col justify-between gap-1 border-r border-slate-200">
+                    <div className="flex items-start justify-between gap-1">
+                        <div className="min-w-0">
+                            <div className="text-xs font-black tracking-tight uppercase leading-tight">
+                                ENTRADA M.P.
+                            </div>
+                            <div className="text-[9.5px] font-semibold text-white/90 mt-0.5">
+                                {activeCount} {activeCount === 1 ? 'em andamento' : 'em andamento'}
+                            </div>
+                        </div>
+                        <span className="text-sm opacity-90 shrink-0">📥</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={openNewReceivingModal}
+                        className="w-full py-0.5 px-1.5 rounded bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[9px] font-black uppercase tracking-wide transition cursor-pointer text-center"
+                    >
+                        + Nova Entrada
+                    </button>
+                </div>
+
+                {/* Células das 4 Fases */}
+                {activePhases.map((phase) => {
+                    const cellRecords = allRecords.filter((r) => STAGE_TO_PHASE[r.stage] === phase);
+                    const totalInCell = cellRecords.length;
+                    const rawIdx = queueIdxByPhase[phase] || 0;
+                    const safeIdx = totalInCell > 0 ? Math.min(rawIdx, totalInCell - 1) : 0;
+                    const rec = cellRecords[safeIdx];
+
+                    if (!rec) {
+                        return (
+                            <div
+                                key={phase}
+                                className={`${PHASE_CELL_BG[phase]} p-1.5 border-r border-slate-200/80 flex items-center justify-center min-h-[82px]`}
+                            >
+                                <span className="text-[10px] font-semibold text-slate-300 select-none">
+                                    — {phase === 'abertura' ? 'Sem entrada' : phase === 'producao' ? 'Sem conferência ativa' : phase === 'fechamento' ? 'Sem ISGQ-001 pendente' : 'Nenhuma concluída'} —
+                                </span>
+                            </div>
+                        );
+                    }
+
+                    const totalTimeMs =
+                        (rec.stageTimersMs?.fiscal || 0) +
+                        (rec.stageTimersMs?.merco || 0) +
+                        (rec.stageTimersMs?.etiquetar || 0) +
+                        (rec.stageTimersMs?.isgq001 || 0);
+
+                    return (
+                        <div
+                            key={phase}
+                            className={`${PHASE_CELL_BG[phase]} p-1.5 border-r border-slate-200/80 flex flex-col justify-between gap-1 min-h-[82px]`}
+                        >
+                            <div
+                                className={`bg-white rounded-lg border border-slate-200 ${PHASE_CARD_ACCENT[phase]} p-2 shadow-sm hover:shadow transition flex flex-col justify-between gap-1 flex-1`}
+                            >
+                                <div>
+                                    {/* Topo: Código + Material + Tempo */}
+                                    <div className="flex items-center justify-between gap-1 mb-0.5">
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-black uppercase">
+                                            📥 {rec.code} • {rec.materialCategory}
+                                        </span>
+                                        <span className="text-[9px] font-black text-slate-500 shrink-0">
+                                            {totalTimeMs > 0 ? `⏱️ ${formatDurationCompact(totalTimeMs)}` : `${rec.lots.length} lotes`}
+                                        </span>
+                                    </div>
+
+                                    {/* Título: Conf / Fornecedor + Peso */}
+                                    <button
+                                        type="button"
+                                        onClick={() => setDetailRecord(rec)}
+                                        className="w-full text-left group cursor-pointer"
+                                    >
+                                        <div className="flex items-center justify-between gap-1">
+                                            <span className="text-xs font-black text-slate-900 group-hover:text-amber-700 truncate">
+                                                {rec.conferenceNumber ? `Conf. ${rec.conferenceNumber}` : rec.code}
+                                                {rec.nfe ? ` • NF ${rec.nfe}` : ''}
+                                            </span>
+                                            <span className="text-[10px] font-extrabold text-slate-600 shrink-0">
+                                                {Math.round(rec.totalLabelWeightKg).toLocaleString('pt-BR')} kg
+                                            </span>
+                                        </div>
+                                        <div className="text-[10px] font-bold text-slate-600 truncate mt-0.5">
+                                            {rec.supplier || 'Fornecedor não informado'} • {rec.lots.length} rolo(s)
+                                        </div>
+
+                                        {/* Mini pills de progresso nas etapas intermediárias */}
+                                        {phase === 'producao' && (
+                                            <div className="flex flex-wrap gap-1 mt-1">
+                                                {(['fiscal', 'merco', 'etiquetar'] as const).map((st) => {
+                                                    const orderIdx = { fiscal: 0, merco: 1, etiquetar: 2 };
+                                                    const curIdx = orderIdx[rec.stage as 'fiscal' | 'merco' | 'etiquetar'] ?? 0;
+                                                    const isDone = orderIdx[st] < curIdx;
+                                                    const isCur = rec.stage === st;
+                                                    return (
+                                                        <span
+                                                            key={st}
+                                                            className={`px-1.5 py-0.2 rounded text-[8.5px] font-black ${
+                                                                isCur
+                                                                    ? 'bg-violet-600 text-white'
+                                                                    : isDone
+                                                                        ? 'bg-emerald-100 text-emerald-800 line-through'
+                                                                        : 'bg-slate-100 text-slate-400'
+                                                            }`}
+                                                        >
+                                                            {isDone ? '✓ ' : ''}
+                                                            {TIMER_STAGE_META[st].shortLabel}
+                                                        </span>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+
+                                        {phase === 'fechamento' && (
+                                            <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-black animate-pulse">
+                                                🧪 Aguardando Inspeção ISGQ-001 + Laudo
+                                            </div>
+                                        )}
+
+                                        {phase === 'concluido' && (
+                                            <div className="mt-1 flex items-center gap-1.5 text-[9px] font-black">
+                                                <span
+                                                    className={`px-1.5 py-0.2 rounded ${
+                                                        rec.isgq.finalVerdict === 'REPROVADO'
+                                                            ? 'bg-rose-100 text-rose-800'
+                                                            : 'bg-emerald-100 text-emerald-800'
+                                                    }`}
+                                                >
+                                                    {rec.isgq.finalVerdict || 'APROVADO'}
+                                                </span>
+                                                {rec.isgq.attachments.length > 0 && (
+                                                    <span className="text-sky-700">📎 {rec.isgq.attachments.length} laudo(s)</span>
+                                                )}
+                                            </div>
+                                        )}
+                                    </button>
+                                </div>
+
+                                {/* Botões de Ação */}
+                                <div className="flex items-center gap-1 pt-1 border-t border-slate-100">
+                                    <button
+                                        type="button"
+                                        onClick={() => setDetailRecord(rec)}
+                                        className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold cursor-pointer"
+                                        title="Ver detalhes, tempos e histórico"
+                                    >
+                                        📜
+                                    </button>
+                                    {(rec.stage === 'isgq001' || rec.stage === 'concluido') && (
+                                        <button
+                                            type="button"
+                                            onClick={() => printIsgq001ControlPlan(rec)}
+                                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
+                                            title="Imprimir Plano de Controle ISGQ-001"
+                                        >
+                                            🖨️
+                                        </button>
+                                    )}
+
+                                    {rec.stage === 'rascunho' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => openEditDraftModal(rec)}
+                                            className="flex-1 py-1 px-2 rounded bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-black transition cursor-pointer truncate"
+                                        >
+                                            ✏️ Editar Conferência ›
+                                        </button>
+                                    )}
+
+                                    {(rec.stage === 'fiscal' || rec.stage === 'merco' || rec.stage === 'etiquetar') && (
+                                        <button
+                                            type="button"
+                                            onClick={() => openTimerStageModal(rec, rec.stage as 'fiscal' | 'merco' | 'etiquetar')}
+                                            className="flex-1 py-1 px-2 rounded bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-black transition cursor-pointer truncate"
+                                        >
+                                            ⏱️ {TIMER_STAGE_META[rec.stage].shortLabel} ›
+                                        </button>
+                                    )}
+
+                                    {rec.stage === 'isgq001' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => openIsgqModal(rec)}
+                                            className="flex-1 py-1 px-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black transition cursor-pointer truncate"
+                                        >
+                                            🧪 ISGQ-001 + Laudo ›
+                                        </button>
+                                    )}
+
+                                    {rec.stage === 'concluido' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setDetailRecord(rec)}
+                                            className="flex-1 py-1 px-2 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-[10px] font-black transition cursor-pointer truncate"
+                                        >
+                                            ✅ Ver Ficha / Laudos
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Fila quando houver mais de 1 entrada na mesma coluna */}
+                            {totalInCell > 1 && (
+                                <div className="flex items-center justify-between gap-1 bg-slate-900 text-white rounded-md px-1.5 py-0.5 text-[9.5px] font-black">
+                                    <span>
+                                        📚 Fila: +{totalInCell - 1} ({safeIdx + 1}/{totalInCell})
+                                    </span>
+                                    <div className="flex items-center gap-0.5">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setQueueIdxByPhase((p) => ({
+                                                    ...p,
+                                                    [phase]: (safeIdx - 1 + totalInCell) % totalInCell,
+                                                }))
+                                            }
+                                            className="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 cursor-pointer"
+                                        >
+                                            ◀
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setQueueIdxByPhase((p) => ({
+                                                    ...p,
+                                                    [phase]: (safeIdx + 1) % totalInCell,
+                                                }))
+                                            }
+                                            className="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 cursor-pointer"
+                                        >
+                                            ▶
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+
+            {/* MODAL 1: CRIAR / EDITAR CONFERÊNCIA DE ENTRADA (COM SALVAR SEM FINALIZAR) */}
+            {editorModalOpen && (
+                <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+                        <div className="bg-gradient-to-r from-[#0A2A3D] via-amber-700 to-orange-600 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+                            <div>
+                                <div className="text-[10px] font-black uppercase tracking-wider text-amber-100">
+                                    Recebimento de Matéria-Prima •{' '}
+                                    {editingRecordId ? store.records[editingRecordId]?.code : formatReceivingCode(store.nextSequence)}
+                                </div>
+                                <h2 className="text-lg font-black !text-white">
+                                    📥 {editingRecordId ? 'Editar Conferência (Rascunho)' : 'Nova Entrada de Matéria-Prima'}
+                                </h2>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setEditorModalOpen(false)}
+                                className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
+                            >
+                                ×
+                            </button>
+                        </div>
+
+                        <div className="p-5 overflow-y-auto space-y-4 flex-1">
+                            {editorStep === 'material' ? (
+                                <div className="space-y-4 py-2">
+                                    <div>
+                                        <div className="text-xs font-black uppercase text-amber-700">
+                                            Passo 1 • Tipo de Material
+                                        </div>
+                                        <h3 className="text-base font-black text-slate-900 mt-0.5">
+                                            Qual material está entrando nesta conferência?
+                                        </h3>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        {([
+                                            { id: 'Fio Máquina', emoji: '🧵', desc: 'Fio Máquina (5,50 / 6,35 / 6,50mm...)' },
+                                            { id: 'CA-60', emoji: '🔩', desc: 'CA-60 comprado / semi-acabado' },
+                                            { id: 'Outros', emoji: '📦', desc: 'Outros insumos / materiais' },
+                                        ] as const).map((opt) => (
+                                            <button
+                                                key={opt.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setMatCategory(opt.id);
+                                                    setLotRows([createBlankLotRow(opt.id)]);
+                                                    setEditorStep('form');
+                                                }}
+                                                className="p-5 rounded-2xl border-2 border-slate-200 hover:border-amber-500 hover:bg-amber-50/50 text-left transition cursor-pointer flex flex-col gap-1.5"
+                                            >
+                                                <span className="text-3xl">{opt.emoji}</span>
+                                                <span className="text-base font-black text-slate-900">{opt.id}</span>
+                                                <span className="text-xs font-semibold text-slate-500">{opt.desc}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            ) : (
+                                <>
+                                    {/* Cabeçalho da Conferência + Peso Balança */}
+                                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Data</label>
+                                            <input
+                                                type="date"
+                                                value={entryDate}
+                                                onChange={(e) => setEntryDate(e.target.value)}
+                                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Fornecedor</label>
+                                            <input
+                                                type="text"
+                                                value={supplier}
+                                                onChange={(e) => setSupplier(e.target.value)}
+                                                placeholder="Ex: CSN / Gerdau"
+                                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">NFe</label>
+                                            <input
+                                                type="text"
+                                                value={nfe}
+                                                onChange={(e) => setNfe(e.target.value)}
+                                                placeholder="Nº Nota"
+                                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Nº Conf.</label>
+                                            <input
+                                                type="text"
+                                                value={confNumber}
+                                                onChange={(e) => setConfNumber(e.target.value)}
+                                                placeholder="Ex: 001425"
+                                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-amber-700 mb-1">
+                                                ⚖️ Peso Balança (kg)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                value={scaleWeight}
+                                                onChange={(e) => setScaleWeight(e.target.value)}
+                                                placeholder="Registro balança"
+                                                className="w-full px-2.5 py-1.5 rounded-lg border-2 border-amber-300 text-xs font-black bg-white"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Tabela de Lotes / Rolos */}
+                                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                                        <div className="bg-slate-100 px-3 py-2 flex items-center justify-between text-[11px] font-black text-slate-700">
+                                            <span>
+                                                Lotes / Rolos ({matCategory}) — {lotRows.length} linha(s) • Total Etiqueta:{' '}
+                                                <strong className="text-slate-950">{Math.round(editorTotalWeight).toLocaleString('pt-BR')} kg</strong>
+                                                {scaleDiff !== null && (
+                                                    <span className={`ml-2 px-1.5 py-0.5 rounded text-[10px] ${Math.abs(scaleDiff) > 50 ? 'bg-amber-200 text-amber-950' : 'bg-emerald-100 text-emerald-800'}`}>
+                                                        Dif. Balança: {scaleDiff > 0 ? `+${Math.round(scaleDiff)}` : Math.round(scaleDiff)} kg
+                                                    </span>
+                                                )}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setEditorStep('material')}
+                                                className="text-amber-700 hover:underline cursor-pointer"
+                                            >
+                                                Trocar material
+                                            </button>
+                                        </div>
+
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-xs">
+                                                <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500">
+                                                    <tr>
+                                                        <th className="p-2 text-left">Lote Interno</th>
+                                                        <th className="p-2 text-left">Tipo Aço</th>
+                                                        <th className="p-2 text-left">Corrida</th>
+                                                        <th className="p-2 text-left">Bitola / Produto</th>
+                                                        <th className="p-2 text-right">Peso Etiqueta (kg)</th>
+                                                        <th className="p-2 w-8"></th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100">
+                                                    {lotRows.map((row, idx) => (
+                                                        <tr key={row.id}>
+                                                            <td className="p-1.5">
+                                                                <input
+                                                                    type="text"
+                                                                    value={row.internalLot}
+                                                                    onChange={(e) => {
+                                                                        const val = e.target.value;
+                                                                        setLotRows((prev) =>
+                                                                            prev.map((r, i) => (i === idx ? { ...r, internalLot: val } : r))
+                                                                        );
+                                                                    }}
+                                                                    placeholder="Opcional agora (Merco)"
+                                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
+                                                                />
+                                                            </td>
+                                                            <td className="p-1.5 w-24">
+                                                                <select
+                                                                    value={row.steelType}
+                                                                    onChange={(e) => {
+                                                                        const val = e.target.value;
+                                                                        setLotRows((prev) =>
+                                                                            prev.map((r, i) => (i === idx ? { ...r, steelType: val } : r))
+                                                                        );
+                                                                    }}
+                                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                                                >
+                                                                    <option value="1006">1006</option>
+                                                                    <option value="1008">1008</option>
+                                                                    <option value="1010">1010</option>
+                                                                    <option value="1020">1020</option>
+                                                                    <option value="CA-60">CA-60</option>
+                                                                </select>
+                                                            </td>
+                                                            <td className="p-1.5">
+                                                                <input
+                                                                    type="text"
+                                                                    value={row.runNumber}
+                                                                    onChange={(e) => {
+                                                                        const val = e.target.value;
+                                                                        setLotRows((prev) =>
+                                                                            prev.map((r, i) => (i === idx ? { ...r, runNumber: val } : r))
+                                                                        );
+                                                                    }}
+                                                                    placeholder="Nº Corrida"
+                                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
+                                                                />
+                                                            </td>
+                                                            <td className="p-1.5">
+                                                                <select
+                                                                    value={`${row.bitola}||${row.productCode || ''}`}
+                                                                    onChange={(e) => {
+                                                                        const [bit, pCode] = e.target.value.split('||');
+                                                                        const g = bitolaOptionsForCategory.find(
+                                                                            (x) => x.gauge === bit && (x.productCode || '') === (pCode || '')
+                                                                        );
+                                                                        setLotRows((prev) =>
+                                                                            prev.map((r, i) =>
+                                                                                i === idx
+                                                                                    ? {
+                                                                                          ...r,
+                                                                                          bitola: bit,
+                                                                                          productCode: g?.productCode || '',
+                                                                                          description: g?.description || `${r.materialType} ${bit}`,
+                                                                                      }
+                                                                                    : r
+                                                                            )
+                                                                        );
+                                                                    }}
+                                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                                                >
+                                                                    {bitolaOptionsForCategory.map((g) => (
+                                                                        <option key={g.id} value={`${g.gauge}||${g.productCode || ''}`}>
+                                                                            {g.gauge} mm {g.productCode ? `[${g.productCode}]` : ''} — {g.description || g.materialType}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                            </td>
+                                                            <td className="p-1.5 w-32">
+                                                                <input
+                                                                    type="number"
+                                                                    value={row.labelWeight || ''}
+                                                                    onChange={(e) => {
+                                                                        const val = Number(e.target.value || 0);
+                                                                        setLotRows((prev) =>
+                                                                            prev.map((r, i) => (i === idx ? { ...r, labelWeight: val } : r))
+                                                                        );
+                                                                    }}
+                                                                    placeholder="kg"
+                                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-black text-right"
+                                                                />
+                                                            </td>
+                                                            <td className="p-1.5 text-center">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setLotRows((prev) =>
+                                                                            prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev
+                                                                        )
+                                                                    }
+                                                                    className="text-rose-500 hover:text-rose-700 font-black cursor-pointer"
+                                                                    title="Remover linha"
+                                                                >
+                                                                    🗑️
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+
+                                        <div className="bg-slate-50 border-t border-slate-200 p-2 text-center">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setLotRows((prev) => [...prev, createBlankLotRow(matCategory, prev[prev.length - 1])])
+                                                }
+                                                className="px-4 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-black cursor-pointer"
+                                            >
+                                                + Adicionar Rolo / Peça
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                                            Observação (Opcional)
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={editorNotes}
+                                            onChange={(e) => setEditorNotes(e.target.value)}
+                                            placeholder="Ex: Descarregando no pátio 2, aguardando restante dos rolos..."
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+                                        />
+                                    </div>
+
+                                    <div className="bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-[11px] font-semibold text-sky-900">
+                                        ℹ️ Os lotes <strong>só entram na Gestão de Lotes</strong> após passar por Fiscal → Merco → Etiquetar → <strong>Inspeção ISGQ-001 aprovada</strong>.
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => setEditorModalOpen(false)}
+                                            className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black cursor-pointer"
+                                        >
+                                            Cancelar
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSaveConferenceDraft(false)}
+                                            className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-black cursor-pointer"
+                                        >
+                                            💾 Salvar sem Finalizar (Rascunho)
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSaveConferenceDraft(true)}
+                                            className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-black shadow-md cursor-pointer"
+                                        >
+                                            ✅ Avançar p/ 2. Fiscal (Logística) ›
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL 2: CONTROLE DE TEMPO DAS ETAPAS (FISCAL / MERCO / ETIQUETAR) */}
+            {timerModal && (() => {
+                const meta = TIMER_STAGE_META[timerModal.stage];
+                const sessionMs = Math.max(0, nowTick - timerModal.startedAtMs);
+                const accumulatedMs = (timerModal.record.stageTimersMs?.[timerModal.stage] || 0) + sessionMs;
+                const formatClock = (ms: number) => {
+                    const tot = Math.floor(ms / 1000);
+                    const h = String(Math.floor(tot / 3600)).padStart(2, '0');
+                    const m = String(Math.floor((tot % 3600) / 60)).padStart(2, '0');
+                    const s = String(tot % 60).padStart(2, '0');
+                    return `${h}:${m}:${s}`;
+                };
+
+                return (
+                    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+                            <div className="bg-gradient-to-r from-violet-700 to-indigo-700 text-white px-5 py-4 flex items-center justify-between shrink-0">
+                                <div>
+                                    <div className="text-[10px] font-black uppercase tracking-wider text-violet-200">
+                                        {timerModal.record.code} • Conf. {timerModal.record.conferenceNumber || '-'} • NF {timerModal.record.nfe || '-'}
+                                    </div>
+                                    <h2 className="text-lg font-black !text-white">
+                                        {meta.emoji} {meta.title}
+                                    </h2>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => handleCloseTimerStage(false)}
+                                    className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
+                                >
+                                    ×
+                                </button>
+                            </div>
+
+                            <div className="p-5 overflow-y-auto space-y-4 flex-1">
+                                <p className="text-xs font-semibold text-slate-600">{meta.description}</p>
+
+                                {/* Cronômetro Ao Vivo */}
+                                <div className="bg-slate-900 text-white rounded-2xl p-5 text-center space-y-1">
+                                    <div className="text-[10px] font-black uppercase tracking-widest text-violet-300">
+                                        ⏱️ Tempo Registrado Nesta Etapa
+                                    </div>
+                                    <div className="text-4xl font-black font-mono tracking-wider text-emerald-400">
+                                        {formatClock(accumulatedMs)}
+                                    </div>
+                                    <div className="text-[11px] font-semibold text-slate-400">
+                                        Sessão atual: {formatClock(sessionMs)}
+                                    </div>
+                                </div>
+
+                                {/* Na etapa MERCO, permite já digitar os nºs de Lote Interno gerados no Merco */}
+                                {timerModal.stage === 'merco' && (
+                                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                                        <div className="bg-slate-100 px-3 py-2 text-[11px] font-black text-slate-700">
+                                            🏷️ Lotes Internos gerados no MERCO ({timerModal.mercoLotsDraft.length} rolos):
+                                        </div>
+                                        <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
+                                            {timerModal.mercoLotsDraft.map((lot, idx) => (
+                                                <div key={lot.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                                    <span className="font-bold text-slate-500 w-6">#{idx + 1}</span>
+                                                    <input
+                                                        type="text"
+                                                        value={lot.internalLot}
+                                                        onChange={(e) => {
+                                                            const val = e.target.value;
+                                                            setTimerModal((prev) =>
+                                                                prev
+                                                                    ? {
+                                                                          ...prev,
+                                                                          mercoLotsDraft: prev.mercoLotsDraft.map((l, i) =>
+                                                                              i === idx ? { ...l, internalLot: val } : l
+                                                                          ),
+                                                                      }
+                                                                    : null
+                                                            );
+                                                        }}
+                                                        placeholder="Nº Lote Interno Merco"
+                                                        className="flex-1 px-2.5 py-1 rounded-lg border border-slate-300 font-black text-slate-900"
+                                                    />
+                                                    <span className="text-slate-500 font-semibold shrink-0">
+                                                        {lot.bitola} • {Math.round(lot.labelWeight)} kg
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleCloseTimerStage(false)}
+                                        className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black cursor-pointer"
+                                    >
+                                        ⏸️ Voltar sem Finalizar
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleCloseTimerStage(true)}
+                                        className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md cursor-pointer"
+                                    >
+                                        ✅ Concluir → {meta.nextLabel} ›
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* MODAL 3: PLANO DE CONTROLE ISGQ-001 + ANEXAR LAUDO + ENTRADA FINAL NO ESTOQUE */}
+            {isgqModalRecord && isgqDraft && (
+                <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[93vh] flex flex-col overflow-hidden border border-slate-200">
+                        <div className="bg-gradient-to-r from-[#002060] via-blue-900 to-indigo-800 text-white px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
+                            <div>
+                                <div className="text-[10px] font-black uppercase tracking-wider text-blue-200">
+                                    ISGQ 001 • {isgqModalRecord.code} • Conf. {isgqModalRecord.conferenceNumber || '-'} • NF {isgqModalRecord.nfe || '-'}
+                                </div>
+                                <h2 className="text-lg font-black !text-white">
+                                    🧪 Plano de Controle — Recebimento de Matéria-Prima
+                                </h2>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={handleOpenOfficialIsgq001Doc}
+                                    className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-black cursor-pointer"
+                                    title="Abrir documento oficial ISGQ 001 cadastrado no SGQ"
+                                >
+                                    📄 Abrir ISGQ 001 (SGQ)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsgqModalRecord(null);
+                                        setIsgqDraft(null);
+                                    }}
+                                    className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
+                                >
+                                    ×
+                                </button>
+                            </div>
+                        </div>
+
+                        <form onSubmit={handleFinalizeReceivingAll} className="p-5 overflow-y-auto space-y-4 flex-1">
+                            {/* Dados da Ficha Oficial */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs">
+                                <div>
+                                    <div className="text-[10px] font-black uppercase text-slate-500">Material / Fornecedor</div>
+                                    <div className="font-black text-slate-900 truncate">
+                                        {isgqModalRecord.materialCategory} • {isgqModalRecord.supplier}
+                                    </div>
+                                </div>
+                                <div>
+                                    <div className="text-[10px] font-black uppercase text-slate-500">Peso Total / Balança</div>
+                                    <div className="font-black text-slate-900">
+                                        {Math.round(isgqModalRecord.totalLabelWeightKg).toLocaleString('pt-BR')} kg
+                                        {isgqModalRecord.scaleWeightKg
+                                            ? ` (Bal.: ${Math.round(isgqModalRecord.scaleWeightKg).toLocaleString('pt-BR')} kg)`
+                                            : ''}
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-0.5">Nº Certificado</label>
+                                    <input
+                                        type="text"
+                                        value={isgqDraft.certificateNumber}
+                                        onChange={(e) => setIsgqDraft({ ...isgqDraft, certificateNumber: e.target.value })}
+                                        placeholder="Nº Certif. Usina"
+                                        className="w-full px-2 py-1 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-0.5">Norma</label>
+                                    <input
+                                        type="text"
+                                        value={isgqDraft.norma}
+                                        onChange={(e) => setIsgqDraft({ ...isgqDraft, norma: e.target.value })}
+                                        className="w-full px-2 py-1 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Tabela Diâmetro Nominal (Paquímetro) com + Adicionar Amostra */}
+                            <div className="border border-slate-200 rounded-xl overflow-hidden">
+                                <div className="bg-[#002060] text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <span className="font-black uppercase">
+                                        📏 Diâmetro Nominal (Paquímetro) • Sugerido Tabela: {isgqDraft.recommendedSamples} amostra(s)
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const newSmp: IsgqDiameterSample = {
+                                                id: `smp-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                                                lotNumber: '',
+                                                measuredMm: '',
+                                                result: '',
+                                                responsible: userName,
+                                                date: new Date().toLocaleDateString('pt-BR'),
+                                            };
+                                            setIsgqDraft({ ...isgqDraft, samples: [...isgqDraft.samples, newSmp] });
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black cursor-pointer"
+                                    >
+                                        + Adicionar Amostra
+                                    </button>
+                                </div>
+
+                                <div className="divide-y divide-slate-100 bg-white">
+                                    {isgqDraft.samples.map((smp, idx) => (
+                                        <div key={smp.id} className="px-3 py-2 grid grid-cols-12 gap-2 items-center text-xs">
+                                            <div className="col-span-1 font-black text-slate-500">#{idx + 1}</div>
+                                            <div className="col-span-4">
+                                                <input
+                                                    list={`lots-list-${isgqModalRecord.id}`}
+                                                    type="text"
+                                                    value={smp.lotNumber}
+                                                    onChange={(e) => {
+                                                        const val = e.target.value;
+                                                        setIsgqDraft({
+                                                            ...isgqDraft,
+                                                            samples: isgqDraft.samples.map((s, i) =>
+                                                                i === idx ? { ...s, lotNumber: val } : s
+                                                            ),
+                                                        });
+                                                    }}
+                                                    placeholder="Nº Lote da amostra"
+                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
+                                                />
+                                            </div>
+                                            <div className="col-span-3">
+                                                <input
+                                                    type="text"
+                                                    value={smp.measuredMm}
+                                                    onChange={(e) => {
+                                                        const val = e.target.value;
+                                                        setIsgqDraft({
+                                                            ...isgqDraft,
+                                                            samples: isgqDraft.samples.map((s, i) =>
+                                                                i === idx ? { ...s, measuredMm: val } : s
+                                                            ),
+                                                        });
+                                                    }}
+                                                    placeholder="Medida (ex: 5,52 mm)"
+                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-black"
+                                                />
+                                            </div>
+                                            <div className="col-span-3 flex items-center gap-1">
+                                                {(['APROVADO', 'REPROVADO'] as const).map((res) => (
+                                                    <button
+                                                        key={res}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setIsgqDraft({
+                                                                ...isgqDraft,
+                                                                samples: isgqDraft.samples.map((s, i) =>
+                                                                    i === idx ? { ...s, result: res } : s
+                                                                ),
+                                                            })
+                                                        }
+                                                        className={`flex-1 py-1 rounded-lg text-[10px] font-black cursor-pointer border ${
+                                                            smp.result === res
+                                                                ? res === 'APROVADO'
+                                                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                                                    : 'bg-rose-600 text-white border-rose-600'
+                                                                : 'bg-white text-slate-500 border-slate-300'
+                                                        }`}
+                                                    >
+                                                        {res === 'APROVADO' ? '✓ Aprov.' : '✕ Reprov.'}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <div className="col-span-1 text-right">
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setIsgqDraft({
+                                                            ...isgqDraft,
+                                                            samples: isgqDraft.samples.filter((_, i) => i !== idx),
+                                                        })
+                                                    }
+                                                    className="text-rose-500 hover:text-rose-700 font-black cursor-pointer"
+                                                >
+                                                    ×
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <datalist id={`lots-list-${isgqModalRecord.id}`}>
+                                    {isgqModalRecord.lots.map((l) => (
+                                        <option key={l.id} value={l.internalLot} />
+                                    ))}
+                                </datalist>
+                            </div>
+
+                            {/* Acabamento Visual (Oxidação Permitida) + Laudo Final */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="border border-slate-200 rounded-xl p-3 space-y-2">
+                                    <div className="text-[11px] font-black uppercase text-slate-700">
+                                        👁️ Acabamento Visual — Oxidação Permitida
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-1.5">
+                                        {(['Leve', 'Parcial', 'Total'] as const).map((ox) => (
+                                            <button
+                                                key={ox}
+                                                type="button"
+                                                onClick={() => setIsgqDraft({ ...isgqDraft, oxidationLevel: ox })}
+                                                className={`py-2 rounded-lg text-xs font-black border cursor-pointer ${
+                                                    isgqDraft.oxidationLevel === ox
+                                                        ? 'bg-[#002060] text-white border-[#002060]'
+                                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                                                }`}
+                                            >
+                                                {ox}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 pt-1">
+                                        <span className="text-[10px] font-black uppercase text-slate-500">Visual:</span>
+                                        {(['APROVADO', 'REPROVADO'] as const).map((res) => (
+                                            <button
+                                                key={res}
+                                                type="button"
+                                                onClick={() => setIsgqDraft({ ...isgqDraft, visualResult: res })}
+                                                className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer ${
+                                                    isgqDraft.visualResult === res
+                                                        ? res === 'APROVADO'
+                                                            ? 'bg-emerald-600 text-white border-emerald-600'
+                                                            : 'bg-rose-600 text-white border-rose-600'
+                                                        : 'bg-white text-slate-600 border-slate-300'
+                                                }`}
+                                            >
+                                                {res}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <div className="border border-slate-200 rounded-xl p-3 space-y-2">
+                                    <div className="text-[11px] font-black uppercase text-slate-700">
+                                        ✅ Laudo Final da Conferência *
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-1.5">
+                                        {([
+                                            { id: 'APROVADO', cls: 'bg-emerald-600 text-white border-emerald-600' },
+                                            { id: 'CONDICIONAL', cls: 'bg-amber-500 text-slate-950 border-amber-500' },
+                                            { id: 'REPROVADO', cls: 'bg-rose-600 text-white border-rose-600' },
+                                        ] as const).map((opt) => (
+                                            <button
+                                                key={opt.id}
+                                                type="button"
+                                                onClick={() => setIsgqDraft({ ...isgqDraft, finalVerdict: opt.id })}
+                                                className={`py-2 rounded-lg text-[11px] font-black border cursor-pointer ${
+                                                    isgqDraft.finalVerdict === opt.id
+                                                        ? opt.cls
+                                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                                                }`}
+                                            >
+                                                {opt.id}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <input
+                                        type="text"
+                                        value={isgqDraft.notes || ''}
+                                        onChange={(e) => setIsgqDraft({ ...isgqDraft, notes: e.target.value })}
+                                        placeholder="Observações da inspeção / laudo..."
+                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Anexar Laudo / Certificado da Usina */}
+                            <div className="border border-sky-200 bg-sky-50/50 rounded-xl p-3 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="text-xs font-black text-sky-950">
+                                        📎 Laudos / Certificados da Usina Anexados ({isgqDraft.attachments.length})
+                                    </div>
+                                    <label className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-black cursor-pointer">
+                                        {uploadingLaudo ? 'Enviando...' : '+ Anexar Laudo (PDF / Foto)'}
+                                        <input
+                                            type="file"
+                                            accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                                            disabled={uploadingLaudo}
+                                            onChange={handleUploadLaudoFile}
+                                            className="hidden"
+                                        />
+                                    </label>
+                                </div>
+                                {isgqDraft.attachments.length > 0 && (
+                                    <div className="flex flex-wrap gap-2">
+                                        {isgqDraft.attachments.map((att) => (
+                                            <div
+                                                key={att.id}
+                                                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-xs font-bold text-sky-900"
+                                            >
+                                                <a
+                                                    href={att.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="hover:underline truncate max-w-[220px]"
+                                                >
+                                                    📄 {att.name}
+                                                </a>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setIsgqDraft({
+                                                            ...isgqDraft,
+                                                            attachments: isgqDraft.attachments.filter((x) => x.id !== att.id),
+                                                        })
+                                                    }
+                                                    className="text-rose-600 font-black cursor-pointer"
+                                                >
+                                                    ×
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Confirmação com Senha para Entrada Oficial no Estoque */}
+                            <div className="bg-emerald-50 border-2 border-emerald-300 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                                <div className="text-xs text-emerald-950">
+                                    <div className="font-black uppercase">
+                                        {isgqDraft.finalVerdict === 'REPROVADO'
+                                            ? '⚠️ Laudo REPROVADO (não dará entrada no estoque)'
+                                            : `✅ Entrada Oficial de ${isgqModalRecord.lots.length} Lote(s) no Estoque`}
+                                    </div>
+                                    <p className="font-semibold text-emerald-800 mt-0.5">
+                                        Ao confirmar, o processo será encerrado e os lotes aprovados entrarão como <strong>Disponível</strong> na Gestão de Lotes.
+                                    </p>
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase text-slate-700 mb-1">
+                                        🔐 Senha do usuário ({userName}) *
+                                    </label>
+                                    <input
+                                        type="password"
+                                        required
+                                        value={confirmPassword}
+                                        onChange={(e) => {
+                                            setConfirmPassword(e.target.value);
+                                            if (passwordError) setPasswordError('');
+                                        }}
+                                        placeholder="Digite sua senha de login..."
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+                                    />
+                                    {passwordError && (
+                                        <div className="text-[11px] font-black text-rose-600 mt-1">❌ {passwordError}</div>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleSaveIsgqDraftOnly}
+                                        className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black cursor-pointer"
+                                    >
+                                        💾 Salvar sem Finalizar
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => printIsgq001ControlPlan({ ...isgqModalRecord, isgq: isgqDraft })}
+                                        className="px-3.5 py-2 rounded-xl bg-[#002060] hover:bg-blue-900 text-white text-xs font-black cursor-pointer"
+                                    >
+                                        🖨️ Imprimir ISGQ-001
+                                    </button>
+                                </div>
+                                <button
+                                    type="submit"
+                                    disabled={isSubmittingStock}
+                                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black shadow-md cursor-pointer"
+                                >
+                                    {isSubmittingStock
+                                        ? 'Finalizando...'
+                                        : isgqDraft.finalVerdict === 'REPROVADO'
+                                            ? 'Encerrar como REPROVADO'
+                                            : '✅ Finalizar e Dar Entrada no Estoque ›'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL 4: DETALHES / TEMPOS / LAUDOS / REIMPRESSÃO */}
+            {detailRecord && (
+                <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+                        <div className="bg-[#0A2A3D] text-white px-5 py-4 flex items-center justify-between shrink-0">
+                            <div>
+                                <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                                    {detailRecord.code} • {detailRecord.materialCategory} • Conf. {detailRecord.conferenceNumber || '-'}
+                                </div>
+                                <h2 className="text-lg font-black !text-white">
+                                    {detailRecord.supplier || 'Entrada de Matéria-Prima'} —{' '}
+                                    {Math.round(detailRecord.totalLabelWeightKg).toLocaleString('pt-BR')} kg
+                                </h2>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setDetailRecord(null)}
+                                className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
+                            >
+                                ×
+                            </button>
+                        </div>
+
+                        <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+                            {/* Resumo de Tempos por Etapa */}
+                            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                                <div className="text-[10px] font-black uppercase text-slate-500 mb-2">
+                                    ⏱️ Tempo Gasto em Cada Etapa
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                    <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-black text-slate-700">
+                                        🧾 Fiscal: {formatDurationCompact(detailRecord.stageTimersMs?.fiscal)}
+                                    </span>
+                                    <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-black text-slate-700">
+                                        🏷️ Merco: {formatDurationCompact(detailRecord.stageTimersMs?.merco)}
+                                    </span>
+                                    <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-black text-slate-700">
+                                        📌 Etiquetar: {formatDurationCompact(detailRecord.stageTimersMs?.etiquetar)}
+                                    </span>
+                                    <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-black text-slate-700">
+                                        🧪 ISGQ-001: {formatDurationCompact(detailRecord.stageTimersMs?.isgq001)}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Laudos Anexados */}
+                            {detailRecord.isgq?.attachments?.length > 0 && (
+                                <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-1.5">
+                                    <div className="text-[10px] font-black uppercase text-sky-900">
+                                        📎 Laudos / Certificados Anexados
+                                    </div>
+                                    <div className="flex flex-wrap gap-2">
+                                        {detailRecord.isgq.attachments.map((att) => (
+                                            <a
+                                                key={att.id}
+                                                href={att.url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="px-2.5 py-1 rounded-lg bg-white border border-sky-300 text-sky-900 font-black hover:underline"
+                                            >
+                                                📄 {att.name}
+                                            </a>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Histórico */}
+                            <div className="space-y-1.5">
+                                <div className="text-[10px] font-black uppercase text-slate-500">
+                                    Histórico ({detailRecord.history.length})
+                                </div>
+                                {[...detailRecord.history].reverse().map((h, i) => (
+                                    <div key={i} className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-black text-slate-800">{h.action}</span>
+                                            <span className="text-[10px] text-slate-400">
+                                                {new Date(h.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+                                            </span>
+                                        </div>
+                                        {h.note && <div className="text-slate-600 mt-0.5">{h.note}</div>}
+                                    </div>
+                                ))}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                                {!detailRecord.stockEntered ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleDeleteDraft(detailRecord)}
+                                        className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-black cursor-pointer"
+                                    >
+                                        🗑️ Excluir Conferência
+                                    </button>
+                                ) : (
+                                    <span className="text-[11px] font-black text-emerald-700">
+                                        ✅ Estoque lançado na Gestão de Lotes
+                                    </span>
+                                )}
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => printIsgq001ControlPlan(detailRecord)}
+                                        className="px-4 py-2 rounded-xl bg-[#002060] hover:bg-blue-900 text-white font-black cursor-pointer"
+                                    >
+                                        🖨️ Imprimir ISGQ-001
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setDetailRecord(null)}
+                                        className="px-4 py-2 rounded-xl bg-slate-900 text-white font-black cursor-pointer"
+                                    >
+                                        Fechar
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </>
+    );
+};
+
+export default AdminReceivingRow;

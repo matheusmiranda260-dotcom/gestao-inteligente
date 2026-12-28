@@ -4845,6 +4845,14 @@ const App: React.FC = () => {
                             `${updatedMap.size} lote(s) devolvido(s) como Disponível por ${performedBy}`
                         );
                     }}
+                    onFinalizeReceivingToStock={async (confData) => {
+                        await addConference(confData);
+                        logUserAction(
+                            `Finalizou entrada de matéria-prima Conf. ${confData.conferenceNumber} (ISGQ-001)`,
+                            'adminProcesses',
+                            `${confData.lots.length} lote(s) lançados na Gestão de Lotes`
+                        );
+                    }}
                     showNotification={showNotification}
                 />
             );

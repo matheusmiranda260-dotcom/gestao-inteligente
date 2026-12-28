@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabaseClient';
 import AdminTransferRow from './AdminTransferRow';
+import AdminReceivingRow from './AdminReceivingRow';
 import {
     DefaultMalhaGauges,
     DefaultTrelicaGauges,
+    type ConferenceData,
     type Page,
     type ProductionOrderData,
     type StockGauge,
@@ -68,6 +70,7 @@ interface AdminProcessKanbanProps {
         stockItemIds: string[];
         performedBy: string;
     }) => Promise<void>;
+    onFinalizeReceivingToStock?: (data: ConferenceData) => Promise<void>;
     showNotification: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
@@ -102,6 +105,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     onConvertStockToCa60,
     onDeductTransferStock,
     onRestoreTransferStock,
+    onFinalizeReceivingToStock,
     showNotification,
 }) => {
     const [store, setStore] = useState<AdminProcessStore>(getDefaultAdminProcessStore);
@@ -1657,6 +1661,20 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                 searchTerm={searchTerm}
                                                 onDeductTransferStock={onDeductTransferStock}
                                                 onRestoreTransferStock={onRestoreTransferStock}
+                                                showNotification={showNotification}
+                                            />
+                                        )}
+
+                                        {/* Linha Fixa: Conferência de Entrada de Matéria-Prima (ISGQ-001) */}
+                                        {sectorFilter === 'Todas' && (
+                                            <AdminReceivingRow
+                                                gauges={gauges}
+                                                users={users}
+                                                currentUser={currentUser}
+                                                activePhases={activePhaseColumns.map((c) => c.phase)}
+                                                gridColsStyle={gridColsStyle}
+                                                searchTerm={searchTerm}
+                                                onFinalizeReceivingToStock={onFinalizeReceivingToStock}
                                                 showNotification={showNotification}
                                             />
                                         )}
