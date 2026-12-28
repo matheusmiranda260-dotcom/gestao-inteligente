@@ -291,7 +291,7 @@ export const printTransferRomaneio = (
   .ficha-table td { border: 1.2px solid #002060; padding: 4.5px 8px; vertical-align: middle; }
   .ficha-table .lbl-col { width: 34%; text-align: center; font-weight: 900; font-size: 10.5px; color: #002060; text-transform: uppercase; background: #f8fafc; line-height: 1.2; }
   .ficha-table .val-col { width: 66%; text-align: center; font-weight: 900; font-size: 12px; color: #0f172a; }
-  .sign-space { height: 22px; color: #94a3b8; font-style: italic; font-weight: 600; font-size: 10.5px; }
+  .ficha-table .val-col.sign-space { height: 28px; color: #e2e8f0; font-weight: 400; font-size: 9px; vertical-align: bottom; padding-bottom: 3px; }
 
   .section-title { background: #002060; color: #fff; padding: 4px 8px; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.4px; display: flex; justify-content: space-between; align-items: center; }
   .group-bar { background: #e2e8f0; color: #002060; padding: 3px 8px; font-size: 9.5px; font-weight: 900; border: 1px solid #94a3b8; border-top: none; }
@@ -352,11 +352,11 @@ export const printTransferRomaneio = (
       }
       <tr>
         <td class="lbl-col">ASSINATURA LAMINAÇÃO E TREFILAÇÃO:</td>
-        <td class="val-col sign-space">Assinatura...</td>
+        <td class="val-col sign-space">&nbsp;</td>
       </tr>
       <tr>
         <td class="lbl-col">ASSINATURA SETOR ${order.destination.toUpperCase()}:</td>
-        <td class="val-col sign-space">Assinatura...</td>
+        <td class="val-col sign-space">&nbsp;</td>
       </tr>
       <tr>
         <td class="lbl-col">DATA DA TRANSFERÊNCIA:</td>
