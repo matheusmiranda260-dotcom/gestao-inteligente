@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabaseClient';
 import AdminTransferRow from './AdminTransferRow';
 import AdminReceivingRow from './AdminReceivingRow';
+import AdminRequestsRow from './AdminRequestsRow';
 import {
     DefaultMalhaGauges,
     DefaultTrelicaGauges,
@@ -1532,6 +1533,18 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                 gridColsStyle={gridColsStyle}
                                                 searchTerm={searchTerm}
                                                 onFinalizeReceivingToStock={onFinalizeReceivingToStock}
+                                                showNotification={showNotification}
+                                            />
+                                        )}
+
+                                        {/* Linha Fixa: Requisições de EPI (Terça-feira) & Peças/Ferramentas (Imediato) */}
+                                        {sectorFilter === 'Todas' && (
+                                            <AdminRequestsRow
+                                                currentUser={currentUser}
+                                                activePhases={activePhaseColumns.map((c) => c.phase)}
+                                                gridColsStyle={gridColsStyle}
+                                                searchTerm={searchTerm}
+                                                setPage={setPage}
                                                 showNotification={showNotification}
                                             />
                                         )}
