@@ -45,6 +45,19 @@ export interface ReceivingLaudoAttachment {
     uploadedBy: string;
 }
 
+export interface IsgqChemicalCheck {
+    steelGrade: string; // ex: '1006', '1008', '1010'...
+    cValue: string;
+    mnValue: string;
+    pValue: string;
+    sValue: string;
+    cOk?: boolean;
+    mnOk?: boolean;
+    pOk?: boolean;
+    sOk?: boolean;
+    result: '' | 'APROVADO' | 'REPROVADO';
+}
+
 export interface IsgqInspectionData {
     norma: string;
     certificateNumber: string;
@@ -52,8 +65,10 @@ export interface IsgqInspectionData {
     recommendedSamples: number;
     samples: IsgqDiameterSample[];
     oxidationLevel: '' | 'Leve' | 'Parcial' | 'Total';
+    surfaceDefects?: string[]; // Trincas, Dobras, Falhas, Frisos, Restos de Vazios
     visualResult: '' | 'APROVADO' | 'REPROVADO';
     visualResponsible?: string;
+    chemical?: IsgqChemicalCheck;
     finalVerdict: '' | 'APROVADO' | 'REPROVADO' | 'CONDICIONAL';
     notes?: string;
     attachments: ReceivingLaudoAttachment[];
@@ -109,19 +124,154 @@ export const formatReceivingCode = (seq: number): string =>
     `ENT-${String(seq).padStart(3, '0')}`;
 
 /**
- * Sugere quantidade de amostras conforme quantidade de rolos/lotes (padrão ISGQ-001 / recebimento).
- * O usuário sempre pode adicionar ou remover amostras livremente na ficha.
+ * Tabela 1 oficial ISGQ-001 — Afastamentos permissíveis sobre o diâmetro (NBR 6354)
  */
-export const computeIsgqRecommendedSamples = (lotCount: number): number => {
-    if (lotCount <= 2) return Math.max(1, lotCount);
-    if (lotCount <= 5) return 2;
-    if (lotCount <= 15) return 3;
-    if (lotCount <= 30) return 4;
-    if (lotCount <= 50) return 5;
-    return 6;
+export const ISGQ_DIAMETER_TOLERANCES: { nominal: number; min: number; max: number }[] = [
+    { nominal: 5.5, min: 5.2, max: 5.8 },
+    { nominal: 6.0, min: 5.7, max: 6.3 },
+    { nominal: 6.5, min: 6.2, max: 6.8 },
+    { nominal: 7.0, min: 6.7, max: 7.3 },
+    { nominal: 8.0, min: 7.7, max: 8.3 },
+    { nominal: 9.5, min: 9.1, max: 9.9 },
+    { nominal: 11.0, min: 10.6, max: 11.4 },
+    { nominal: 12.5, min: 12.1, max: 12.9 },
+    { nominal: 14.0, min: 13.6, max: 14.4 },
+];
+
+export const parseNumericBr = (raw?: string | number): number | null => {
+    if (raw === undefined || raw === null) return null;
+    const cleaned = String(raw).replace(',', '.').replace(/[^0-9.-]/g, '').trim();
+    if (!cleaned) return null;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : null;
 };
 
-export const buildDefaultIsgqData = (lotCount: number, responsibleName: string): IsgqInspectionData => {
+export const getDiameterLimitsForBitola = (bitolaRaw?: string): { nominal: number; min: number; max: number } | null => {
+    const num = parseNumericBr(bitolaRaw);
+    if (num === null || num <= 0) return null;
+    const exact = ISGQ_DIAMETER_TOLERANCES.find((t) => Math.abs(t.nominal - num) < 0.06);
+    if (exact) return exact;
+    // Fallback padrão NBR 6354 (±0.3 até 8mm, ±0.4 acima de 8mm)
+    const tol = num <= 8.0 ? 0.3 : 0.4;
+    return {
+        nominal: num,
+        min: Number((num - tol).toFixed(2)),
+        max: Number((num + tol).toFixed(2)),
+    };
+};
+
+export const evaluateDiameterMeasurement = (
+    measuredRaw: string,
+    bitolaRaw?: string
+): { result: '' | 'APROVADO' | 'REPROVADO'; limits: { nominal: number; min: number; max: number } | null } => {
+    const limits = getDiameterLimitsForBitola(bitolaRaw);
+    const val = parseNumericBr(measuredRaw);
+    if (val === null || !limits) return { result: '', limits };
+    const ok = val >= limits.min - 1e-6 && val <= limits.max + 1e-6;
+    return { result: ok ? 'APROVADO' : 'REPROVADO', limits };
+};
+
+/**
+ * Tabela oficial ISGQ-001 — Composição Química dos Aços (%)
+ */
+export interface SteelChemicalSpec {
+    grade: string;
+    cMin?: number;
+    cMax: number;
+    mnMin?: number;
+    mnMax: number;
+    pMax: number;
+    sMax: number;
+}
+
+export const ISGQ_STEEL_CHEMICAL_TABLE: Record<string, SteelChemicalSpec> = {
+    '1002': { grade: '1002', cMin: 0.02, cMax: 0.04, mnMax: 0.35, pMax: 0.04, sMax: 0.05 },
+    '1003': { grade: '1003', cMin: 0.02, cMax: 0.06, mnMax: 0.35, pMax: 0.04, sMax: 0.05 },
+    '1004': { grade: '1004', cMin: 0.02, cMax: 0.08, mnMax: 0.35, pMax: 0.04, sMax: 0.05 },
+    '1005': { grade: '1005', cMax: 0.06, mnMax: 0.35, pMax: 0.04, sMax: 0.05 },
+    '1006': { grade: '1006', cMax: 0.08, mnMin: 0.25, mnMax: 0.4, pMax: 0.04, sMax: 0.05 },
+    '1007': { grade: '1007', cMin: 0.02, cMax: 0.1, mnMax: 0.5, pMax: 0.04, sMax: 0.05 },
+    '1008': { grade: '1008', cMax: 0.1, mnMin: 0.3, mnMax: 0.5, pMax: 0.04, sMax: 0.05 },
+    '1009': { grade: '1009', cMax: 0.15, mnMax: 0.6, pMax: 0.04, sMax: 0.05 },
+    '1010': { grade: '1010', cMin: 0.08, cMax: 0.13, mnMin: 0.3, mnMax: 0.6, pMax: 0.04, sMax: 0.05 },
+    '1012': { grade: '1012', cMin: 0.1, cMax: 0.15, mnMin: 0.3, mnMax: 0.6, pMax: 0.04, sMax: 0.05 },
+    '1013': { grade: '1013', cMin: 0.11, cMax: 0.16, mnMin: 0.5, mnMax: 0.8, pMax: 0.04, sMax: 0.05 },
+    '1015': { grade: '1015', cMin: 0.13, cMax: 0.18, mnMin: 0.3, mnMax: 0.6, pMax: 0.04, sMax: 0.05 },
+    '1016': { grade: '1016', cMin: 0.13, cMax: 0.18, mnMin: 0.6, mnMax: 0.9, pMax: 0.04, sMax: 0.05 },
+    '1017': { grade: '1017', cMin: 0.15, cMax: 0.2, mnMin: 0.3, mnMax: 0.6, pMax: 0.04, sMax: 0.05 },
+    '1018': { grade: '1018', cMin: 0.15, cMax: 0.2, mnMin: 0.6, mnMax: 0.9, pMax: 0.04, sMax: 0.05 },
+    '1019': { grade: '1019', cMin: 0.15, cMax: 0.2, mnMin: 0.7, mnMax: 1.0, pMax: 0.04, sMax: 0.05 },
+    '1020': { grade: '1020', cMin: 0.18, cMax: 0.23, mnMin: 0.3, mnMax: 0.6, pMax: 0.04, sMax: 0.05 },
+    '1021': { grade: '1021', cMin: 0.18, cMax: 0.23, mnMin: 0.6, mnMax: 0.9, pMax: 0.04, sMax: 0.05 },
+    '1022': { grade: '1022', cMin: 0.18, cMax: 0.23, mnMin: 0.7, mnMax: 1.0, pMax: 0.04, sMax: 0.05 },
+    '1023': { grade: '1023', cMin: 0.2, cMax: 0.25, mnMin: 0.3, mnMax: 0.6, pMax: 0.04, sMax: 0.05 },
+    '1025': { grade: '1025', cMin: 0.22, cMax: 0.28, mnMin: 0.3, mnMax: 0.6, pMax: 0.04, sMax: 0.05 },
+    '1026': { grade: '1026', cMin: 0.22, cMax: 0.28, mnMin: 0.6, mnMax: 0.9, pMax: 0.04, sMax: 0.05 },
+    '1029': { grade: '1029', cMin: 0.25, cMax: 0.31, mnMin: 0.6, mnMax: 0.9, pMax: 0.04, sMax: 0.05 },
+    '1030': { grade: '1030', cMin: 0.28, cMax: 0.34, mnMin: 0.6, mnMax: 0.9, pMax: 0.04, sMax: 0.05 },
+    '1033': { grade: '1033', cMin: 0.3, cMax: 0.36, mnMin: 0.7, mnMax: 1.0, pMax: 0.04, sMax: 0.05 },
+    '1035': { grade: '1035', cMin: 0.32, cMax: 0.38, mnMin: 0.6, mnMax: 0.9, pMax: 0.04, sMax: 0.05 },
+    '1037': { grade: '1037', cMin: 0.32, cMax: 0.38, mnMin: 0.7, mnMax: 1.0, pMax: 0.04, sMax: 0.05 },
+    '1038': { grade: '1038', cMin: 0.35, cMax: 0.42, mnMin: 0.6, mnMax: 0.9, pMax: 0.04, sMax: 0.05 },
+    '1039': { grade: '1039', cMin: 0.37, cMax: 0.44, mnMin: 0.7, mnMax: 1.0, pMax: 0.04, sMax: 0.05 },
+    '1040': { grade: '1040', cMin: 0.37, cMax: 0.44, mnMin: 0.6, mnMax: 0.9, pMax: 0.04, sMax: 0.05 },
+    '1042': { grade: '1042', cMin: 0.4, cMax: 0.47, mnMin: 0.6, mnMax: 0.9, pMax: 0.04, sMax: 0.05 },
+};
+
+export const evaluateChemicalCheck = (chem: IsgqChemicalCheck): IsgqChemicalCheck => {
+    const gradeKey = String(chem.steelGrade || '').replace(/\D/g, '');
+    const spec = ISGQ_STEEL_CHEMICAL_TABLE[gradeKey];
+    if (!spec) {
+        return { ...chem, cOk: undefined, mnOk: undefined, pOk: undefined, sOk: undefined, result: '' };
+    }
+    const c = parseNumericBr(chem.cValue);
+    const mn = parseNumericBr(chem.mnValue);
+    const p = parseNumericBr(chem.pValue);
+    const s = parseNumericBr(chem.sValue);
+
+    const cOk = c === null ? undefined : (spec.cMin !== undefined ? c >= spec.cMin - 1e-6 : true) && c <= spec.cMax + 1e-6;
+    const mnOk = mn === null ? undefined : (spec.mnMin !== undefined ? mn >= spec.mnMin - 1e-6 : true) && mn <= spec.mnMax + 1e-6;
+    const pOk = p === null ? undefined : p <= spec.pMax + 1e-6;
+    const sOk = s === null ? undefined : s <= spec.sMax + 1e-6;
+
+    const checks = [cOk, mnOk, pOk, sOk];
+    let result: '' | 'APROVADO' | 'REPROVADO' = '';
+    if (checks.some((x) => x === false)) {
+        result = 'REPROVADO';
+    } else if (checks.every((x) => x === true)) {
+        result = 'APROVADO';
+    }
+    return { ...chem, cOk, mnOk, pOk, sOk, result };
+};
+
+export const SURFACE_DEFECTS_NBR6330 = [
+    'Trincas',
+    'Dobras',
+    'Falhas',
+    'Frisos',
+    'Restos de Vazios (rechupe)',
+] as const;
+
+/**
+ * Tabela 2 oficial ISGQ-001 — Tabela de Amostragem de Lote (TRAVADA):
+ * 1 a 10 rolos -> 2 amostras (ou 1 se só houver 1 rolo na conferência)
+ * 11 a 20 -> 3 | 21 a 30 -> 4 | 31 a 40 -> 5 | 41 a 50 -> 6 | Acima de 50 -> 7
+ */
+export const computeIsgqRecommendedSamples = (lotCount: number): number => {
+    if (lotCount <= 1) return 1;
+    if (lotCount <= 10) return 2;
+    if (lotCount <= 20) return 3;
+    if (lotCount <= 30) return 4;
+    if (lotCount <= 40) return 5;
+    if (lotCount <= 50) return 6;
+    return 7;
+};
+
+export const buildDefaultIsgqData = (
+    lotCount: number,
+    responsibleName: string,
+    defaultSteelGrade = '1006'
+): IsgqInspectionData => {
     const recCount = computeIsgqRecommendedSamples(lotCount);
     const todayBr = new Date().toLocaleDateString('pt-BR');
     const samples: IsgqDiameterSample[] = Array.from({ length: recCount }, (_, idx) => ({
@@ -132,15 +282,25 @@ export const buildDefaultIsgqData = (lotCount: number, responsibleName: string):
         responsible: responsibleName,
         date: todayBr,
     }));
+    const gradeClean = String(defaultSteelGrade || '1006').replace(/\D/g, '') || '1006';
     return {
-        norma: 'ISGQ 001 / NBR 7480',
+        norma: 'ISGQ 001 / NBR 6354 / NBR 6330',
         certificateNumber: '',
         responsibleName,
         recommendedSamples: recCount,
         samples,
         oxidationLevel: '',
+        surfaceDefects: [],
         visualResult: '',
         visualResponsible: responsibleName,
+        chemical: {
+            steelGrade: ISGQ_STEEL_CHEMICAL_TABLE[gradeClean] ? gradeClean : '1006',
+            cValue: '',
+            mnValue: '',
+            pValue: '',
+            sValue: '',
+            result: '',
+        },
         finalVerdict: '',
         notes: '',
         attachments: [],
@@ -565,6 +725,33 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
       ${samplesHtml}
     </tbody>
   </table>
+
+  ${
+      rec.isgq.chemical && (rec.isgq.chemical.cValue || rec.isgq.chemical.mnValue || rec.isgq.chemical.pValue || rec.isgq.chemical.sValue)
+          ? `<table>
+               <thead>
+                 <tr>
+                   <th>COMPOSIÇÃO QUÍMICA (AÇO ${rec.isgq.chemical.steelGrade})</th>
+                   <th>CARBONO (C %)</th>
+                   <th>MANGANÊS (Mn %)</th>
+                   <th>FÓSFORO (P %)</th>
+                   <th>ENXOFRE (S %)</th>
+                   <th>LAUDO QUÍMICO</th>
+                 </tr>
+               </thead>
+               <tbody>
+                 <tr>
+                   <td class="val">Certificado Usina × ISGQ 001</td>
+                   <td class="val" style="color:${rec.isgq.chemical.cOk === false ? '#b91c1c' : '#047857'};">${rec.isgq.chemical.cValue || '-'}%</td>
+                   <td class="val" style="color:${rec.isgq.chemical.mnOk === false ? '#b91c1c' : '#047857'};">${rec.isgq.chemical.mnValue || '-'}%</td>
+                   <td class="val" style="color:${rec.isgq.chemical.pOk === false ? '#b91c1c' : '#047857'};">${rec.isgq.chemical.pValue || '-'}%</td>
+                   <td class="val" style="color:${rec.isgq.chemical.sOk === false ? '#b91c1c' : '#047857'};">${rec.isgq.chemical.sValue || '-'}%</td>
+                   <td class="val" style="color:${rec.isgq.chemical.result === 'REPROVADO' ? '#b91c1c' : '#047857'};">${rec.isgq.chemical.result || '-'}</td>
+                 </tr>
+               </tbody>
+             </table>`
+          : ''
+  }
 
   <div class="sub-grid">
     <div class="ox-box">

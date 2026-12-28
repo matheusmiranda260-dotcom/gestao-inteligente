@@ -4,6 +4,8 @@ import type { ConferenceData, StockGauge, StockItem, User } from '../types';
 import type { AdminProcessPhase } from '../services/adminProcessService';
 import { getSgqFileUrl, loadSgqDocuments } from '../services/sgqService';
 import {
+    ISGQ_STEEL_CHEMICAL_TABLE,
+    IsgqChemicalCheck,
     IsgqDiameterSample,
     IsgqInspectionData,
     ReceivingControlStore,
@@ -11,11 +13,15 @@ import {
     ReceivingMaterialCategory,
     ReceivingProcessRecord,
     ReceivingStageId,
+    SURFACE_DEFECTS_NBR6330,
     buildDefaultIsgqData,
     computeIsgqRecommendedSamples,
+    evaluateChemicalCheck,
+    evaluateDiameterMeasurement,
     formatDurationCompact,
     formatReceivingCode,
     getDefaultReceivingStore,
+    getDiameterLimitsForBitola,
     loadReceivingControlStore,
     printIsgq001ControlPlan,
     printRawMaterialEntryConference,
@@ -567,22 +573,96 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         );
     };
 
+    const recomputeIsgqDraft = (draft: IsgqInspectionData, lots: ReceivingLotLine[]): IsgqInspectionData => {
+        const defaultBitola = lots[0]?.bitola || '5.50';
+        const evaluatedSamples = draft.samples.map((s) => {
+            const matchedLot = lots.find(
+                (l) => l.internalLot === s.lotNumber || l.supplierLot === s.lotNumber
+            );
+            const bitola = matchedLot?.bitola || defaultBitola;
+            const { result } = evaluateDiameterMeasurement(s.measuredMm, bitola);
+            return { ...s, result };
+        });
+
+        const evaluatedChem = draft.chemical ? evaluateChemicalCheck(draft.chemical) : undefined;
+        const defects = draft.surfaceDefects || [];
+        let visualResult: '' | 'APROVADO' | 'REPROVADO' = '';
+        if (draft.oxidationLevel === 'Total' || defects.length > 0) {
+            visualResult = 'REPROVADO';
+        } else if (draft.oxidationLevel === 'Leve' || draft.oxidationLevel === 'Parcial') {
+            visualResult = 'APROVADO';
+        }
+
+        const anyDiaReprov = evaluatedSamples.some((s) => s.result === 'REPROVADO');
+        const allDiaAprov =
+            evaluatedSamples.length > 0 &&
+            evaluatedSamples.every((s) => Boolean(s.lotNumber.trim()) && s.result === 'APROVADO');
+        const chemReprov = evaluatedChem?.result === 'REPROVADO';
+        const chemAprov = evaluatedChem ? evaluatedChem.result === 'APROVADO' : true;
+        const visReprov = visualResult === 'REPROVADO';
+        const visAprov = visualResult === 'APROVADO';
+
+        let finalVerdict: '' | 'APROVADO' | 'REPROVADO' | 'CONDICIONAL' = '';
+        if (anyDiaReprov || chemReprov || visReprov) {
+            finalVerdict = 'REPROVADO';
+        } else if (allDiaAprov && chemAprov && visAprov) {
+            finalVerdict = 'APROVADO';
+        }
+
+        return {
+            ...draft,
+            samples: evaluatedSamples,
+            chemical: evaluatedChem,
+            visualResult,
+            finalVerdict,
+        };
+    };
+
     const openIsgqModal = (rec: ReceivingProcessRecord) => {
-        const recCount = computeIsgqRecommendedSamples(rec.lots.length);
-        const baseIsgq: IsgqInspectionData = rec.isgq
-            ? {
-                  ...rec.isgq,
-                  recommendedSamples: recCount,
-                  samples:
-                      rec.isgq.samples && rec.isgq.samples.length > 0
-                          ? rec.isgq.samples.map((s) => ({ ...s }))
-                          : buildDefaultIsgqData(rec.lots.length, userName).samples,
-                  attachments: [...(rec.isgq.attachments || [])],
-              }
-            : buildDefaultIsgqData(rec.lots.length, userName);
+        const reqCount = computeIsgqRecommendedSamples(rec.lots.length);
+        const defaultGrade = (rec.lots[0]?.steelType || '1006').replace(/\D/g, '') || '1006';
+        const todayBr = new Date().toLocaleDateString('pt-BR');
+        const existingSamples = rec.isgq?.samples || [];
+
+        // Trava exatamente na quantidade obrigatória da Tabela 2
+        const lockedSamples: IsgqDiameterSample[] = Array.from({ length: reqCount }, (_, idx) => {
+            const prev = existingSamples[idx];
+            const autoLot =
+                prev?.lotNumber ||
+                (rec.lots.length === 1 ? rec.lots[0]?.internalLot || rec.lots[0]?.supplierLot || '' : '');
+            return {
+                id: prev?.id || `smp-${Date.now()}-${idx}`,
+                lotNumber: autoLot,
+                measuredMm: prev?.measuredMm || '',
+                result: prev?.result || '',
+                responsible: prev?.responsible || userName,
+                date: prev?.date || todayBr,
+            };
+        });
+
+        const baseChem: IsgqChemicalCheck = rec.isgq?.chemical
+            ? { ...rec.isgq.chemical }
+            : {
+                  steelGrade: ISGQ_STEEL_CHEMICAL_TABLE[defaultGrade] ? defaultGrade : '1006',
+                  cValue: '',
+                  mnValue: '',
+                  pValue: '',
+                  sValue: '',
+                  result: '',
+              };
+
+        const rawIsgq: IsgqInspectionData = {
+            ...(rec.isgq || buildDefaultIsgqData(rec.lots.length, userName, defaultGrade)),
+            norma: rec.isgq?.norma || 'ISGQ 001 / NBR 6354 / NBR 6330',
+            recommendedSamples: reqCount,
+            samples: lockedSamples,
+            surfaceDefects: [...(rec.isgq?.surfaceDefects || [])],
+            chemical: baseChem,
+            attachments: [...(rec.isgq?.attachments || [])],
+        };
 
         setIsgqModalRecord(rec);
-        setIsgqDraft(baseIsgq);
+        setIsgqDraft(recomputeIsgqDraft(rawIsgq, rec.lots));
         setIsgqStartedAtMs(Date.now());
         setConfirmPassword('');
         setPasswordError('');
@@ -658,8 +738,28 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         if (!isgqModalRecord || !isgqDraft) return;
         setPasswordError('');
 
+        const missingSamples = isgqDraft.samples.filter((s) => !s.lotNumber.trim() || !s.measuredMm.trim());
+        if (missingSamples.length > 0) {
+            showNotification(
+                `Preencha o Lote e a Medida (mm) de todas as ${isgqDraft.samples.length} amostra(s) obrigatórias pela Tabela 2 da ISGQ-001!`,
+                'warning'
+            );
+            return;
+        }
+        if (!isgqDraft.oxidationLevel) {
+            showNotification('Selecione o nível de Oxidação (Leve, Parcial ou Total) na inspeção visual.', 'warning');
+            return;
+        }
+        if (
+            isgqDraft.chemical &&
+            ISGQ_STEEL_CHEMICAL_TABLE[isgqDraft.chemical.steelGrade] &&
+            !isgqDraft.chemical.result
+        ) {
+            showNotification('Preencha todos os 4 componentes químicos (C, Mn, P, S) do Certificado da Usina.', 'warning');
+            return;
+        }
         if (!isgqDraft.finalVerdict) {
-            showNotification('Selecione o Laudo Final (APROVADO, CONDICIONAL ou REPROVADO).', 'warning');
+            showNotification('Complete todos os campos da inspeção ISGQ-001 para gerar o Laudo Final.', 'warning');
             return;
         }
         if (isgqModalRecord.lots.length === 0) {
@@ -1644,185 +1744,340 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                 </div>
                             </div>
 
-                            {/* Tabela Diâmetro Nominal (Paquímetro) com + Adicionar Amostra */}
+                            {/* 1. DIÂMETRO NOMINAL (PAQUÍMETRO) — QUANTIDADE TRAVADA PELA TABELA 2 + APROVAÇÃO AUTOMÁTICA NBR 6354 */}
                             <div className="border border-slate-200 rounded-xl overflow-hidden">
                                 <div className="bg-[#002060] text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                                     <span className="font-black uppercase">
-                                        📏 Diâmetro Nominal (Paquímetro) • Sugerido Tabela: {isgqDraft.recommendedSamples} amostra(s)
+                                        📏 Diâmetro Nominal (Paquímetro • NBR 6354) — 🔒 Travado em {isgqDraft.samples.length}{' '}
+                                        {isgqDraft.samples.length === 1 ? 'amostra obrigatória' : 'amostras obrigatórias'} ({isgqModalRecord.lots.length} rolo(s))
                                     </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            const newSmp: IsgqDiameterSample = {
-                                                id: `smp-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-                                                lotNumber: '',
-                                                measuredMm: '',
-                                                result: '',
-                                                responsible: userName,
-                                                date: new Date().toLocaleDateString('pt-BR'),
-                                            };
-                                            setIsgqDraft({ ...isgqDraft, samples: [...isgqDraft.samples, newSmp] });
-                                        }}
-                                        className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black cursor-pointer"
-                                    >
-                                        + Adicionar Amostra
-                                    </button>
+                                    <span className="text-[10px] font-bold text-blue-200">
+                                        Aprovação automática pela norma
+                                    </span>
                                 </div>
 
                                 <div className="divide-y divide-slate-100 bg-white">
-                                    {isgqDraft.samples.map((smp, idx) => (
-                                        <div key={smp.id} className="px-3 py-2 grid grid-cols-12 gap-2 items-center text-xs">
-                                            <div className="col-span-1 font-black text-slate-500">#{idx + 1}</div>
-                                            <div className="col-span-4">
-                                                <input
-                                                    list={`lots-list-${isgqModalRecord.id}`}
-                                                    type="text"
-                                                    value={smp.lotNumber}
-                                                    onChange={(e) => {
-                                                        const val = e.target.value;
-                                                        setIsgqDraft({
-                                                            ...isgqDraft,
-                                                            samples: isgqDraft.samples.map((s, i) =>
-                                                                i === idx ? { ...s, lotNumber: val } : s
-                                                            ),
-                                                        });
-                                                    }}
-                                                    placeholder="Nº Lote da amostra"
-                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
-                                                />
-                                            </div>
-                                            <div className="col-span-3">
-                                                <input
-                                                    type="text"
-                                                    value={smp.measuredMm}
-                                                    onChange={(e) => {
-                                                        const val = e.target.value;
-                                                        setIsgqDraft({
-                                                            ...isgqDraft,
-                                                            samples: isgqDraft.samples.map((s, i) =>
-                                                                i === idx ? { ...s, measuredMm: val } : s
-                                                            ),
-                                                        });
-                                                    }}
-                                                    placeholder="Medida (ex: 5,52 mm)"
-                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-black"
-                                                />
-                                            </div>
-                                            <div className="col-span-3 flex items-center gap-1">
-                                                {(['APROVADO', 'REPROVADO'] as const).map((res) => (
-                                                    <button
-                                                        key={res}
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setIsgqDraft({
+                                    {isgqDraft.samples.map((smp, idx) => {
+                                        const matchedLot = isgqModalRecord.lots.find(
+                                            (l) => l.internalLot === smp.lotNumber || l.supplierLot === smp.lotNumber
+                                        );
+                                        const bitolaRef = matchedLot?.bitola || isgqModalRecord.lots[0]?.bitola || '5.50';
+                                        const limits = getDiameterLimitsForBitola(bitolaRef);
+                                        const chosenElsewhere = new Set(
+                                            isgqDraft.samples
+                                                .filter((_, i) => i !== idx)
+                                                .map((x) => x.lotNumber)
+                                                .filter(Boolean)
+                                        );
+
+                                        return (
+                                            <div key={smp.id} className="px-3 py-2 grid grid-cols-12 gap-2 items-center text-xs">
+                                                <div className="col-span-1 font-black text-slate-500">#{idx + 1}</div>
+                                                <div className="col-span-4">
+                                                    <select
+                                                        value={smp.lotNumber}
+                                                        onChange={(e) => {
+                                                            const val = e.target.value;
+                                                            const next = {
                                                                 ...isgqDraft,
                                                                 samples: isgqDraft.samples.map((s, i) =>
-                                                                    i === idx ? { ...s, result: res } : s
+                                                                    i === idx ? { ...s, lotNumber: val } : s
                                                                 ),
-                                                            })
-                                                        }
-                                                        className={`flex-1 py-1 rounded-lg text-[10px] font-black cursor-pointer border ${
-                                                            smp.result === res
-                                                                ? res === 'APROVADO'
-                                                                    ? 'bg-emerald-600 text-white border-emerald-600'
-                                                                    : 'bg-rose-600 text-white border-rose-600'
-                                                                : 'bg-white text-slate-500 border-slate-300'
-                                                        }`}
+                                                            };
+                                                            setIsgqDraft(recomputeIsgqDraft(next, isgqModalRecord.lots));
+                                                        }}
+                                                        className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
                                                     >
-                                                        {res === 'APROVADO' ? '✓ Aprov.' : '✕ Reprov.'}
-                                                    </button>
-                                                ))}
+                                                        <option value="">— Selecione o Lote —</option>
+                                                        {isgqModalRecord.lots.map((l) => {
+                                                            const lotVal = l.internalLot || l.supplierLot || l.id;
+                                                            const disabled =
+                                                                isgqModalRecord.lots.length >= isgqDraft.samples.length &&
+                                                                chosenElsewhere.has(lotVal);
+                                                            return (
+                                                                <option key={l.id} value={lotVal} disabled={disabled}>
+                                                                    Lote {lotVal} (Ø {l.bitola} mm • {Math.round(l.labelWeight)} kg)
+                                                                    {disabled ? ' [já escolhido]' : ''}
+                                                                </option>
+                                                            );
+                                                        })}
+                                                    </select>
+                                                </div>
+                                                <div className="col-span-4">
+                                                    <input
+                                                        type="text"
+                                                        inputMode="decimal"
+                                                        value={smp.measuredMm}
+                                                        onChange={(e) => {
+                                                            const val = e.target.value;
+                                                            const next = {
+                                                                ...isgqDraft,
+                                                                samples: isgqDraft.samples.map((s, i) =>
+                                                                    i === idx ? { ...s, measuredMm: val } : s
+                                                                ),
+                                                            };
+                                                            setIsgqDraft(recomputeIsgqDraft(next, isgqModalRecord.lots));
+                                                        }}
+                                                        placeholder={
+                                                            limits
+                                                                ? `Medida mm (${limits.min.toFixed(1).replace('.', ',')} a ${limits.max.toFixed(1).replace('.', ',')})`
+                                                                : 'Medida (mm)'
+                                                        }
+                                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-black"
+                                                    />
+                                                    {limits && (
+                                                        <div className="text-[9.5px] font-bold text-slate-500 mt-0.5">
+                                                            NBR 6354 (Ø {limits.nominal}mm): Mín {limits.min.toFixed(1).replace('.', ',')} • Máx {limits.max.toFixed(1).replace('.', ',')} mm
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                <div className="col-span-3 text-right">
+                                                    {smp.result === 'APROVADO' ? (
+                                                        <span className="inline-block px-2.5 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-black">
+                                                            ✅ APROVADO
+                                                        </span>
+                                                    ) : smp.result === 'REPROVADO' ? (
+                                                        <span className="inline-block px-2.5 py-1 rounded-lg bg-rose-100 border border-rose-300 text-rose-800 text-[11px] font-black animate-pulse">
+                                                            ❌ FORA DA NORMA
+                                                        </span>
+                                                    ) : (
+                                                        <span className="inline-block px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400 text-[10px] font-bold">
+                                                            Aguardando medida
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
-                                            <div className="col-span-1 text-right">
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setIsgqDraft({
-                                                            ...isgqDraft,
-                                                            samples: isgqDraft.samples.filter((_, i) => i !== idx),
-                                                        })
-                                                    }
-                                                    className="text-rose-500 hover:text-rose-700 font-black cursor-pointer"
-                                                >
-                                                    ×
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
-                                <datalist id={`lots-list-${isgqModalRecord.id}`}>
-                                    {isgqModalRecord.lots.map((l) => (
-                                        <option key={l.id} value={l.internalLot} />
-                                    ))}
-                                </datalist>
                             </div>
 
-                            {/* Acabamento Visual (Oxidação Permitida) + Laudo Final */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div className="border border-slate-200 rounded-xl p-3 space-y-2">
-                                    <div className="text-[11px] font-black uppercase text-slate-700">
-                                        👁️ Acabamento Visual — Oxidação Permitida
-                                    </div>
-                                    <div className="grid grid-cols-3 gap-1.5">
-                                        {(['Leve', 'Parcial', 'Total'] as const).map((ox) => (
-                                            <button
-                                                key={ox}
-                                                type="button"
-                                                onClick={() => setIsgqDraft({ ...isgqDraft, oxidationLevel: ox })}
-                                                className={`py-2 rounded-lg text-xs font-black border cursor-pointer ${
-                                                    isgqDraft.oxidationLevel === ox
-                                                        ? 'bg-[#002060] text-white border-[#002060]'
-                                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                            {/* 2. COMPOSIÇÃO QUÍMICA (CERTIFICADO USINA × TABELA ISGQ-001) */}
+                            {isgqDraft.chemical && (() => {
+                                const chem = isgqDraft.chemical;
+                                const spec = ISGQ_STEEL_CHEMICAL_TABLE[chem.steelGrade];
+                                const updateChem = (patch: Partial<IsgqChemicalCheck>) => {
+                                    const next = {
+                                        ...isgqDraft,
+                                        chemical: { ...chem, ...patch },
+                                    };
+                                    setIsgqDraft(recomputeIsgqDraft(next, isgqModalRecord.lots));
+                                };
+                                return (
+                                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                                        <div className="bg-indigo-900 text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                            <div className="flex items-center gap-2">
+                                                <span className="font-black uppercase">
+                                                    ⚗️ Composição Química (Certificado Usina × ISGQ-001)
+                                                </span>
+                                                <select
+                                                    value={chem.steelGrade}
+                                                    onChange={(e) => updateChem({ steelGrade: e.target.value })}
+                                                    className="px-2 py-0.5 rounded bg-white text-slate-900 text-[11px] font-black"
+                                                >
+                                                    {Object.keys(ISGQ_STEEL_CHEMICAL_TABLE).map((g) => (
+                                                        <option key={g} value={g}>
+                                                            Aço {g}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <span
+                                                className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                                                    chem.result === 'APROVADO'
+                                                        ? 'bg-emerald-400 text-slate-950'
+                                                        : chem.result === 'REPROVADO'
+                                                            ? 'bg-rose-500 text-white'
+                                                            : 'bg-white/15 text-indigo-100'
                                                 }`}
                                             >
-                                                {ox}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <div className="flex items-center gap-1.5 pt-1">
-                                        <span className="text-[10px] font-black uppercase text-slate-500">Visual:</span>
-                                        {(['APROVADO', 'REPROVADO'] as const).map((res) => (
-                                            <button
-                                                key={res}
-                                                type="button"
-                                                onClick={() => setIsgqDraft({ ...isgqDraft, visualResult: res })}
-                                                className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer ${
-                                                    isgqDraft.visualResult === res
-                                                        ? res === 'APROVADO'
-                                                            ? 'bg-emerald-600 text-white border-emerald-600'
-                                                            : 'bg-rose-600 text-white border-rose-600'
-                                                        : 'bg-white text-slate-600 border-slate-300'
-                                                }`}
-                                            >
-                                                {res}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
+                                                {chem.result || 'Preencha C, Mn, P, S'}
+                                            </span>
+                                        </div>
 
-                                <div className="border border-slate-200 rounded-xl p-3 space-y-2">
-                                    <div className="text-[11px] font-black uppercase text-slate-700">
-                                        ✅ Laudo Final da Conferência *
+                                        <div className="p-3 bg-white grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                                            {[
+                                                {
+                                                    key: 'cValue' as const,
+                                                    ok: chem.cOk,
+                                                    label: 'Carbono (C %)',
+                                                    limit: spec
+                                                        ? spec.cMin !== undefined
+                                                            ? `${spec.cMin.toFixed(2).replace('.', ',')} – ${spec.cMax.toFixed(2).replace('.', ',')}`
+                                                            : `máx. ${spec.cMax.toFixed(2).replace('.', ',')}`
+                                                        : '-',
+                                                },
+                                                {
+                                                    key: 'mnValue' as const,
+                                                    ok: chem.mnOk,
+                                                    label: 'Manganês (Mn %)',
+                                                    limit: spec
+                                                        ? spec.mnMin !== undefined
+                                                            ? `${spec.mnMin.toFixed(2).replace('.', ',')} – ${spec.mnMax.toFixed(2).replace('.', ',')}`
+                                                            : `máx. ${spec.mnMax.toFixed(2).replace('.', ',')}`
+                                                        : '-',
+                                                },
+                                                {
+                                                    key: 'pValue' as const,
+                                                    ok: chem.pOk,
+                                                    label: 'Fósforo (P %)',
+                                                    limit: spec ? `máx. ${spec.pMax.toFixed(3).replace('.', ',')}` : '-',
+                                                },
+                                                {
+                                                    key: 'sValue' as const,
+                                                    ok: chem.sOk,
+                                                    label: 'Enxofre (S %)',
+                                                    limit: spec ? `máx. ${spec.sMax.toFixed(3).replace('.', ',')}` : '-',
+                                                },
+                                            ].map((el) => (
+                                                <div key={el.key} className="space-y-1">
+                                                    <div className="flex items-center justify-between">
+                                                        <label className="text-[10px] font-black uppercase text-slate-600">
+                                                            {el.label}
+                                                        </label>
+                                                        {el.ok === true && (
+                                                            <span className="text-[10px] font-black text-emerald-700">✅ OK</span>
+                                                        )}
+                                                        {el.ok === false && (
+                                                            <span className="text-[10px] font-black text-rose-600">❌ FORA</span>
+                                                        )}
+                                                    </div>
+                                                    <input
+                                                        type="text"
+                                                        inputMode="decimal"
+                                                        value={chem[el.key]}
+                                                        onChange={(e) => updateChem({ [el.key]: e.target.value })}
+                                                        placeholder="Ex: 0,06"
+                                                        className={`w-full px-2.5 py-1.5 rounded-lg border-2 text-xs font-black ${
+                                                            el.ok === true
+                                                                ? 'border-emerald-400 bg-emerald-50/40'
+                                                                : el.ok === false
+                                                                    ? 'border-rose-400 bg-rose-50/50 text-rose-800'
+                                                                    : 'border-slate-300 bg-white'
+                                                        }`}
+                                                    />
+                                                    <div className="text-[9.5px] font-bold text-slate-500">
+                                                        ISGQ ({chem.steelGrade}): {el.limit}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                );
+                            })()}
+
+                            {/* 3. ACABAMENTO VISUAL (OXIDAÇÃO + NBR 6330) + LAUDO FINAL AUTOMÁTICO */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="border border-slate-200 rounded-xl p-3 space-y-2.5">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-[11px] font-black uppercase text-slate-700">
+                                            👁️ Oxidação & Superfície (NBR 6330)
+                                        </span>
+                                        {isgqDraft.visualResult && (
+                                            <span
+                                                className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                                                    isgqDraft.visualResult === 'APROVADO'
+                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                        : 'bg-rose-100 text-rose-800'
+                                                }`}
+                                            >
+                                                {isgqDraft.visualResult}
+                                            </span>
+                                        )}
                                     </div>
                                     <div className="grid grid-cols-3 gap-1.5">
                                         {([
-                                            { id: 'APROVADO', cls: 'bg-emerald-600 text-white border-emerald-600' },
-                                            { id: 'CONDICIONAL', cls: 'bg-amber-500 text-slate-950 border-amber-500' },
-                                            { id: 'REPROVADO', cls: 'bg-rose-600 text-white border-rose-600' },
-                                        ] as const).map((opt) => (
+                                            { id: 'Leve', sub: 'Aprovado' },
+                                            { id: 'Parcial', sub: 'Aprovado' },
+                                            { id: 'Total', sub: 'Reprovado' },
+                                        ] as const).map((ox) => (
                                             <button
-                                                key={opt.id}
+                                                key={ox.id}
                                                 type="button"
-                                                onClick={() => setIsgqDraft({ ...isgqDraft, finalVerdict: opt.id })}
-                                                className={`py-2 rounded-lg text-[11px] font-black border cursor-pointer ${
-                                                    isgqDraft.finalVerdict === opt.id
-                                                        ? opt.cls
+                                                onClick={() =>
+                                                    setIsgqDraft(
+                                                        recomputeIsgqDraft(
+                                                            { ...isgqDraft, oxidationLevel: ox.id },
+                                                            isgqModalRecord.lots
+                                                        )
+                                                    )
+                                                }
+                                                className={`py-1.5 px-2 rounded-lg text-xs font-black border cursor-pointer flex flex-col items-center ${
+                                                    isgqDraft.oxidationLevel === ox.id
+                                                        ? ox.id === 'Total'
+                                                            ? 'bg-rose-600 text-white border-rose-600'
+                                                            : 'bg-emerald-600 text-white border-emerald-600'
                                                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                                                 }`}
                                             >
-                                                {opt.id}
+                                                <span>{ox.id}</span>
+                                                <span className="text-[9px] opacity-80 font-bold">{ox.sub}</span>
                                             </button>
                                         ))}
+                                    </div>
+                                    <div className="pt-1 border-t border-slate-100">
+                                        <div className="text-[9.5px] font-black uppercase text-slate-500 mb-1">
+                                            Defeitos superficiais (marque apenas se houver):
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {SURFACE_DEFECTS_NBR6330.map((def) => {
+                                                const active = (isgqDraft.surfaceDefects || []).includes(def);
+                                                return (
+                                                    <button
+                                                        key={def}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const cur = isgqDraft.surfaceDefects || [];
+                                                            const nextDefs = active
+                                                                ? cur.filter((x) => x !== def)
+                                                                : [...cur, def];
+                                                            setIsgqDraft(
+                                                                recomputeIsgqDraft(
+                                                                    { ...isgqDraft, surfaceDefects: nextDefs },
+                                                                    isgqModalRecord.lots
+                                                                )
+                                                            );
+                                                        }}
+                                                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer ${
+                                                            active
+                                                                ? 'bg-rose-600 text-white border-rose-600'
+                                                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                                        }`}
+                                                    >
+                                                        {active ? '✕ ' : ''}
+                                                        {def}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* LAUDO FINAL AUTOMÁTICO */}
+                                <div className="border border-slate-200 rounded-xl p-3 flex flex-col justify-between gap-2">
+                                    <div>
+                                        <div className="text-[11px] font-black uppercase text-slate-700 mb-2">
+                                            🔒 Laudo Final Automático (ISGQ-001)
+                                        </div>
+                                        {isgqDraft.finalVerdict === 'APROVADO' ? (
+                                            <div className="p-3 rounded-xl bg-emerald-100 border-2 border-emerald-400 text-emerald-950 text-center">
+                                                <div className="text-base font-black">✅ APROVADO PELA NORMA</div>
+                                                <div className="text-[10.5px] font-bold text-emerald-800 mt-0.5">
+                                                    Diâmetro, Composição Química e Acabamento conformes.
+                                                </div>
+                                            </div>
+                                        ) : isgqDraft.finalVerdict === 'REPROVADO' ? (
+                                            <div className="p-3 rounded-xl bg-rose-100 border-2 border-rose-400 text-rose-950 text-center">
+                                                <div className="text-base font-black">❌ REPROVADO PELA NORMA</div>
+                                                <div className="text-[10.5px] font-bold text-rose-800 mt-0.5">
+                                                    Um ou mais critérios estão fora da especificação ISGQ-001.
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div className="p-3 rounded-xl bg-slate-100 border border-dashed border-slate-300 text-slate-600 text-center text-xs font-bold">
+                                                ⏳ Preencha Diâmetro, Química (C, Mn, P, S) e Oxidação para calcular o Laudo automaticamente.
+                                            </div>
+                                        )}
                                     </div>
                                     <input
                                         type="text"
