@@ -624,6 +624,19 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                     const remainingCount = totalItems - shippedCount;
                     const pct = totalItems > 0 ? Math.round((shippedCount / totalItems) * 100) : 0;
                     const nextTripCode = formatPartialCode(order.code, (order.trips?.length || 0) + 1);
+                    const uniqueModels = Array.from(
+                        new Set(
+                            order.items.map((i) =>
+                                `${i.productCode ? `[${i.productCode}] ` : ''}${i.bitolaOrModel || i.materialType}`.trim()
+                            )
+                        )
+                    );
+                    const productSummary =
+                        uniqueModels.length === 0
+                            ? ''
+                            : uniqueModels.length === 1
+                                ? uniqueModels[0]
+                                : `${uniqueModels[0]} (+${uniqueModels.length - 1})`;
 
                     return (
                         <div
@@ -644,7 +657,7 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                         </span>
                                     </div>
 
-                                    {/* Destino + Peso Total */}
+                                    {/* Destino + Descrição do Produto + Peso Total */}
                                     <button
                                         type="button"
                                         onClick={() => setDetailOrder(order)}
@@ -658,6 +671,14 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                                 {Math.round(order.totalWeightKg).toLocaleString('pt-BR')} kg
                                             </span>
                                         </div>
+                                        {productSummary && (
+                                            <div
+                                                className="text-[10px] font-bold text-slate-700 truncate mt-0.5"
+                                                title={uniqueModels.join(' • ')}
+                                            >
+                                                {productSummary}
+                                            </div>
+                                        )}
                                         <div className="mt-1 space-y-0.5">
                                             <div className="flex items-center justify-between text-[9.5px] font-bold text-slate-600">
                                                 <span>
