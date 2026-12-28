@@ -4,6 +4,7 @@ import type { User } from '../types';
 import { createEpiRequest } from '../services/epiRequestService';
 import TrefilaK7Viewer3D from './TrefilaK7Viewer3D';
 import {
+    ASIC_M_SPECS,
     K7CassetteUnit,
     K7ControlStore,
     K7MeshGroupId,
@@ -28,6 +29,22 @@ const STATUS_META: Record<K7UnitStatus, { label: string; badge: string; dot: str
     guardado: { label: 'Guardado', badge: 'bg-slate-100 text-slate-700 border-slate-300', dot: '⚪' },
 };
 
+const MESH_GROUP_LABELS: Record<K7MeshGroupId, string> = {
+    aneis: 'Anéis de Laminação Metal Duro (6x)',
+    rolamentos_rolo: 'Rolamentos do Rolo / Mancal (6x)',
+    garfos: 'Garfos Porta-Rolo (Item 2 • 6x)',
+    pinos_refrig: 'Pinos de Refrigeração (Item 3 • 6x)',
+    pinos_14_25: 'Pinos Ø14mm e Ø25mm (Itens 5 e 6)',
+    flanges: 'Flanges Laterais Porta-Garfo (Item 1 • 2x)',
+    redutores: 'Redutores Atomat 10:1 (Item 9 • 2x)',
+    eixo_porca: 'Eixo Árvore & Porca M80×2 (Itens 4 e 8)',
+    rolamentos_axk: 'Rolamentos AXK 120155 / 51116 (Itens 18–20)',
+    base: 'Base Soldada 150mm & Tirantes (Item 7)',
+    mangueiras: 'Mangueiras Refrig. / Lubrif. (Itens 10–12)',
+    conexoes_bicos: 'Conexões & 6 Bicos de Engraxar (Itens 13–17)',
+    outro: 'Geral / Outro',
+};
+
 const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
     isOpen,
     onClose,
@@ -36,10 +53,13 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
 }) => {
     const [store, setStore] = useState<K7ControlStore>(getDefaultK7Store);
     const [explodePct, setExplodePct] = useState<number>(0);
+    const [rollClosurePct, setRollClosurePct] = useState<number>(50);
     const [selectedGroup, setSelectedGroup] = useState<K7MeshGroupId | null>('aneis');
-    const [selectedPartId, setSelectedPartId] = useState<string>('k7p-aneis');
+    const [selectedPartId, setSelectedPartId] = useState<string>('asic-21');
     const [camTrigger, setCamTrigger] = useState<{ view: 'iso' | 'front' | 'side' | 'top'; seq: number }>({ view: 'iso', seq: 0 });
     const [partFilter, setPartFilter] = useState<'all' | 'buy'>('all');
+    const [partSearch, setPartSearch] = useState('');
+    const [showSpecs, setShowSpecs] = useState(false);
 
     // Modal rápido de editar K7
     const [editingK7, setEditingK7] = useState<K7CassetteUnit | null>(null);
@@ -58,7 +78,14 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
         if (!isOpen) return;
         let mounted = true;
         loadK7Store().then((loaded) => {
-            if (mounted) setStore(loaded);
+            if (mounted) {
+                setStore(loaded);
+                if (loaded.parts.length > 0 && !loaded.parts.some((p) => p.id === selectedPartId)) {
+                    const preferred = loaded.parts.find((p) => p.meshGroup === 'aneis') || loaded.parts[0];
+                    setSelectedPartId(preferred.id);
+                    setSelectedGroup(preferred.meshGroup);
+                }
+            }
         });
 
         const channel = supabase
@@ -102,17 +129,30 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
         [store.parts, selectedPartId]
     );
 
-    const visibleParts = useMemo(
-        () => (partFilter === 'buy' ? store.parts.filter((p) => p.qtyStored < p.minStock) : store.parts),
-        [store.parts, partFilter]
-    );
+    const visibleParts = useMemo(() => {
+        const base = partFilter === 'buy' ? store.parts.filter((p) => p.qtyStored < p.minStock) : store.parts;
+        const q = partSearch.trim().toLowerCase();
+        if (!q) return base;
+        return base.filter(
+            (p) =>
+                p.name.toLowerCase().includes(q) ||
+                p.code.toLowerCase().includes(q) ||
+                p.dimensions.toLowerCase().includes(q) ||
+                (p.manualItem && String(p.manualItem) === q)
+        );
+    }, [store.parts, partFilter, partSearch]);
 
     if (!isOpen) return null;
 
     const handleSelect3DGroup = (group: K7MeshGroupId) => {
         setSelectedGroup(group);
-        const match = store.parts.find((p) => p.meshGroup === group);
-        if (match) setSelectedPartId(match.id);
+        const matches = store.parts.filter((p) => p.meshGroup === group);
+        if (matches.length > 0) {
+            // Se já estiver selecionado um item desse grupo e houver outros (ex: Itens 13-17), alterna entre eles
+            const currentIdx = matches.findIndex((m) => m.id === selectedPartId);
+            const nextMatch = currentIdx >= 0 ? matches[(currentIdx + 1) % matches.length] : matches[0];
+            setSelectedPartId(nextMatch.id);
+        }
     };
 
     const handleUpdatePart = async (partId: string, patch: Partial<K7PartItem>) => {
@@ -148,7 +188,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
         setNewPartName('');
         setNewPartCode('');
         setNewPartDims('');
-        showNotification(`✅ Peça "${created.name}" adicionada ao catálogo do K7!`, 'success');
+        showNotification(`✅ Peça "${created.name}" adicionada ao catálogo ASIC-M!`, 'success');
     };
 
     const handleDeletePart = async (part: K7PartItem) => {
@@ -159,7 +199,6 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
     };
 
     const handleSaveK7Unit = async (unit: K7CassetteUnit) => {
-        // Se colocou na máquina em uma posição (1..4), limpa essa posição de outro K7 se houver conflito
         const nextCassettes = store.cassettes.map((c) => {
             if (c.id === unit.id) {
                 return {
@@ -191,12 +230,12 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
             employeeId: currentUser?.id || 'gestor',
             employeeName: userName,
             sector: 'Trefila',
-            machine: 'Trefila 1 (Cassete K7 Atomat)',
+            machine: 'Trefila 1 (Cassete ASIC-M / Atomat)',
             priority: part.qtyStored === 0 ? 'Urgente' : 'Normal',
-            item: `[K7 ${part.code}] ${part.name}`,
+            item: `[ASIC-M ${part.code}] ${part.name}`,
             quantity: deficit,
             size: part.dimensions,
-            notes: `Reposição Cassete K7 Atomat • Estoque atual: ${part.qtyStored} (Mín: ${part.minStock})`,
+            notes: `Reposição Cassete K7 MCL Masiero ASIC-M • Estoque atual: ${part.qtyStored} (Mín: ${part.minStock})`,
         });
         showNotification(`🛒 Solicitação de ${deficit}x "${part.name}" enviada para Compras (Processos ADM)!`, 'success');
     };
@@ -205,28 +244,39 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
 
     return (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-            <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-[1380px] h-[94vh] flex flex-col overflow-hidden border border-slate-300">
+            <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-[1400px] h-[94vh] flex flex-col overflow-hidden border border-slate-300">
                 {/* Cabeçalho */}
                 <div className="bg-gradient-to-r from-[#092334] via-[#0F3F5C] to-[#0369A1] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
                     <div className="flex items-center gap-2.5">
                         <span className="text-xl">🧊</span>
                         <div>
                             <div className="text-[10px] font-black uppercase tracking-wider text-cyan-200">
-                                Trefila 1 • Gêmeo Digital 3D & Estoque de Peças
+                                Trefila 1 • Gêmeo Digital 3D & Estoque Oficial (Manual MCL Masiero)
                             </div>
                             <h2 className="text-base font-black !text-white leading-tight">
-                                Cassetes Atomat Modelo M (K7) — {inMachineCount}/4 Posições na Máquina • 6 Cassetes no Total
+                                Cassete de Laminação ASIC-M (Atomat) — {inMachineCount}/4 na Máquina • 6 Cassetes
                             </h2>
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setShowSpecs((v) => !v)}
+                            className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer transition border ${
+                                showSpecs
+                                    ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                                    : 'bg-white/15 hover:bg-white/25 text-white border-white/20'
+                            }`}
+                        >
+                            📘 Ficha Técnica ASIC-M
+                        </button>
                         {partsToBuyCount > 0 && (
                             <button
                                 type="button"
                                 onClick={() => setPartFilter(partFilter === 'buy' ? 'all' : 'buy')}
                                 className="px-3 py-1 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black animate-pulse cursor-pointer"
                             >
-                                🚨 {partsToBuyCount} peça(s) p/ Comprar
+                                🚨 {partsToBuyCount} p/ Comprar
                             </button>
                         )}
                         <button
@@ -238,6 +288,58 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                         </button>
                     </div>
                 </div>
+
+                {/* Painel Recolhível: Ficha Técnica Oficial ASIC-M (Seções 4.2, 4.4, 4.5 e 4.6) */}
+                {showSpecs && (
+                    <div className="bg-slate-900 text-slate-100 border-b border-cyan-800 px-4 py-3 text-xs shrink-0">
+                        <div className="flex items-center justify-between mb-2">
+                            <span className="font-black text-cyan-300 uppercase tracking-wide">
+                                📘 {ASIC_M_SPECS.model} — {ASIC_M_SPECS.manufacturer}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setShowSpecs(false)}
+                                className="text-slate-400 hover:text-white font-black text-xs cursor-pointer"
+                            >
+                                Ocultar ▲
+                            </button>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5 text-[11px]">
+                            <div className="bg-slate-800/80 rounded-lg p-2 border border-slate-700">
+                                <div className="text-[10px] font-black text-cyan-300 uppercase">📐 Dimensões & Peso (4.2)</div>
+                                <div className="mt-1 space-y-0.5">
+                                    <div>Comp × Larg × Alt: <b>{ASIC_M_SPECS.length} × {ASIC_M_SPECS.width} × {ASIC_M_SPECS.height}</b></div>
+                                    <div>Peso s/ mancais e rolos: <b>{ASIC_M_SPECS.totalWeight}</b></div>
+                                    <div>Base: <b>{ASIC_M_SPECS.baseCenterHeight}</b></div>
+                                    <div>Içamento: <b>{ASIC_M_SPECS.liftingBolt}</b></div>
+                                </div>
+                            </div>
+                            <div className="bg-slate-800/80 rounded-lg p-2 border border-slate-700">
+                                <div className="text-[10px] font-black text-amber-300 uppercase">⚙️ Rolos & Mancais (4.2)</div>
+                                <div className="mt-1 space-y-0.5">
+                                    <div>Anel Metal Duro: <b>{ASIC_M_SPECS.ringType}</b></div>
+                                    <div>Rolamento (Mancal): <b>{ASIC_M_SPECS.bearingType}</b></div>
+                                    <div className="text-[10px] text-amber-200/90 mt-1">{ASIC_M_SPECS.ringThicknessNote}</div>
+                                </div>
+                            </div>
+                            <div className="bg-slate-800/80 rounded-lg p-2 border border-slate-700">
+                                <div className="text-[10px] font-black text-sky-300 uppercase">💧 Refrigeração (4.4)</div>
+                                <div className="mt-1 space-y-0.5">
+                                    <div>Vazão / Pressão: <b>{ASIC_M_SPECS.coolingFlow}</b></div>
+                                    <div className="text-rose-300 font-bold">Limite térmico: {ASIC_M_SPECS.maxTemp}</div>
+                                    <div className="text-[10px] text-slate-300 mt-1">Arquitetura: {ASIC_M_SPECS.modulesArchitecture}</div>
+                                </div>
+                            </div>
+                            <div className="bg-slate-800/80 rounded-lg p-2 border border-slate-700">
+                                <div className="text-[10px] font-black text-emerald-300 uppercase">🛢️ Lubrificação (4.5) & Regulagem</div>
+                                <div className="mt-1 space-y-0.5">
+                                    <div><b>{ASIC_M_SPECS.lubrication}</b></div>
+                                    <div className="text-cyan-200 mt-1">{ASIC_M_SPECS.adjustment}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
 
                 {/* Faixa dos 6 Cassetes K7 (4 posições na máquina + reservas/limpeza) */}
                 <div className="bg-white border-b border-slate-200 px-3 py-2 shrink-0">
@@ -271,11 +373,11 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
 
                 {/* Corpo Principal: 3D à Esquerda + Controle de Peças à Direita */}
                 <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 overflow-hidden">
-                    {/* Esquerda: Visualizador 3D Interativo + Controles Montado / Explodido */}
+                    {/* Esquerda: Visualizador 3D Interativo + Controles Montado / Explodido + Regulagem */}
                     <div className="lg:col-span-7 flex flex-col gap-2 min-h-[340px]">
                         <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs shrink-0">
-                            <div className="flex items-center gap-2 flex-1 min-w-[200px]">
-                                <span className="text-[11px] font-black uppercase text-slate-700 shrink-0">
+                            <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+                                <span className="text-[10.5px] font-black uppercase text-slate-700 shrink-0">
                                     Montado
                                 </span>
                                 <input
@@ -286,10 +388,26 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                     onChange={(e) => setExplodePct(Number(e.target.value))}
                                     className="flex-1 accent-sky-600 cursor-pointer"
                                 />
-                                <span className="text-[11px] font-black uppercase text-sky-700 shrink-0">
+                                <span className="text-[10.5px] font-black uppercase text-sky-700 shrink-0">
                                     Explodido ({explodePct}%)
                                 </span>
                             </div>
+
+                            <div className="flex items-center gap-1.5 border-l border-slate-200 pl-2">
+                                <span className="text-[10px] font-black text-amber-800 shrink-0" title="Simulação Fig. 13/14: 0,10mm por volta">
+                                    Rolos:
+                                </span>
+                                <input
+                                    type="range"
+                                    min={0}
+                                    max={100}
+                                    value={rollClosurePct}
+                                    onChange={(e) => setRollClosurePct(Number(e.target.value))}
+                                    className="w-16 accent-amber-600 cursor-pointer"
+                                    title="Abrir ↔ Fechar rolos (Fig. 13/14)"
+                                />
+                            </div>
+
                             <div className="flex items-center gap-1 shrink-0">
                                 <button
                                     type="button"
@@ -303,7 +421,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                     onClick={() => setExplodePct(100)}
                                     className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-black cursor-pointer"
                                 >
-                                    Desmontar
+                                    Fig. 10
                                 </button>
                                 <button
                                     type="button"
@@ -332,6 +450,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                         <div className="flex-1 min-h-0">
                             <TrefilaK7Viewer3D
                                 explodeFactor={explodePct / 100}
+                                rollClosure={rollClosurePct / 100}
                                 selectedGroup={selectedGroup}
                                 lowStockGroups={lowStockGroups}
                                 onSelectGroup={handleSelect3DGroup}
@@ -340,18 +459,18 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                         </div>
                     </div>
 
-                    {/* Direita: Ficha da Peça Selecionada + Lista de Todas as Peças */}
+                    {/* Direita: Ficha da Peça Selecionada + Lista Oficial das 22 Peças */}
                     <div className="lg:col-span-5 flex flex-col gap-2.5 overflow-hidden">
                         {/* Ficha da Peça Selecionada */}
                         {selectedPart && (
                             <div className="bg-white rounded-xl border-2 border-sky-300 p-3 shadow-sm space-y-2.5 shrink-0">
                                 <div className="flex items-start justify-between gap-2">
                                     <div className="min-w-0 flex-1">
-                                        <div className="flex items-center gap-1.5">
+                                        <div className="flex flex-wrap items-center gap-1.5">
                                             <span className="px-2 py-0.5 rounded bg-[#0F3F5C] text-white text-[10px] font-black">
                                                 {selectedPart.code}
                                             </span>
-                                            <span className="text-[10px] font-bold text-slate-500">
+                                            <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
                                                 {selectedPart.qtyPerCassette}x por K7
                                             </span>
                                             {selectedPart.qtyStored < selectedPart.minStock && (
@@ -370,7 +489,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                             type="text"
                                             value={selectedPart.dimensions}
                                             onChange={(e) => handleUpdatePart(selectedPart.id, { dimensions: e.target.value })}
-                                            placeholder="Medidas exatas (mm)..."
+                                            placeholder="Medidas / especificação..."
                                             className="w-full mt-0.5 text-[11px] font-semibold text-slate-600 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-sky-500 focus:outline-none"
                                         />
                                     </div>
@@ -427,9 +546,9 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                             </div>
                         )}
 
-                        {/* Lista Completa de Peças do K7 */}
+                        {/* Lista Completa de Peças do Manual ASIC-M */}
                         <div className="bg-white rounded-xl border border-slate-200 flex-1 flex flex-col overflow-hidden shadow-xs">
-                            <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+                            <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-1.5 shrink-0">
                                 <div className="flex items-center gap-1.5">
                                     <button
                                         type="button"
@@ -438,7 +557,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                             partFilter === 'all' ? 'bg-[#0F3F5C] text-white' : 'bg-slate-200 text-slate-700'
                                         }`}
                                     >
-                                        Todas ({store.parts.length})
+                                        Manual ASIC-M ({store.parts.length})
                                     </button>
                                     <button
                                         type="button"
@@ -450,13 +569,22 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                         🚨 Comprar ({partsToBuyCount})
                                     </button>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setAddingPart((v) => !v)}
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-black cursor-pointer"
-                                >
-                                    + Nova Peça
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                    <input
+                                        type="text"
+                                        value={partSearch}
+                                        onChange={(e) => setPartSearch(e.target.value)}
+                                        placeholder="🔍 Buscar peça/item..."
+                                        className="w-36 px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold focus:outline-none focus:border-sky-500"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setAddingPart((v) => !v)}
+                                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-black cursor-pointer"
+                                    >
+                                        + Peça
+                                    </button>
+                                </div>
                             </div>
 
                             {addingPart && (
@@ -466,7 +594,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                             type="text"
                                             value={newPartCode}
                                             onChange={(e) => setNewPartCode(e.target.value)}
-                                            placeholder="Código"
+                                            placeholder="Item / Cód."
                                             className="px-2 py-1 rounded border border-slate-300 bg-white font-bold"
                                         />
                                         <input
@@ -478,13 +606,21 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                             className="col-span-2 px-2 py-1 rounded border border-slate-300 bg-white font-bold"
                                         />
                                     </div>
-                                    <div className="grid grid-cols-3 gap-1.5">
+                                    <div className="grid grid-cols-4 gap-1.5">
                                         <input
                                             type="text"
                                             value={newPartDims}
                                             onChange={(e) => setNewPartDims(e.target.value)}
                                             placeholder="Medidas (mm)"
                                             className="col-span-2 px-2 py-1 rounded border border-slate-300 bg-white"
+                                        />
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            value={newPartQtyPerK7}
+                                            onChange={(e) => setNewPartQtyPerK7(Number(e.target.value))}
+                                            placeholder="Qtd/K7"
+                                            className="px-2 py-1 rounded border border-slate-300 bg-white font-bold"
                                         />
                                         <input
                                             type="number"
@@ -499,17 +635,13 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                         <select
                                             value={newPartGroup}
                                             onChange={(e) => setNewPartGroup(e.target.value as K7MeshGroupId)}
-                                            className="px-2 py-1 rounded border border-slate-300 bg-white text-[11px] font-bold"
+                                            className="flex-1 px-2 py-1 rounded border border-slate-300 bg-white text-[11px] font-bold"
                                         >
-                                            <option value="aneis">Posição 3D: Anéis/Rolos</option>
-                                            <option value="eixos">Posição 3D: Eixos</option>
-                                            <option value="rolamentos">Posição 3D: Rolamentos</option>
-                                            <option value="espacadores">Posição 3D: Espaçadores</option>
-                                            <option value="vedacoes">Posição 3D: Vedações</option>
-                                            <option value="blocos">Posição 3D: Blocos</option>
-                                            <option value="mangueiras">Posição 3D: Mangueiras</option>
-                                            <option value="parafusos">Posição 3D: Parafusos</option>
-                                            <option value="outro">Posição 3D: Geral</option>
+                                            {(Object.keys(MESH_GROUP_LABELS) as K7MeshGroupId[]).map((gid) => (
+                                                <option key={gid} value={gid}>
+                                                    3D: {MESH_GROUP_LABELS[gid]}
+                                                </option>
+                                            ))}
                                         </select>
                                         <button
                                             type="submit"
@@ -542,12 +674,16 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                         >
                                             <div className="min-w-0">
                                                 <div className="font-black text-slate-900 truncate">
-                                                    <span className="text-sky-800 mr-1">{p.code}</span>
+                                                    <span className="inline-block px-1.5 py-0.2 rounded bg-slate-200 text-sky-900 text-[9.5px] font-black mr-1.5">
+                                                        {p.code}
+                                                    </span>
                                                     {p.name}
                                                 </div>
-                                                <div className="text-[10px] text-slate-500 truncate">{p.dimensions}</div>
+                                                <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                                                    <b>{p.qtyPerCassette}x/K7</b> • {p.dimensions}
+                                                </div>
                                             </div>
-                                            <div className="flex items-center gap-1.5 shrink-0">
+                                            <div className="flex items-center gap-1 shrink-0">
                                                 <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black" title="Na máquina">
                                                     🟢{p.qtyInMachine}
                                                 </span>

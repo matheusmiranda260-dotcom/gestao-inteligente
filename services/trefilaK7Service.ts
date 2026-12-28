@@ -8,7 +8,7 @@ export interface K7CassetteUnit {
     status: K7UnitStatus;
     /** Posição na Trefila 1 (1, 2, 3 ou 4) quando status === 'na_maquina' */
     machinePosition?: 1 | 2 | 3 | 4 | null;
-    /** Bitola montada atualmente neste cassete (ex: '5.50 -> 4.20mm') */
+    /** Bitola montada atualmente neste cassete (ex: '5,50 → 4,80 mm') */
     currentBitola?: string;
     notes?: string;
     updatedAt: string;
@@ -16,25 +16,30 @@ export interface K7CassetteUnit {
 }
 
 export type K7MeshGroupId =
-    | 'carcaca'
     | 'flanges'
-    | 'aneis'
-    | 'eixos'
-    | 'blocos'
-    | 'rolamentos'
-    | 'espacadores'
-    | 'vedacoes'
-    | 'indicadores'
+    | 'garfos'
+    | 'pinos_refrig'
+    | 'eixo_porca'
+    | 'pinos_14_25'
+    | 'base'
+    | 'redutores'
     | 'mangueiras'
-    | 'parafusos'
+    | 'conexoes_bicos'
+    | 'rolamentos_axk'
+    | 'aneis'
+    | 'rolamentos_rolo'
     | 'outro';
+
+export type K7PartCategory = 'estrutural' | 'laminacao' | 'rolamento' | 'hidraulica_lubrif';
 
 export interface K7PartItem {
     id: string;
+    manualItem?: number; // Item 1..20 da Tabela 6.2 MCL Masiero + 21/22 rolos/mancais
     meshGroup: K7MeshGroupId;
+    category?: K7PartCategory;
     code: string;
     name: string;
-    dimensions: string; // Medidas (ex: Ø ext 120mm x Ø int 55mm x 22mm)
+    dimensions: string;
     qtyPerCassette: number;
     qtyInMachine: number;
     qtyCleaning: number;
@@ -46,13 +51,371 @@ export interface K7PartItem {
 }
 
 export interface K7ControlStore {
+    schemaVersion?: number;
     cassettes: K7CassetteUnit[];
     parts: K7PartItem[];
     updatedAt: string;
 }
 
+export const ASIC_M_SPECS = {
+    model: 'Cassete de Laminação ASIC-M',
+    manufacturer: 'MCL – Masiero Comércio de Produtos Metalúrgicos (Piracicaba/SP) • Sistema Atomat',
+    length: '552 mm',
+    width: '400 mm',
+    height: '341 mm',
+    totalWeight: '220 kg (sem mancais e sem rolos)',
+    baseCenterHeight: '150 mm (furação base 460 × 330 mm • R11 • 4 parafusos M20)',
+    liftingBolt: 'Olhal de içamento rosca M12 (ponte rolante / dispositivo em C)',
+    bearingType: 'Ø82 × Ø25 × 15* mm (mancal do rolo)',
+    ringType: 'Ø125 × Ø82 × 15* mm (anel de laminação metal duro)',
+    ringThicknessNote: '*Espessura padrão 15 mm para bitolas até 8 mm; acima de 8 mm usar rolos e suportes de 20 mm.',
+    modulesArchitecture: '2 módulos laterais (esquerdo + direito), 3 conjuntos de rolos a 120° por módulo = 6 rolos/garfos por cassete.',
+    coolingFlow: '450 litros/hora • Pressão: 5 a 6 BAR',
+    maxTemp: '100 °C máx. nos mancais e rolos de metal duro',
+    lubrication: 'Manual • 6 bicos de engraxar 1/8 BSP (3 por lateral) • Graxa Millenium 505 – Condat • 1 a 2g por rolamento a cada 4h',
+    adjustment: 'Sentido horário fecha os rolos simultaneamente • 1 volta na chave catraca = ~0,10 mm no diâmetro do arame',
+};
+
 const DB_ID = 'trefila_k7_atomat_v1';
-const LOCAL_KEY = 'ita_trefila_k7_atomat_v1';
+const LOCAL_KEY = 'ita_trefila_k7_atomat_v2';
+const CURRENT_SCHEMA_VERSION = 2;
+
+export const getOfficialAsicMParts = (now = new Date().toISOString()): K7PartItem[] => [
+    // --- Tabela 6.2 MCL Masiero (Itens 1 a 20 oficiais do manual ASIC-M) ---
+    {
+        id: 'asic-01',
+        manualItem: 1,
+        meshGroup: 'flanges',
+        category: 'estrutural',
+        code: 'ITEM 01',
+        name: 'Flange lateral (porta garfo)',
+        dimensions: 'Flange circular c/ 3 guias em V a 120° (2 módulos/cassete)',
+        qtyPerCassette: 2,
+        qtyInMachine: 6,
+        qtyCleaning: 2,
+        qtyStored: 4,
+        minStock: 2,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-02',
+        manualItem: 2,
+        meshGroup: 'garfos',
+        category: 'laminacao',
+        code: 'ITEM 02',
+        name: 'Garfo (suporte porta-rolo)',
+        dimensions: 'Suporte em U p/ mancal e anel (3 por módulo = 6/K7)',
+        qtyPerCassette: 6,
+        qtyInMachine: 18,
+        qtyCleaning: 6,
+        qtyStored: 12,
+        minStock: 6,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-03',
+        manualItem: 3,
+        meshGroup: 'pinos_refrig',
+        category: 'laminacao',
+        code: 'ITEM 03',
+        name: 'Pino de refrigeração com passagem direta',
+        dimensions: 'Eixo oco c/ passagem de água e graxa p/ mancal (6/K7)',
+        qtyPerCassette: 6,
+        qtyInMachine: 18,
+        qtyCleaning: 6,
+        qtyStored: 12,
+        minStock: 6,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-04',
+        manualItem: 4,
+        meshGroup: 'eixo_porca',
+        category: 'estrutural',
+        code: 'ITEM 04',
+        name: 'Eixo árvore',
+        dimensions: 'Eixo central roscado do módulo (1 por lado = 2/K7)',
+        qtyPerCassette: 2,
+        qtyInMachine: 6,
+        qtyCleaning: 2,
+        qtyStored: 4,
+        minStock: 2,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-05',
+        manualItem: 5,
+        meshGroup: 'pinos_14_25',
+        category: 'laminacao',
+        code: 'ITEM 05',
+        name: 'Pino diâmetro 14mm',
+        dimensions: 'Ø14 mm (aço temperado retificado • 6/K7)',
+        qtyPerCassette: 6,
+        qtyInMachine: 18,
+        qtyCleaning: 6,
+        qtyStored: 12,
+        minStock: 6,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-06',
+        manualItem: 6,
+        meshGroup: 'pinos_14_25',
+        category: 'laminacao',
+        code: 'ITEM 06',
+        name: 'Pino Diâmetro 25mm',
+        dimensions: 'Ø25 mm (aço temperado retificado • 6/K7)',
+        qtyPerCassette: 6,
+        qtyInMachine: 18,
+        qtyCleaning: 6,
+        qtyStored: 12,
+        minStock: 6,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-07',
+        manualItem: 7,
+        meshGroup: 'base',
+        category: 'estrutural',
+        code: 'ITEM 07',
+        name: 'Base soldada (150mm)',
+        dimensions: '552×400 mm • Alt. centro 150 mm • Furação 460×330 (4x M20)',
+        qtyPerCassette: 1,
+        qtyInMachine: 3,
+        qtyCleaning: 1,
+        qtyStored: 2,
+        minStock: 1,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-08',
+        manualItem: 8,
+        meshGroup: 'eixo_porca',
+        category: 'estrutural',
+        code: 'ITEM 08',
+        name: 'Porca de aperto M80x2',
+        dimensions: 'Rosca M80 × passo 2 mm (trava do eixo árvore • 2/K7)',
+        qtyPerCassette: 2,
+        qtyInMachine: 6,
+        qtyCleaning: 2,
+        qtyStored: 4,
+        minStock: 2,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-09',
+        manualItem: 9,
+        meshGroup: 'redutores',
+        category: 'estrutural',
+        code: 'ITEM 09',
+        name: 'Redutor Atomat 10:1',
+        dimensions: 'Redução 10:1 c/ contador de voltas (~0,10 mm/volta • 2/K7)',
+        qtyPerCassette: 2,
+        qtyInMachine: 6,
+        qtyCleaning: 2,
+        qtyStored: 4,
+        minStock: 2,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-10',
+        manualItem: 10,
+        meshGroup: 'mangueiras',
+        category: 'hidraulica_lubrif',
+        code: 'ITEM 10',
+        name: 'Mangueira de refrigeração 3/8" (5 metros)',
+        dimensions: 'Ø 3/8" • Rolo 5 m • Vazão 450 L/h @ 5–6 BAR',
+        qtyPerCassette: 1,
+        qtyInMachine: 3,
+        qtyCleaning: 1,
+        qtyStored: 3,
+        minStock: 2,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-11',
+        manualItem: 11,
+        meshGroup: 'mangueiras',
+        category: 'hidraulica_lubrif',
+        code: 'ITEM 11',
+        name: 'Mangueira de lubrificação 400mm (mod. Atomat)',
+        dimensions: 'Comprimento 400 mm • Modelo Atomat (2/K7)',
+        qtyPerCassette: 2,
+        qtyInMachine: 6,
+        qtyCleaning: 2,
+        qtyStored: 4,
+        minStock: 4,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-12',
+        manualItem: 12,
+        meshGroup: 'mangueiras',
+        category: 'hidraulica_lubrif',
+        code: 'ITEM 12',
+        name: 'Mangueira de lubrificação 500mm (mod. Atomat)',
+        dimensions: 'Comprimento 500 mm • Modelo Atomat (4/K7)',
+        qtyPerCassette: 4,
+        qtyInMachine: 12,
+        qtyCleaning: 4,
+        qtyStored: 8,
+        minStock: 6,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-13',
+        manualItem: 13,
+        meshGroup: 'conexoes_bicos',
+        category: 'hidraulica_lubrif',
+        code: 'ITEM 13',
+        name: 'Conexão 1/4 NPT x espigão reto 3/8"',
+        dimensions: 'Rosca 1/4 NPT × espigão reto 3/8" (6/K7)',
+        qtyPerCassette: 6,
+        qtyInMachine: 18,
+        qtyCleaning: 6,
+        qtyStored: 12,
+        minStock: 6,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-14',
+        manualItem: 14,
+        meshGroup: 'conexoes_bicos',
+        category: 'hidraulica_lubrif',
+        code: 'ITEM 14',
+        name: 'Conexão 1/4 NPT x espigão 90° 3/8"',
+        dimensions: 'Rosca 1/4 NPT × espigão 90° 3/8" (6/K7)',
+        qtyPerCassette: 6,
+        qtyInMachine: 18,
+        qtyCleaning: 6,
+        qtyStored: 12,
+        minStock: 6,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-15',
+        manualItem: 15,
+        meshGroup: 'conexoes_bicos',
+        category: 'hidraulica_lubrif',
+        code: 'ITEM 15',
+        name: 'Conexão 1/8 BSP x mangueira mod. Atomat (cotovelo 90°)',
+        dimensions: 'Rosca 1/8 BSP × cotovelo 90° Atomat (10/K7)',
+        qtyPerCassette: 10,
+        qtyInMachine: 30,
+        qtyCleaning: 10,
+        qtyStored: 16,
+        minStock: 10,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-16',
+        manualItem: 16,
+        meshGroup: 'conexoes_bicos',
+        category: 'hidraulica_lubrif',
+        code: 'ITEM 16',
+        name: 'Conexão 1/8 BSP x mangueira mod. Atomat (reta)',
+        dimensions: 'Rosca 1/8 BSP × reta Atomat (2/K7)',
+        qtyPerCassette: 2,
+        qtyInMachine: 6,
+        qtyCleaning: 2,
+        qtyStored: 6,
+        minStock: 4,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-17',
+        manualItem: 17,
+        meshGroup: 'conexoes_bicos',
+        category: 'hidraulica_lubrif',
+        code: 'ITEM 17',
+        name: 'Bico de engraxar reto 1/8 BSP',
+        dimensions: 'Graxeira reta 1/8 BSP (3 por lateral = 6/K7 • Graxa Millenium 505)',
+        qtyPerCassette: 6,
+        qtyInMachine: 18,
+        qtyCleaning: 6,
+        qtyStored: 12,
+        minStock: 6,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-18',
+        manualItem: 18,
+        meshGroup: 'rolamentos_axk',
+        category: 'rolamento',
+        code: 'ITEM 18',
+        name: 'Rolamento AXK 120155',
+        dimensions: 'Rolamento axial de agulhas AXK 120155 (Ø120×Ø155 • 2/K7)',
+        qtyPerCassette: 2,
+        qtyInMachine: 6,
+        qtyCleaning: 2,
+        qtyStored: 4,
+        minStock: 2,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-19',
+        manualItem: 19,
+        meshGroup: 'rolamentos_axk',
+        category: 'rolamento',
+        code: 'ITEM 19',
+        name: 'Chapa AS120155',
+        dimensions: 'Arruela/pista axial AS120155 (par p/ cada AXK • 4/K7)',
+        qtyPerCassette: 4,
+        qtyInMachine: 12,
+        qtyCleaning: 4,
+        qtyStored: 8,
+        minStock: 4,
+        updatedAt: now,
+    },
+    {
+        id: 'asic-20',
+        manualItem: 20,
+        meshGroup: 'rolamentos_axk',
+        category: 'rolamento',
+        code: 'ITEM 20',
+        name: 'Rolamento 51116',
+        dimensions: 'Rolamento axial de esferas 51116 (Ø80×Ø105×19 mm • 2/K7)',
+        qtyPerCassette: 2,
+        qtyInMachine: 6,
+        qtyCleaning: 2,
+        qtyStored: 4,
+        minStock: 2,
+        updatedAt: now,
+    },
+    // --- Itens de Desgaste / Laminação (Seção 4.2 — vendidos separadamente) ---
+    {
+        id: 'asic-21',
+        manualItem: 21,
+        meshGroup: 'aneis',
+        category: 'laminacao',
+        code: 'ANEL MD',
+        name: 'Anel de Laminação Metal Duro (Ø125×Ø82×15mm)',
+        dimensions: 'Ø125 × Ø82 × 15 mm (até 8mm; >8mm usa 20mm) • 6/K7',
+        qtyPerCassette: 6,
+        qtyInMachine: 18,
+        qtyCleaning: 6,
+        qtyStored: 12,
+        minStock: 12,
+        notes: '3 anéis no módulo esquerdo + 3 anéis no módulo direito = 6 por K7',
+        updatedAt: now,
+    },
+    {
+        id: 'asic-22',
+        manualItem: 22,
+        meshGroup: 'rolamentos_rolo',
+        category: 'rolamento',
+        code: 'MANCAL',
+        name: 'Rolamento do Rolo / Mancal (Ø82×Ø25×15mm)',
+        dimensions: 'Ø82 × Ø25 × 15 mm (até 8mm) • 6/K7 • Máx 100°C',
+        qtyPerCassette: 6,
+        qtyInMachine: 18,
+        qtyCleaning: 6,
+        qtyStored: 10,
+        minStock: 12,
+        notes: 'Engraxar 1–2g Millenium 505 – Condat a cada 4h de trabalho',
+        updatedAt: now,
+    },
+];
 
 export const getDefaultK7Store = (): K7ControlStore => {
     const now = new Date().toISOString();
@@ -65,154 +428,26 @@ export const getDefaultK7Store = (): K7ControlStore => {
         { id: 'K7-06', name: 'Cassete K7-06', status: 'guardado', machinePosition: null, currentBitola: '', updatedAt: now },
     ];
 
-    const parts: K7PartItem[] = [
-        {
-            id: 'k7p-carcaca',
-            meshGroup: 'carcaca',
-            code: 'ATM-M-01',
-            name: 'Carcaça Principal Atomat M',
-            dimensions: 'Base e barras azuis estruturais (Modelo M até 8,0mm)',
-            qtyPerCassette: 1,
-            qtyInMachine: 3,
-            qtyCleaning: 1,
-            qtyStored: 2,
-            minStock: 1,
-            updatedAt: now,
-        },
-        {
-            id: 'k7p-flanges',
-            meshGroup: 'flanges',
-            code: 'ATM-M-02',
-            name: 'Anéis / Flanges Laterais de Aço',
-            dimensions: 'Par lateral esquerdo/direito de fechamento',
-            qtyPerCassette: 2,
-            qtyInMachine: 6,
-            qtyCleaning: 2,
-            qtyStored: 4,
-            minStock: 2,
-            updatedAt: now,
-        },
-        {
-            id: 'k7p-aneis',
-            meshGroup: 'aneis',
-            code: 'ATM-M-03',
-            name: 'Anel / Disco Laminador Metal Duro (120°)',
-            dimensions: 'Informar Ø ext × Ø int × espessura (mm)',
-            qtyPerCassette: 3,
-            qtyInMachine: 9,
-            qtyCleaning: 3,
-            qtyStored: 6,
-            minStock: 6,
-            notes: '3 anéis montados a 120° por cassete',
-            updatedAt: now,
-        },
-        {
-            id: 'k7p-blocos',
-            meshGroup: 'blocos',
-            code: 'ATM-M-04',
-            name: 'Bloco / Suporte Porta-Rolo',
-            dimensions: 'Informar medidas do bloco porta-rolo',
-            qtyPerCassette: 3,
-            qtyInMachine: 9,
-            qtyCleaning: 3,
-            qtyStored: 6,
-            minStock: 3,
-            updatedAt: now,
-        },
-        {
-            id: 'k7p-eixos',
-            meshGroup: 'eixos',
-            code: 'ATM-M-05',
-            name: 'Eixo / Pino Central do Rolo',
-            dimensions: 'Informar Ø × comprimento (mm)',
-            qtyPerCassette: 3,
-            qtyInMachine: 9,
-            qtyCleaning: 3,
-            qtyStored: 6,
-            minStock: 3,
-            updatedAt: now,
-        },
-        {
-            id: 'k7p-rolamentos',
-            meshGroup: 'rolamentos',
-            code: 'ATM-M-06',
-            name: 'Rolamentos do Eixo (Par por Rolo)',
-            dimensions: 'Informar código do rolamento / medidas',
-            qtyPerCassette: 6,
-            qtyInMachine: 18,
-            qtyCleaning: 6,
-            qtyStored: 12,
-            minStock: 6,
-            updatedAt: now,
-        },
-        {
-            id: 'k7p-espacadores',
-            meshGroup: 'espacadores',
-            code: 'ATM-M-07',
-            name: 'Bucha Espaçadora / Arruela de Calço',
-            dimensions: 'Informar Ø ext × Ø int × espessura (mm)',
-            qtyPerCassette: 6,
-            qtyInMachine: 18,
-            qtyCleaning: 6,
-            qtyStored: 12,
-            minStock: 6,
-            updatedAt: now,
-        },
-        {
-            id: 'k7p-vedacoes',
-            meshGroup: 'vedacoes',
-            code: 'ATM-M-08',
-            name: 'Retentor / Anel O-Ring de Vedação',
-            dimensions: 'Informar Ø × seção (mm)',
-            qtyPerCassette: 6,
-            qtyInMachine: 18,
-            qtyCleaning: 6,
-            qtyStored: 10,
-            minStock: 12,
-            updatedAt: now,
-        },
-        {
-            id: 'k7p-indicadores',
-            meshGroup: 'indicadores',
-            code: 'ATM-M-09',
-            name: 'Indicador Digital de Ajuste Lateral',
-            dimensions: 'Contador mecânico/digital lateral de abertura',
-            qtyPerCassette: 2,
-            qtyInMachine: 6,
-            qtyCleaning: 2,
-            qtyStored: 4,
-            minStock: 2,
-            updatedAt: now,
-        },
-        {
-            id: 'k7p-mangueiras',
-            meshGroup: 'mangueiras',
-            code: 'ATM-M-10',
-            name: 'Mangueira Trançada de Refrigeração / Lubrif.',
-            dimensions: 'Malha de aço flexível + conexões',
-            qtyPerCassette: 6,
-            qtyInMachine: 18,
-            qtyCleaning: 4,
-            qtyStored: 6,
-            minStock: 6,
-            updatedAt: now,
-        },
-        {
-            id: 'k7p-parafusos',
-            meshGroup: 'parafusos',
-            code: 'ATM-M-11',
-            name: 'Olhal de Içamento & Kit Parafusos Allen',
-            dimensions: 'Informar rosca M... × comprimento',
-            qtyPerCassette: 12,
-            qtyInMachine: 36,
-            qtyCleaning: 12,
-            qtyStored: 24,
-            minStock: 12,
-            updatedAt: now,
-        },
-    ];
+    return {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        cassettes,
+        parts: getOfficialAsicMParts(now),
+        updatedAt: now,
+    };
+};
 
-    return { cassettes, parts, updatedAt: now };
+const migrateIfNeeded = (raw: K7ControlStore): K7ControlStore => {
+    if ((raw.schemaVersion || 1) >= CURRENT_SCHEMA_VERSION) return raw;
+    // Preserva os 6 cassetes configurados pelo usuário e atualiza para o catálogo oficial ASIC-M (22 itens)
+    const now = new Date().toISOString();
+    const upgraded: K7ControlStore = {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        cassettes: Array.isArray(raw.cassettes) && raw.cassettes.length > 0 ? raw.cassettes : getDefaultK7Store().cassettes,
+        parts: getOfficialAsicMParts(now),
+        updatedAt: now,
+    };
+    saveK7Store(upgraded);
+    return upgraded;
 };
 
 export const loadK7Store = async (): Promise<K7ControlStore> => {
@@ -224,7 +459,7 @@ export const loadK7Store = async (): Promise<K7ControlStore> => {
             .maybeSingle();
 
         if (!error && data?.work_days && Array.isArray(data.work_days.cassettes) && Array.isArray(data.work_days.parts)) {
-            const store = data.work_days as K7ControlStore;
+            const store = migrateIfNeeded(data.work_days as K7ControlStore);
             try {
                 localStorage.setItem(LOCAL_KEY, JSON.stringify(store));
             } catch (_) {}
@@ -236,7 +471,7 @@ export const loadK7Store = async (): Promise<K7ControlStore> => {
         const raw = localStorage.getItem(LOCAL_KEY);
         if (raw) {
             const parsed = JSON.parse(raw);
-            if (parsed?.cassettes && parsed?.parts) return parsed as K7ControlStore;
+            if (parsed?.cassettes && parsed?.parts) return migrateIfNeeded(parsed as K7ControlStore);
         }
     } catch (_) {}
 
@@ -244,7 +479,11 @@ export const loadK7Store = async (): Promise<K7ControlStore> => {
 };
 
 export const saveK7Store = async (store: K7ControlStore): Promise<boolean> => {
-    const payload: K7ControlStore = { ...store, updatedAt: new Date().toISOString() };
+    const payload: K7ControlStore = {
+        ...store,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        updatedAt: new Date().toISOString(),
+    };
     try {
         localStorage.setItem(LOCAL_KEY, JSON.stringify(payload));
     } catch (_) {}
@@ -254,7 +493,7 @@ export const saveK7Store = async (store: K7ControlStore): Promise<boolean> => {
             {
                 id: DB_ID,
                 work_start: String(payload.cassettes.length),
-                work_end: 'k7_v1',
+                work_end: 'k7_asic_m_v2',
                 lunch_start: '00:00',
                 lunch_end: '00:00',
                 work_days: payload,
