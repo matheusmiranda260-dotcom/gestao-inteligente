@@ -600,11 +600,11 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
             return `
             <tr>
                 <td style="width:20%;text-align:center;">${bitolaDisplay}${s.lotNumber ? ` <span style="font-size:9.5px;color:#475569;">(Lote ${s.lotNumber})</span>` : ''}</td>
-                <td style="width:15%;padding-left:8px;">Nº: ${equipCode}</td>
-                <td style="width:15%;text-align:center;">1</td>
-                <td style="width:15%;text-align:center;">${s.measuredMm ? `${s.measuredMm} mm` : ''}</td>
+                <td style="width:17%;text-align:center;">${rec.isgq.equipmentName || 'Paquímetro'}${equipCode ? ` (${equipCode})` : ''}</td>
+                <td style="width:14%;text-align:center;">1</td>
+                <td style="width:14%;text-align:center;">${s.measuredMm ? `${s.measuredMm} mm` : ''}</td>
                 <td style="width:16%;text-align:center;font-weight:600;color:${s.result === 'REPROVADO' ? '#991b1b' : '#111827'};">${s.result || ''}</td>
-                <td style="width:19%;text-align:center;height:28px;">&nbsp;</td>
+                <td style="width:19%;text-align:center;height:30px;">&nbsp;</td>
             </tr>
         `;
         })
@@ -628,13 +628,14 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
   .top img { height: 52px; object-fit: contain; display: block; }
   .top h1 { flex: 1; text-align: center; font-size: 20px; font-weight: 900; margin: 0; letter-spacing: 0.5px; color: #111827; }
   table { width: 100%; border-collapse: collapse; font-size: 11px; }
-  th, td { border: 1px solid #9ca3af; padding: 6px 8px; }
-  th, .theme-cell { background: #e5e7eb !important; font-weight: 900; text-transform: uppercase; font-size: 11.5px; text-align: center; line-height: 1.25; color: #111827; letter-spacing: 0.2px; }
-  td { background: #fff; font-weight: 400; font-size: 10.5px; color: #1f2937; }
-  .val { text-align: center; font-weight: 400; font-size: 11px; height: 26px; color: #1f2937; }
-  .gap { height: 11px; }
-  .gap-sm { height: 7px; }
-  .equip-sub { width: 35%; }
+  th, td { border: 1px solid #9ca3af; padding: 7px 8px; }
+  th, .theme-cell { background: #e5e7eb !important; font-weight: 900; text-transform: uppercase; font-size: 13px; text-align: center; line-height: 1.25; color: #111827; letter-spacing: 0.25px; }
+  td { background: #fff; font-weight: 400; font-size: 11px; color: #1f2937; }
+  .val { text-align: center; font-weight: 400; font-size: 11.5px; height: 28px; color: #1f2937; }
+  .gap { height: 14px; }
+  .gap-lg { height: 24px; }
+  .gap-sm { height: 8px; }
+  .equip-sub { width: 20%; }
   .bottom-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: 14px; }
   .ox-wrap { width: 34%; }
   .ox-title { text-align: center; font-weight: 800; font-size: 11px; padding: 5px 0 4px; color: #111827; }
@@ -699,30 +700,29 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
         </tbody>
       </table>
 
-      <div class="gap"></div>
+      <div class="gap-lg"></div>
 
       <!-- Bloco 3: Cabeçalho de Características de Controle -->
       <table>
         <thead>
           <tr>
-            <th style="width:20%;">CARACTERÍSTICAS DE CONTROLE<br/><span style="font-size:9px;font-weight:700;">(Conf. Tabela)</span></th>
-            <th style="width:15%;">EQUIPAMENTO<br/>DE CONTROLE</th>
-            <th style="width:15%;">QUANT. DE AMOSTRA<br/><span style="font-size:9px;font-weight:700;">(Conf. Tabela)</span></th>
-            <th style="width:15%;">REGISTRO</th>
-            <th style="width:16%;">LAUDO<br/><span style="font-size:9px;font-weight:700;">(APROV/REPROV.)</span></th>
-            <th style="width:19%;">RESPONSÁVEL<br/><span style="font-size:9px;font-weight:700;">VISTO/DATA</span></th>
+            <th style="width:20%;">CARACTERÍSTICAS DE CONTROLE<br/><span style="font-size:9.5px;font-weight:700;">(Conf. Tabela)</span></th>
+            <th style="width:17%;">EQUIPAMENTO<br/>DE CONTROLE</th>
+            <th style="width:14%;">QUANT. DE AMOSTRA<br/><span style="font-size:9.5px;font-weight:700;">(Conf. Tabela)</span></th>
+            <th style="width:14%;">REGISTRO</th>
+            <th style="width:16%;">LAUDO<br/><span style="font-size:9.5px;font-weight:700;">(APROV/REPROV.)</span></th>
+            <th style="width:19%;">RESPONSÁVEL<br/><span style="font-size:9.5px;font-weight:700;">VISTO/DATA</span></th>
           </tr>
         </thead>
       </table>
 
       <div class="gap-sm"></div>
 
-      <!-- Sub-caixa: DIÂMETRO NOMINAL | EQUIPAMENTO (DSGQ 011) -->
+      <!-- Sub-caixa apenas DIÂMETRO NOMINAL (equipamento aparece sem repetição na linha abaixo) -->
       <table class="equip-sub">
         <tbody>
           <tr>
-            <td class="theme-cell" style="width:57%;font-size:11px;">DIÂMETRO NOMINAL</td>
-            <td style="width:43%;text-align:center;font-size:10px;background:#f3f4f6;">${equipLabel}${equipCode ? ` (${equipCode})` : ''}</td>
+            <td class="theme-cell" style="font-size:12px;">DIÂMETRO NOMINAL</td>
           </tr>
         </tbody>
       </table>
@@ -738,7 +738,7 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
 
       ${
           hasChem && chem
-              ? `<div class="gap"></div>
+              ? `<div class="gap-lg"></div>
                  <table>
                    <thead>
                      <tr>
