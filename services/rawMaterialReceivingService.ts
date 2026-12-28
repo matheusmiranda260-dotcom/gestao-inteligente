@@ -599,12 +599,12 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
                 : '-';
             return `
             <tr>
-                <td style="width:20%;text-align:center;font-weight:900;">${bitolaDisplay}${s.lotNumber ? ` <span style="font-size:9px;font-weight:700;color:#334155;">(Lote ${s.lotNumber})</span>` : ''}</td>
-                <td style="width:15%;font-weight:800;padding-left:6px;">Nº: ${equipCode}</td>
-                <td style="width:15%;text-align:center;font-weight:700;">1</td>
-                <td style="width:15%;text-align:center;font-weight:900;">${s.measuredMm ? `${s.measuredMm} mm` : ''}</td>
-                <td style="width:16%;text-align:center;font-weight:900;color:${s.result === 'REPROVADO' ? '#b91c1c' : '#000'};">${s.result || ''}</td>
-                <td style="width:19%;text-align:center;font-size:9.5px;font-weight:700;">&nbsp;</td>
+                <td style="width:20%;text-align:center;">${bitolaDisplay}${s.lotNumber ? ` <span style="font-size:9.5px;color:#475569;">(Lote ${s.lotNumber})</span>` : ''}</td>
+                <td style="width:15%;padding-left:8px;">Nº: ${equipCode}</td>
+                <td style="width:15%;text-align:center;">1</td>
+                <td style="width:15%;text-align:center;">${s.measuredMm ? `${s.measuredMm} mm` : ''}</td>
+                <td style="width:16%;text-align:center;font-weight:600;color:${s.result === 'REPROVADO' ? '#991b1b' : '#111827'};">${s.result || ''}</td>
+                <td style="width:19%;text-align:center;height:28px;">&nbsp;</td>
             </tr>
         `;
         })
@@ -620,199 +620,206 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
 <meta charset="UTF-8" />
 <title>Plano de Controle ISGQ 001 — ${rec.conferenceNumber || rec.code}</title>
 <style>
-  @page { size: A4 landscape; margin: 8mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #000; margin: 0; padding: 4px; background: #fff; }
-  .top { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; }
-  .top img { height: 50px; object-fit: contain; display: block; }
-  .top h1 { flex: 1; text-align: center; font-size: 18px; font-weight: 900; margin: 0; letter-spacing: 0.4px; }
+  @page { size: A4 landscape; margin: 6mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 0; padding: 0; background: #fff; }
+  .page-wrap { width: 100%; min-height: 194mm; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid #9ca3af; border-radius: 6px; padding: 10px 14px; }
+  .top { display: flex; align-items: center; gap: 18px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1.2px solid #9ca3af; }
+  .top img { height: 52px; object-fit: contain; display: block; }
+  .top h1 { flex: 1; text-align: center; font-size: 20px; font-weight: 900; margin: 0; letter-spacing: 0.5px; color: #111827; }
   table { width: 100%; border-collapse: collapse; font-size: 11px; }
-  th, td { border: 1.5px solid #000; padding: 4.5px 7px; background: #fff; }
-  th { font-weight: 900; text-transform: uppercase; font-size: 10px; text-align: center; line-height: 1.2; }
-  .val { text-align: center; font-weight: 800; font-size: 11.5px; height: 22px; }
-  .gap { height: 9px; }
-  .gap-sm { height: 6px; }
+  th, td { border: 1px solid #9ca3af; padding: 6px 8px; }
+  th, .theme-cell { background: #e5e7eb !important; font-weight: 900; text-transform: uppercase; font-size: 11.5px; text-align: center; line-height: 1.25; color: #111827; letter-spacing: 0.2px; }
+  td { background: #fff; font-weight: 400; font-size: 10.5px; color: #1f2937; }
+  .val { text-align: center; font-weight: 400; font-size: 11px; height: 26px; color: #1f2937; }
+  .gap { height: 11px; }
+  .gap-sm { height: 7px; }
   .equip-sub { width: 35%; }
-  .bottom-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-top: 12px; }
-  .ox-wrap { width: 32%; }
-  .ox-title { text-align: center; font-weight: 900; font-size: 10.5px; padding: 4px 0 3px; }
-  .laudo-wrap { width: 42%; }
+  .bottom-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: 14px; }
+  .ox-wrap { width: 34%; }
+  .ox-title { text-align: center; font-weight: 800; font-size: 11px; padding: 5px 0 4px; color: #111827; }
+  .laudo-wrap { width: 44%; }
 </style>
 </head>
 <body>
-  <div class="top">
-    <img src="${window.location.origin}/ita-acos-logo.png" alt="Grupo Ita Aços" />
-    <h1>PLANO DE CONTROLE - RECEBIMENTO DE MATERIA PRIMA</h1>
-  </div>
+  <div class="page-wrap">
+    <div>
+      <div class="top">
+        <img src="${window.location.origin}/ita-acos-logo.png" alt="Grupo Ita Aços" />
+        <h1>PLANO DE CONTROLE — RECEBIMENTO DE MATÉRIA-PRIMA</h1>
+      </div>
 
-  <!-- Bloco 1: Cabeçalho principal -->
-  <table>
-    <thead>
-      <tr>
-        <th style="width:11%;">DATA</th>
-        <th style="width:13%;">MATERIAL</th>
-        <th style="width:14%;">NORMA</th>
-        <th style="width:14%;">Nº CONFERÊNCIA</th>
-        <th style="width:10%;">BITOLA</th>
-        <th style="width:14%;">Nº CERTIF.</th>
-        <th style="width:24%;">NOME. RESPONSÁVEL</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td class="val">${dateBr}</td>
-        <td class="val">${rec.materialCategory}</td>
-        <td class="val" style="font-size:9.5px;">${rec.isgq.norma || 'ISGQ 001'}</td>
-        <td class="val">${rec.conferenceNumber || rec.code}</td>
-        <td class="val">${bitolas}</td>
-        <td class="val">${rec.isgq.certificateNumber || ''}</td>
-        <td class="val">${rec.isgq.responsibleName || rec.createdBy}</td>
-      </tr>
-    </tbody>
-  </table>
-
-  <div class="gap"></div>
-
-  <!-- Bloco 2: Aço / Fornecedor / Peso / NF / Laudo -->
-  <table>
-    <thead>
-      <tr>
-        <th style="width:18%;">TIPO DE AÇO</th>
-        <th style="width:30%;">FORNECEDOR</th>
-        <th style="width:18%;">PESO TOTAL</th>
-        <th style="width:16%;">NF</th>
-        <th style="width:18%;">LAUDO</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td class="val">${steelTypes}</td>
-        <td class="val">${rec.supplier || ''}</td>
-        <td class="val">${Math.round(totalWeight).toLocaleString('pt-BR')} kg${totalScaleWeight > 0 ? `<div style="font-size:8.5px;font-weight:700;">Bal.: ${Math.round(totalScaleWeight).toLocaleString('pt-BR')} kg</div>` : ''}</td>
-        <td class="val">${rec.nfe || ''}</td>
-        <td class="val" style="color:${rec.isgq.finalVerdict === 'REPROVADO' ? '#b91c1c' : '#000'};">${rec.isgq.finalVerdict || ''}</td>
-      </tr>
-    </tbody>
-  </table>
-
-  <div class="gap"></div>
-
-  <!-- Bloco 3: Cabeçalho de Características de Controle -->
-  <table>
-    <thead>
-      <tr>
-        <th style="width:20%;">CARACTERISTICAS<br/>DE CONTROLE<br/>(Conf. Tabela)</th>
-        <th style="width:15%;">EQUIPAMENTO<br/>DE CONTROLE</th>
-        <th style="width:15%;">QUANT. DE<br/>AMOSTRA<br/>(Conf. Tabela)</th>
-        <th style="width:15%;">REGISTRO</th>
-        <th style="width:16%;">LAUDO<br/>(APROV/REPROV.)</th>
-        <th style="width:19%;">RESPONSÁVEL<br/>VISTO/DATA</th>
-      </tr>
-    </thead>
-  </table>
-
-  <div class="gap-sm"></div>
-
-  <!-- Sub-caixa: DIÂMETRO NOMINAL | EQUIPAMENTO (DSGQ 011) -->
-  <table class="equip-sub">
-    <tbody>
-      <tr>
-        <td style="width:57%;text-align:center;font-weight:900;font-size:10px;line-height:1.2;">DIÂMETRO<br/>NOMINAL</td>
-        <td style="width:43%;text-align:center;font-weight:900;font-size:9.5px;line-height:1.2;">${equipLabel}${equipCode ? `<div style="font-size:8.5px;">(${equipCode})</div>` : ''}</td>
-      </tr>
-    </tbody>
-  </table>
-
-  <div class="gap-sm"></div>
-
-  <!-- Tabela de Amostras (6 linhas padrão oficial) -->
-  <table>
-    <tbody>
-      ${samplesHtml}
-    </tbody>
-  </table>
-
-  ${
-      hasChem && chem
-          ? `<div class="gap"></div>
-             <table>
-               <thead>
-                 <tr>
-                   <th style="width:24%;">COMPOSIÇÃO QUÍMICA (AÇO ${chem.steelGrade})</th>
-                   <th style="width:14%;">C (%)</th>
-                   <th style="width:14%;">Mn (%)</th>
-                   <th style="width:14%;">P (%)</th>
-                   <th style="width:14%;">S (%)</th>
-                   <th style="width:20%;">LAUDO QUÍMICO</th>
-                 </tr>
-               </thead>
-               <tbody>
-                 <tr>
-                   <td class="val" style="font-size:9.5px;">Certif. Usina × ISGQ 001</td>
-                   <td class="val">${chem.cValue || '-'}%</td>
-                   <td class="val">${chem.mnValue || '-'}%</td>
-                   <td class="val">${chem.pValue || '-'}%</td>
-                   <td class="val">${chem.sValue || '-'}%</td>
-                   <td class="val" style="color:${chem.result === 'REPROVADO' ? '#b91c1c' : '#000'};">${chem.result || ''}</td>
-                 </tr>
-               </tbody>
-             </table>`
-          : ''
-  }
-
-  <!-- Rodapé Oficial: Acabamento / Oxidação à esquerda + Laudo / Responsável à direita -->
-  <div class="bottom-row">
-    <div class="ox-wrap">
-      <table>
-        <tbody>
-          <tr>
-            <td style="width:55%;text-align:center;font-weight:900;font-size:10px;">ACABAMENTO</td>
-            <td style="width:45%;text-align:center;font-weight:900;font-size:10px;">VISUAL</td>
-          </tr>
-        </tbody>
-      </table>
-      <div class="ox-title">oxidação Permitida:</div>
-      <table>
-        <tbody>
-          <tr>
-            <td style="width:55%;text-align:center;font-weight:800;">-Leve</td>
-            <td style="width:45%;text-align:center;font-weight:900;">${ox === 'Leve' ? 'X' : ''}</td>
-          </tr>
-          <tr>
-            <td style="width:55%;text-align:center;font-weight:800;">-Parcial</td>
-            <td style="width:45%;text-align:center;font-weight:900;">${ox === 'Parcial' ? 'X' : ''}</td>
-          </tr>
-          <tr>
-            <td style="width:55%;text-align:center;font-weight:800;">-Total</td>
-            <td style="width:45%;text-align:center;font-weight:900;">${ox === 'Total' ? 'X' : ''}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="laudo-wrap">
+      <!-- Bloco 1: Cabeçalho principal -->
       <table>
         <thead>
           <tr>
-            <th style="width:48%;">LAUDO<br/>(APROV/REPROV.)</th>
-            <th style="width:52%;">RESPONSÁVEL<br/>VISTO/DATA</th>
+            <th style="width:11%;">DATA</th>
+            <th style="width:13%;">MATERIAL</th>
+            <th style="width:17%;">NORMA</th>
+            <th style="width:14%;">Nº CONFERÊNCIA</th>
+            <th style="width:10%;">BITOLA</th>
+            <th style="width:14%;">Nº CERTIF.</th>
+            <th style="width:21%;">NOME RESPONSÁVEL</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td class="val" style="height:48px;color:${rec.isgq.visualResult === 'REPROVADO' ? '#b91c1c' : '#000'};">
-              ${rec.isgq.visualResult || rec.isgq.finalVerdict || ''}
-            </td>
-            <td class="val" style="height:48px;">
-              &nbsp;
-            </td>
+            <td class="val">${dateBr}</td>
+            <td class="val">${rec.materialCategory}</td>
+            <td class="val">${rec.isgq.norma || 'ISGQ 001'}</td>
+            <td class="val">${rec.conferenceNumber || rec.code}</td>
+            <td class="val">${bitolas}</td>
+            <td class="val">${rec.isgq.certificateNumber || ''}</td>
+            <td class="val">${rec.isgq.responsibleName || rec.createdBy}</td>
           </tr>
         </tbody>
       </table>
+
+      <div class="gap"></div>
+
+      <!-- Bloco 2: Aço / Fornecedor / Peso / NF / Laudo -->
+      <table>
+        <thead>
+          <tr>
+            <th style="width:16%;">TIPO DE AÇO</th>
+            <th style="width:32%;">FORNECEDOR</th>
+            <th style="width:20%;">PESO TOTAL</th>
+            <th style="width:15%;">NF</th>
+            <th style="width:17%;">LAUDO</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="val">${steelTypes}</td>
+            <td class="val">${rec.supplier || ''}</td>
+            <td class="val">${Math.round(totalWeight).toLocaleString('pt-BR')} kg${totalScaleWeight > 0 ? ` <span style="font-size:9.5px;color:#4b5563;">(Bal.: ${Math.round(totalScaleWeight).toLocaleString('pt-BR')} kg)</span>` : ''}</td>
+            <td class="val">${rec.nfe || ''}</td>
+            <td class="val" style="font-weight:600;color:${rec.isgq.finalVerdict === 'REPROVADO' ? '#991b1b' : '#111827'};">${rec.isgq.finalVerdict || ''}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="gap"></div>
+
+      <!-- Bloco 3: Cabeçalho de Características de Controle -->
+      <table>
+        <thead>
+          <tr>
+            <th style="width:20%;">CARACTERÍSTICAS DE CONTROLE<br/><span style="font-size:9px;font-weight:700;">(Conf. Tabela)</span></th>
+            <th style="width:15%;">EQUIPAMENTO<br/>DE CONTROLE</th>
+            <th style="width:15%;">QUANT. DE AMOSTRA<br/><span style="font-size:9px;font-weight:700;">(Conf. Tabela)</span></th>
+            <th style="width:15%;">REGISTRO</th>
+            <th style="width:16%;">LAUDO<br/><span style="font-size:9px;font-weight:700;">(APROV/REPROV.)</span></th>
+            <th style="width:19%;">RESPONSÁVEL<br/><span style="font-size:9px;font-weight:700;">VISTO/DATA</span></th>
+          </tr>
+        </thead>
+      </table>
+
+      <div class="gap-sm"></div>
+
+      <!-- Sub-caixa: DIÂMETRO NOMINAL | EQUIPAMENTO (DSGQ 011) -->
+      <table class="equip-sub">
+        <tbody>
+          <tr>
+            <td class="theme-cell" style="width:57%;font-size:11px;">DIÂMETRO NOMINAL</td>
+            <td style="width:43%;text-align:center;font-size:10px;background:#f3f4f6;">${equipLabel}${equipCode ? ` (${equipCode})` : ''}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="gap-sm"></div>
+
+      <!-- Tabela de Amostras (somente linhas reais) -->
+      <table>
+        <tbody>
+          ${samplesHtml}
+        </tbody>
+      </table>
+
       ${
-          rec.isgq.notes
-              ? `<div style="margin-top:6px;border:1px solid #000;padding:4px 6px;font-size:9.5px;"><strong>Obs.:</strong> ${rec.isgq.notes}</div>`
+          hasChem && chem
+              ? `<div class="gap"></div>
+                 <table>
+                   <thead>
+                     <tr>
+                       <th style="width:26%;">COMPOSIÇÃO QUÍMICA (AÇO ${chem.steelGrade})</th>
+                       <th style="width:13%;">C (%)</th>
+                       <th style="width:13%;">Mn (%)</th>
+                       <th style="width:13%;">P (%)</th>
+                       <th style="width:13%;">S (%)</th>
+                       <th style="width:22%;">LAUDO QUÍMICO</th>
+                     </tr>
+                   </thead>
+                   <tbody>
+                     <tr>
+                       <td class="val">Certif. Usina × ISGQ 001</td>
+                       <td class="val">${chem.cValue || '-'}%</td>
+                       <td class="val">${chem.mnValue || '-'}%</td>
+                       <td class="val">${chem.pValue || '-'}%</td>
+                       <td class="val">${chem.sValue || '-'}%</td>
+                       <td class="val" style="font-weight:600;color:${chem.result === 'REPROVADO' ? '#991b1b' : '#111827'};">${chem.result || ''}</td>
+                     </tr>
+                   </tbody>
+                 </table>`
               : ''
       }
+    </div>
+
+    <!-- Rodapé Oficial: Acabamento / Oxidação à esquerda + Laudo / Carimbo à direita -->
+    <div class="bottom-row">
+      <div class="ox-wrap">
+        <table>
+          <tbody>
+            <tr>
+              <td class="theme-cell" style="width:55%;">ACABAMENTO</td>
+              <td class="theme-cell" style="width:45%;">VISUAL</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="ox-title">Oxidação Permitida:</div>
+        <table>
+          <tbody>
+            <tr>
+              <td style="width:55%;text-align:center;">- Leve</td>
+              <td style="width:45%;text-align:center;font-weight:700;">${ox === 'Leve' ? 'X' : ''}</td>
+            </tr>
+            <tr>
+              <td style="width:55%;text-align:center;">- Parcial</td>
+              <td style="width:45%;text-align:center;font-weight:700;">${ox === 'Parcial' ? 'X' : ''}</td>
+            </tr>
+            <tr>
+              <td style="width:55%;text-align:center;">- Total</td>
+              <td style="width:45%;text-align:center;font-weight:700;">${ox === 'Total' ? 'X' : ''}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="laudo-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:45%;">LAUDO<br/><span style="font-size:9px;font-weight:700;">(APROV/REPROV.)</span></th>
+              <th style="width:55%;">RESPONSÁVEL<br/><span style="font-size:9px;font-weight:700;">VISTO / DATA</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="val" style="height:60px;font-weight:600;font-size:12px;color:${rec.isgq.visualResult === 'REPROVADO' ? '#991b1b' : '#111827'};">
+                ${rec.isgq.visualResult || rec.isgq.finalVerdict || ''}
+              </td>
+              <td class="val" style="height:60px;">
+                &nbsp;
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        ${
+            rec.isgq.notes
+                ? `<div style="margin-top:6px;border:1px solid #9ca3af;padding:5px 8px;font-size:10px;background:#f9fafb;"><strong>Obs.:</strong> ${rec.isgq.notes}</div>`
+                : ''
+        }
+      </div>
     </div>
   </div>
 
