@@ -58,17 +58,17 @@ const STAGE_TO_PHASE: Record<ReceivingStageId, AdminProcessPhase> = {
 };
 
 const PHASE_CELL_BG: Record<AdminProcessPhase, string> = {
-    abertura: 'bg-sky-50/45',
-    producao: 'bg-violet-50/45',
-    fechamento: 'bg-amber-50/50',
-    concluido: 'bg-emerald-50/40',
+    abertura: 'bg-sky-50/35',
+    producao: 'bg-indigo-50/35',
+    fechamento: 'bg-amber-50/40',
+    concluido: 'bg-emerald-50/35',
 };
 
 const PHASE_CARD_ACCENT: Record<AdminProcessPhase, string> = {
-    abertura: 'border-l-4 border-l-sky-500',
-    producao: 'border-l-4 border-l-violet-500',
+    abertura: 'border-l-4 border-l-sky-600',
+    producao: 'border-l-4 border-l-indigo-600',
     fechamento: 'border-l-4 border-l-amber-500',
-    concluido: 'border-l-4 border-l-emerald-500',
+    concluido: 'border-l-4 border-l-emerald-600',
 };
 
 const TIMER_STAGE_META: Record<
@@ -979,7 +979,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                         return (
                             <div
                                 key={phase}
-                                className={`${PHASE_CELL_BG[phase]} p-1.5 border-r border-slate-200/80 flex items-center justify-center min-h-[82px]`}
+                                className={`${PHASE_CELL_BG[phase]} p-1 border-r border-slate-200/80 flex items-center justify-center min-h-[66px]`}
                             >
                                 <span className="text-[10px] font-semibold text-slate-300 select-none">
                                     — {phase === 'abertura' ? 'Sem entrada' : phase === 'producao' ? 'Sem conferência ativa' : phase === 'fechamento' ? 'Sem ISGQ-001 pendente' : 'Nenhuma concluída'} —
@@ -997,10 +997,10 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                     return (
                         <div
                             key={phase}
-                            className={`${PHASE_CELL_BG[phase]} p-1.5 border-r border-slate-200/80 flex flex-col justify-between gap-1 min-h-[82px]`}
+                            className={`${PHASE_CELL_BG[phase]} p-1 border-r border-slate-200/80 flex flex-col justify-between gap-1 min-h-[66px]`}
                         >
                             <div
-                                className={`bg-white rounded-lg border border-slate-200 ${PHASE_CARD_ACCENT[phase]} p-2 shadow-sm hover:shadow transition flex flex-col justify-between gap-1 flex-1`}
+                                className={`bg-white rounded-lg border border-slate-200 ${PHASE_CARD_ACCENT[phase]} p-1.5 shadow-sm hover:shadow transition flex flex-col justify-between gap-1 flex-1`}
                             >
                                 <div>
                                     {/* Topo: Código + Material + Tempo */}

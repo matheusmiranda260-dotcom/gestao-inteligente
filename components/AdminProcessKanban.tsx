@@ -839,18 +839,15 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     };
 
     return (
-        <div className="space-y-2 pb-4">
-            {/* Header Banner Ultra-Compacto */}
-            <div className="bg-gradient-to-r from-[#0A2A3D] via-[#0F3F5C] to-[#145374] rounded-xl px-3.5 py-2.5 text-white shadow-md">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-                    <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
-                        <h1 className="text-sm sm:text-base font-black tracking-tight flex items-center gap-1.5 !text-white">
+        <div className="space-y-1.5 pb-2">
+            {/* Barra Superior Única Ultra-Enxuta (sem filtros/KPIs repetidos) */}
+            <div className="bg-gradient-to-r from-[#092334] via-[#0F3F5C] to-[#134E6F] rounded-xl px-3 py-1.5 text-white shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-2">
+                        <h1 className="text-sm font-black tracking-tight flex items-center gap-1.5 !text-white">
                             <span>📋</span>
                             <span>Processos ADM</span>
                         </h1>
-                        <span className="px-2 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/30 text-cyan-200 text-[9px] font-black uppercase tracking-wider">
-                            Trefila • Treliça • Malha
-                        </span>
                         {saving && (
                             <span className="text-[10px] font-bold text-amber-300 animate-pulse">
                                 Salvando...
@@ -859,10 +856,17 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <input
+                            type="text"
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            placeholder="🔍 Buscar OP, lote, transf..."
+                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 focus:bg-white focus:text-slate-900 placeholder:text-sky-100/70 border border-white/20 text-[11px] font-bold text-white focus:outline-none w-40 sm:w-48 transition"
+                        />
                         <button
                             type="button"
                             onClick={() => setIsNewModalOpen(true)}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] shadow-sm flex items-center gap-1 transition cursor-pointer"
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] shadow-sm flex items-center gap-1 transition cursor-pointer"
                         >
                             <span>➕</span>
                             <span>Receber OP (Samuel)</span>
@@ -870,7 +874,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         <button
                             type="button"
                             onClick={() => setShowCutoffConfig((v) => !v)}
-                            className="px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-[10px] flex items-center gap-1 transition cursor-pointer"
+                            className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-[10px] flex items-center gap-1 transition cursor-pointer"
                             title="Definir a partir de qual data puxar OPs finalizadas automaticamente"
                         >
                             <span>📅</span>
@@ -880,7 +884,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                 </div>
 
                 {showCutoffConfig && (
-                    <div className="mt-2 pt-2 border-t border-white/15 flex flex-wrap items-center gap-2 text-[11px]">
+                    <div className="mt-1.5 pt-1.5 border-t border-white/15 flex flex-wrap items-center gap-2 text-[11px]">
                         <span className="text-sky-100 font-semibold">
                             Puxar OPs finalizadas automaticamente a partir de:
                         </span>
@@ -892,157 +896,6 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         />
                     </div>
                 )}
-
-                {/* KPI Strip Compacto */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mt-2">
-                    <button
-                        type="button"
-                        onClick={() => setPhaseFilter(phaseFilter === 'abertura' ? 'all' : 'abertura')}
-                        className={`rounded-lg px-2.5 py-1 text-left border transition cursor-pointer flex items-center justify-between ${
-                            phaseFilter === 'abertura'
-                                ? 'bg-sky-500/35 border-sky-300 ring-1 ring-sky-300/60'
-                                : 'bg-white/10 border-white/15 hover:bg-white/15'
-                        }`}
-                    >
-                        <span className="text-[9.5px] font-black uppercase tracking-wider text-sky-200">
-                            📩 Abertura (1–2)
-                        </span>
-                        <span className="text-sm font-black">{kpis.abertura}</span>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setPhaseFilter(phaseFilter === 'producao' ? 'all' : 'producao')}
-                        className={`rounded-lg px-2.5 py-1 text-left border transition cursor-pointer flex items-center justify-between ${
-                            phaseFilter === 'producao'
-                                ? 'bg-violet-500/35 border-violet-300 ring-1 ring-violet-300/60'
-                                : 'bg-white/10 border-white/15 hover:bg-white/15'
-                        }`}
-                    >
-                        <span className="text-[9.5px] font-black uppercase tracking-wider text-violet-200">
-                            ⚙️ Produção (3–4)
-                        </span>
-                        <span className="text-sm font-black">{kpis.producao}</span>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setPhaseFilter(phaseFilter === 'fechamento' ? 'all' : 'fechamento')}
-                        className={`rounded-lg px-2.5 py-1 text-left border transition cursor-pointer flex items-center justify-between ${
-                            phaseFilter === 'fechamento'
-                                ? 'bg-amber-500/35 border-amber-300 ring-1 ring-amber-300/60'
-                                : kpis.fechamento > 0
-                                    ? 'bg-amber-500/20 border-amber-300/60 hover:bg-amber-500/30'
-                                    : 'bg-white/10 border-white/15 hover:bg-white/15'
-                        }`}
-                    >
-                        <span className="text-[9.5px] font-black uppercase tracking-wider text-amber-200">
-                            📊 Fechamento (5–9)
-                        </span>
-                        <span className="text-sm font-black">{kpis.fechamento}</span>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setPhaseFilter(phaseFilter === 'concluido' ? 'all' : 'concluido')}
-                        className={`rounded-lg px-2.5 py-1 text-left border transition cursor-pointer flex items-center justify-between ${
-                            phaseFilter === 'concluido'
-                                ? 'bg-emerald-500/35 border-emerald-300 ring-1 ring-emerald-300/60'
-                                : 'bg-white/10 border-white/15 hover:bg-white/15'
-                        }`}
-                    >
-                        <span className="text-[9.5px] font-black uppercase tracking-wider text-emerald-200">
-                            ✅ Zeradas (10)
-                        </span>
-                        <span className="text-sm font-black">{kpis.concluido}</span>
-                    </button>
-                </div>
-            </div>
-
-            {/* Filter Bar Compacta */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-2.5 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-                {/* Machine Sector Tabs */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                    {(['Todas', 'Trefila', 'Treliça', 'Malha'] as const).map((sec) => {
-                        const count =
-                            sec === 'Todas'
-                                ? allCards.filter((c) => c.stage !== 'concluido').length
-                                : allCards.filter((c) => c.sector === sec && c.stage !== 'concluido').length;
-                        return (
-                            <button
-                                key={sec}
-                                type="button"
-                                onClick={() => setSectorFilter(sec)}
-                                className={`px-3 py-1.5 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer ${
-                                    sectorFilter === sec
-                                        ? 'bg-[#0F3F5C] text-white shadow-sm'
-                                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                }`}
-                            >
-                                <span>{sec === 'Todas' ? '🏭 Todas' : sec}</span>
-                                <span
-                                    className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-                                        sectorFilter === sec ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
-                                    }`}
-                                >
-                                    {count}
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div>
-
-                {/* Phase Filter + Search */}
-                <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex flex-wrap items-center gap-1">
-                        {PHASE_FILTERS.map((pf) => (
-                            <button
-                                key={pf.id}
-                                type="button"
-                                onClick={() => setPhaseFilter(pf.id)}
-                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                                    phaseFilter === pf.id
-                                        ? 'bg-slate-900 text-white'
-                                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                }`}
-                            >
-                                {pf.label}
-                            </button>
-                        ))}
-                    </div>
-
-                    <div className="flex items-center bg-slate-100 rounded-xl p-0.5 border border-slate-200">
-                        <button
-                            type="button"
-                            onClick={() => setViewMode('lanes')}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer ${
-                                viewMode === 'lanes'
-                                    ? 'bg-[#0F3F5C] text-white shadow-sm'
-                                    : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                            title="4 colunas coloridas por máquina (tudo na tela sem rolar pro lado)"
-                        >
-                            📏 4 Fases
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setViewMode('columns')}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer ${
-                                viewMode === 'columns'
-                                    ? 'bg-[#0F3F5C] text-white shadow-sm'
-                                    : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                            title="Abrir todas as 10 etapas separadas em colunas individuais"
-                        >
-                            📋 10 Etapas
-                        </button>
-                    </div>
-
-                    <input
-                        type="text"
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        placeholder="Buscar Nº OP ou cód..."
-                        className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500 w-full sm:w-44"
-                    />
-                </div>
             </div>
 
             {/* Kanban Board */}
@@ -1066,41 +919,41 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         {
                             phase: 'abertura',
                             title: 'Abertura / Recebimento',
-                            subtitle: '1. Receb. Samuel → 2. Criar OP (MSM)',
+                            subtitle: '1. Receb. → 2. Criar OP',
                             emoji: '📩',
-                            headerClass: 'bg-sky-600 text-white',
-                            cellBg: 'bg-sky-50/45',
-                            cardAccent: 'border-l-4 border-l-sky-500',
+                            headerClass: 'bg-sky-700 text-white',
+                            cellBg: 'bg-sky-50/35',
+                            cardAccent: 'border-l-4 border-l-sky-600',
                             emptyText: 'Sem OP em abertura',
                         },
                         {
                             phase: 'producao',
-                            title: 'Em Produção (Máquina)',
-                            subtitle: '3. Aguardando Operador → 4. Rodando',
+                            title: 'Em Andamento / Produção',
+                            subtitle: '3. Fila → 4. Operando',
                             emoji: '⚙️',
-                            headerClass: 'bg-violet-600 text-white',
-                            cellBg: 'bg-violet-50/45',
-                            cardAccent: 'border-l-4 border-l-violet-500',
+                            headerClass: 'bg-indigo-700 text-white',
+                            cellBg: 'bg-indigo-50/35',
+                            cardAccent: 'border-l-4 border-l-indigo-600',
                             emptyText: 'Máquina livre',
                         },
                         {
                             phase: 'fechamento',
-                            title: 'Fechamento ADM',
-                            subtitle: '5. Planilha → 6. Merco → 7. PCP → 8. Baixa → 9. Arquivo',
+                            title: 'Fechamento ADM / Qualidade',
+                            subtitle: 'Planilha • Merco • PCP • Baixa • ISGQ',
                             emoji: '📊',
                             headerClass: 'bg-amber-500 text-slate-950',
-                            cellBg: 'bg-amber-50/50',
+                            cellBg: 'bg-amber-50/40',
                             cardAccent: 'border-l-4 border-l-amber-500',
                             emptyText: 'Sem fechamento',
                         },
                         {
                             phase: 'concluido',
                             title: 'Zeradas / Concluídas',
-                            subtitle: '10. OP Arquivada e Zerada',
+                            subtitle: 'Arquivadas e Finalizadas',
                             emoji: '✅',
-                            headerClass: 'bg-emerald-600 text-white',
-                            cellBg: 'bg-emerald-50/40',
-                            cardAccent: 'border-l-4 border-l-emerald-500',
+                            headerClass: 'bg-emerald-700 text-white',
+                            cellBg: 'bg-emerald-50/35',
+                            cardAccent: 'border-l-4 border-l-emerald-600',
                             emptyText: 'Nenhuma zerada',
                         },
                     ];
@@ -1239,7 +1092,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                             return (
                                                                 <div
                                                                     key={col.phase}
-                                                                    className={`${col.cellBg} p-1.5 border-r border-slate-200/80 flex flex-col items-center justify-center gap-1 min-h-[82px]`}
+                                                                    className={`${col.cellBg} p-1 border-r border-slate-200/80 flex flex-col items-center justify-center gap-1 min-h-[66px]`}
                                                                 >
                                                                     {showInlineAlertControl ? (
                                                                         hasNoOpAlert ? (
@@ -1308,7 +1161,7 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                         return (
                                                             <div
                                                                 key={col.phase}
-                                                                className={`${col.cellBg} p-1.5 border-r border-slate-200/80 flex flex-col justify-between gap-1 min-h-[82px]`}
+                                                                className={`${col.cellBg} p-1 border-r border-slate-200/80 flex flex-col justify-between gap-1 min-h-[66px]`}
                                                             >
                                                                 {/* Card Único Enxuto na Célula */}
                                                                 <div
