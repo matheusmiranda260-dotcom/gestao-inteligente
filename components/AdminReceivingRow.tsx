@@ -18,6 +18,7 @@ import {
     getDefaultReceivingStore,
     loadReceivingControlStore,
     printIsgq001ControlPlan,
+    printRawMaterialEntryConference,
     saveReceivingControlStore,
     uploadReceivingLaudo,
 } from '../services/rawMaterialReceivingService';
@@ -117,6 +118,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
     const [confNumber, setConfNumber] = useState('');
     const [editorNotes, setEditorNotes] = useState('');
     const [lotRows, setLotRows] = useState<ReceivingLotLine[]>([]);
+    const [createdConferenceModal, setCreatedConferenceModal] = useState<ReceivingProcessRecord | null>(null);
 
     // Modal 2: Cronômetro das etapas Fiscal / Merco / Etiquetar
     const [timerModal, setTimerModal] = useState<{
@@ -267,6 +269,13 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                 showNotification('Adicione pelo menos 1 lote com peso para avançar ao Fiscal.', 'warning');
                 return;
             }
+            const missingSupplierLotCount = validLots.filter((l) => !(l.supplierLot || '').trim()).length;
+            if (missingSupplierLotCount > 0) {
+                const ok = window.confirm(
+                    `⚠️ Atenção: ${missingSupplierLotCount} de ${validLots.length} lote(s) estão sem "Lote Fornecedor" preenchido.\n\nSe o material realmente veio sem lote do fornecedor, clique em OK para continuar e gerar a Conferência de Entrada.`
+                );
+                if (!ok) return;
+            }
         }
 
         const nowIso = new Date().toISOString();
@@ -327,9 +336,12 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         });
 
         setEditorModalOpen(false);
+        if (advanceToFiscal) {
+            setCreatedConferenceModal(record);
+        }
         showNotification(
             advanceToFiscal
-                ? `✅ ${code} avançou para Fiscal (Logística)!`
+                ? `✅ Conferência ${confNumber || code} gerada e enviada para Fiscal (Logística)!`
                 : `💾 Rascunho ${code} salvo! Você pode continuar depois.`,
             'success'
         );
@@ -754,16 +766,22 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                     >
                                         📜
                                     </button>
-                                    {(rec.stage === 'isgq001' || rec.stage === 'concluido') && (
-                                        <button
-                                            type="button"
-                                            onClick={() => printIsgq001ControlPlan(rec)}
-                                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
-                                            title="Imprimir Plano de Controle ISGQ-001"
-                                        >
-                                            🖨️
-                                        </button>
-                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            rec.stage === 'isgq001' || rec.stage === 'concluido'
+                                                ? printIsgq001ControlPlan(rec)
+                                                : printRawMaterialEntryConference(rec)
+                                        }
+                                        className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
+                                        title={
+                                            rec.stage === 'isgq001' || rec.stage === 'concluido'
+                                                ? 'Imprimir Plano de Controle ISGQ-001'
+                                                : 'Imprimir Conferência de Entrada de Matéria-Prima'
+                                        }
+                                    >
+                                        🖨️
+                                    </button>
 
                                     {rec.stage === 'rascunho' && (
                                         <button
@@ -979,7 +997,6 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                             <table className="w-full text-xs">
                                                 <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500">
                                                     <tr>
-                                                        <th className="p-2 text-left">Lote Interno</th>
                                                         <th className="p-2 text-left">Lote Fornecedor <span className="font-normal opacity-75">(Opc.)</span></th>
                                                         <th className="p-2 text-left">Tipo Aço</th>
                                                         <th className="p-2 text-left">Corrida</th>
@@ -992,21 +1009,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                 <tbody className="divide-y divide-slate-100">
                                                     {lotRows.map((row, idx) => (
                                                         <tr key={row.id}>
-                                                            <td className="p-1.5 min-w-[115px]">
-                                                                <input
-                                                                    type="text"
-                                                                    value={row.internalLot}
-                                                                    onChange={(e) => {
-                                                                        const val = e.target.value;
-                                                                        setLotRows((prev) =>
-                                                                            prev.map((r, i) => (i === idx ? { ...r, internalLot: val } : r))
-                                                                        );
-                                                                    }}
-                                                                    placeholder="Merco (opc.)"
-                                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
-                                                                />
-                                                            </td>
-                                                            <td className="p-1.5 min-w-[125px]">
+                                                            <td className="p-1.5 min-w-[130px]">
                                                                 <input
                                                                     type="text"
                                                                     value={row.supplierLot || ''}
@@ -1017,7 +1020,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                                         );
                                                                     }}
                                                                     placeholder="Ex: Ita Aços RJ"
-                                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
+                                                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
                                                                 />
                                                             </td>
                                                             <td className="p-1.5 w-20">
@@ -1157,7 +1160,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                     </div>
 
                                     <div className="bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-[11px] font-semibold text-sky-900">
-                                        ℹ️ Os lotes <strong>só entram na Gestão de Lotes</strong> após passar por Fiscal → Merco → Etiquetar → <strong>Inspeção ISGQ-001 aprovada</strong>.
+                                        ℹ️ O <strong>Lote Interno</strong> será preenchido na etapa <strong>3. Gerar Lote (MERCO)</strong>. Ao avançar agora, o sistema gera a <strong>Conferência de Entrada</strong> para impressão e os lotes só entram na Gestão de Lotes após a <strong>Inspeção ISGQ-001 aprovada</strong>.
                                     </div>
 
                                     <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -1249,7 +1252,14 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                         <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
                                             {timerModal.mercoLotsDraft.map((lot, idx) => (
                                                 <div key={lot.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                                                    <span className="font-bold text-slate-500 w-6">#{idx + 1}</span>
+                                                    <div className="min-w-[110px]">
+                                                        <div className="font-black text-slate-700">
+                                                            #{idx + 1} {lot.supplierLot ? `• Forn: ${lot.supplierLot}` : ''}
+                                                        </div>
+                                                        <div className="text-[10px] text-slate-500">
+                                                            {lot.runNumber ? `Corr: ${lot.runNumber} • ` : ''}{lot.bitola} • {Math.round(lot.labelWeight)} kg
+                                                        </div>
+                                                    </div>
                                                     <input
                                                         type="text"
                                                         value={lot.internalLot}
@@ -1266,12 +1276,9 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                                                     : null
                                                             );
                                                         }}
-                                                        placeholder="Nº Lote Interno Merco"
-                                                        className="flex-1 px-2.5 py-1 rounded-lg border border-slate-300 font-black text-slate-900"
+                                                        placeholder="Nº Lote Interno (MERCO)"
+                                                        className="flex-1 px-2.5 py-1.5 rounded-lg border-2 border-violet-300 font-black text-slate-900 bg-white"
                                                     />
-                                                    <span className="text-slate-500 font-semibold shrink-0">
-                                                        {lot.bitola} • {Math.round(lot.labelWeight)} kg
-                                                    </span>
                                                 </div>
                                             ))}
                                         </div>
@@ -1783,10 +1790,17 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                 <div className="flex items-center gap-2">
                                     <button
                                         type="button"
-                                        onClick={() => printIsgq001ControlPlan(detailRecord)}
-                                        className="px-4 py-2 rounded-xl bg-[#002060] hover:bg-blue-900 text-white font-black cursor-pointer"
+                                        onClick={() => printRawMaterialEntryConference(detailRecord)}
+                                        className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black cursor-pointer"
                                     >
-                                        🖨️ Imprimir ISGQ-001
+                                        🖨️ Conf. Entrada
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => printIsgq001ControlPlan(detailRecord)}
+                                        className="px-3 py-2 rounded-xl bg-[#002060] hover:bg-blue-900 text-white font-black cursor-pointer"
+                                    >
+                                        🖨️ ISGQ-001
                                     </button>
                                     <button
                                         type="button"
@@ -1796,6 +1810,66 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                         Fechar
                                     </button>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL PÓS-ETAPA 1: CONFERÊNCIA DE ENTRADA GERADA — IMPRIMIR NA HORA */}
+            {createdConferenceModal && (
+                <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+                        <div className="bg-gradient-to-r from-amber-600 to-orange-600 text-white px-5 py-4">
+                            <div className="text-[10px] font-black uppercase tracking-wider text-amber-100">
+                                1ª Etapa Concluída • Enviado p/ Fiscal
+                            </div>
+                            <h2 className="text-lg font-black !text-white mt-0.5">
+                                ✅ Conferência {createdConferenceModal.conferenceNumber || createdConferenceModal.code} Gerada!
+                            </h2>
+                        </div>
+                        <div className="p-5 space-y-4">
+                            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs space-y-1">
+                                <div className="font-black text-amber-950">
+                                    {createdConferenceModal.supplier} • NF {createdConferenceModal.nfe}
+                                </div>
+                                <div className="font-semibold text-amber-900">
+                                    {createdConferenceModal.lots.length} rolo(s) • Etiqueta:{' '}
+                                    {Math.round(createdConferenceModal.totalLabelWeightKg).toLocaleString('pt-BR')} kg
+                                    {createdConferenceModal.scaleWeightKg
+                                        ? ` • Balança: ${Math.round(createdConferenceModal.scaleWeightKg).toLocaleString('pt-BR')} kg`
+                                        : ''}
+                                </div>
+                            </div>
+                            <div className="flex flex-col gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        printRawMaterialEntryConference(createdConferenceModal);
+                                        setCreatedConferenceModal(null);
+                                    }}
+                                    className="w-full py-2.5 px-4 rounded-xl bg-[#002060] hover:bg-blue-900 text-white font-black text-xs shadow-md cursor-pointer"
+                                >
+                                    🖨️ Imprimir Conferência de Entrada ({createdConferenceModal.conferenceNumber || createdConferenceModal.code})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const rec = createdConferenceModal;
+                                        setCreatedConferenceModal(null);
+                                        openTimerStageModal(rec, 'fiscal');
+                                    }}
+                                    className="w-full py-2.5 px-4 rounded-xl bg-violet-100 hover:bg-violet-200 border border-violet-300 text-violet-950 font-black text-xs cursor-pointer"
+                                >
+                                    🧾 Já Abrir Etapa 2: Fiscal (Logística) ›
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setCreatedConferenceModal(null)}
+                                    className="w-full py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs cursor-pointer"
+                                >
+                                    Voltar para Processos ADM
+                                </button>
                             </div>
                         </div>
                     </div>

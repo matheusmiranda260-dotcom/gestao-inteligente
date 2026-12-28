@@ -254,6 +254,157 @@ export const uploadReceivingLaudo = async (
 };
 
 /**
+ * Imprime a ficha oficial "CONTROLE DE ENTRADA DE MATÉRIA-PRIMA (CONFERÊNCIA DE CARGA)" em A4
+ * gerada ao finalizar a 1ª etapa (Conferência), antes da geração dos lotes internos no Merco.
+ */
+export const printRawMaterialEntryConference = (rec: ReceivingProcessRecord): void => {
+    const dateBr = rec.entryDate ? rec.entryDate.split('-').reverse().join('/') : '-';
+    const totalLabel = rec.lots.reduce((sum, l) => sum + Number(l.labelWeight || 0), 0);
+    const totalScale = rec.lots.reduce((sum, l) => sum + Number(l.scaleWeight || 0), 0);
+    const totalDiff = totalScale > 0 ? totalScale - totalLabel : 0;
+
+    const rowsHtml = rec.lots
+        .map((l, idx) => {
+            const lbl = Number(l.labelWeight || 0);
+            const scl = Number(l.scaleWeight || 0);
+            const diff = scl > 0 ? scl - lbl : null;
+            return `
+                <tr>
+                    <td style="text-align:center;font-weight:700;">${idx + 1}</td>
+                    <td style="font-weight:800;color:#002060;">${l.supplierLot || '-'}</td>
+                    <td style="text-align:center;font-weight:700;">${l.steelType || '-'}</td>
+                    <td style="font-weight:700;">${l.runNumber || '-'}</td>
+                    <td>${l.bitola ? `${l.bitola} mm` : '-'}${l.productCode ? ` [${l.productCode}]` : ''}</td>
+                    <td style="text-align:right;font-weight:900;">${Math.round(lbl).toLocaleString('pt-BR')} kg</td>
+                    <td style="text-align:right;font-weight:900;">${scl > 0 ? `${Math.round(scl).toLocaleString('pt-BR')} kg` : '-'}</td>
+                    <td style="text-align:right;font-weight:700;color:${diff !== null && Math.abs(diff) > 30 ? '#b45309' : '#334155'};">
+                        ${diff !== null ? `${diff > 0 ? '+' : ''}${Math.round(diff)} kg` : '-'}
+                    </td>
+                    <td style="text-align:center;font-weight:800;color:#475569;">${l.internalLot || ''}</td>
+                </tr>
+            `;
+        })
+        .join('');
+
+    const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<title>Controle de Entrada ${rec.conferenceNumber || rec.code} — Grupo Ita Aços</title>
+<style>
+  @page { size: A4 portrait; margin: 8mm; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #002060; margin: 0; padding: 0; }
+  .sheet { border: 1.8px solid #002060; border-radius: 8px; padding: 10px; background: #fff; }
+  .header { display: flex; align-items: center; justify-content: space-between; border: 1.8px solid #002060; margin-bottom: 10px; }
+  .logo-box { padding: 6px 12px; background: #fff; border-right: 1.8px solid #002060; display: flex; align-items: center; }
+  .logo-box img { height: 42px; object-fit: contain; display: block; }
+  .title-box { flex: 1; text-align: center; padding: 6px 10px; }
+  .title-box h1 { margin: 0; font-size: 16px; color: #002060; font-weight: 900; text-transform: uppercase; }
+  .title-box p { margin: 2px 0 0; font-size: 11px; color: #334155; font-weight: 800; }
+  .code-box { background: #002060; color: #fff; padding: 6px 12px; text-align: center; min-width: 125px; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
+  .code-box .lbl { font-size: 8.5px; text-transform: uppercase; opacity: 0.85; font-weight: 700; }
+  .code-box .val { font-size: 16px; font-weight: 900; margin-top: 1px; }
+
+  .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 11px; color: #0f172a; }
+  .meta-table td { border: 1.2px solid #002060; padding: 5px 8px; }
+  .meta-table .k { font-size: 8.5px; text-transform: uppercase; color: #475569; font-weight: 900; display: block; }
+  .meta-table .v { font-size: 12px; font-weight: 900; color: #002060; }
+
+  .lots-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 10px; color: #0f172a; }
+  .lots-table th { background: #002060; color: #fff; padding: 4.5px 5px; text-transform: uppercase; font-size: 8.5px; font-weight: 900; border: 1px solid #002060; text-align: left; }
+  .lots-table td { padding: 3.5px 5px; border: 1px solid #cbd5e1; }
+  .lots-table tr:nth-child(even) td { background: #f8fafc; }
+
+  .totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .tot-box { border: 1.4px solid #002060; border-radius: 6px; padding: 6px 10px; background: #eff6ff; }
+  .tot-box .k { font-size: 8.5px; font-weight: 900; text-transform: uppercase; color: #1e3a8a; }
+  .tot-box .v { font-size: 14px; font-weight: 900; color: #002060; margin-top: 1px; }
+
+  .notes { border: 1px dashed #64748b; border-radius: 5px; padding: 6px 8px; font-size: 10px; color: #0f172a; margin-bottom: 16px; background: #fffbeb; }
+  .signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 26px; text-align: center; font-size: 10px; color: #334155; }
+  .sign-line { border-top: 1px solid #334155; padding-top: 4px; font-weight: 800; }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="header">
+      <div class="logo-box"><img src="${window.location.origin}/ita-acos-logo.png" alt="Grupo Ita Aços" /></div>
+      <div class="title-box">
+        <h1>CONTROLE DE ENTRADA DE MATÉRIA-PRIMA</h1>
+        <p>CONFERÊNCIA DE CARGA — ${rec.materialCategory.toUpperCase()}</p>
+      </div>
+      <div class="code-box">
+        <div class="lbl">Nº Conferência</div>
+        <div class="val">${rec.conferenceNumber || rec.code}</div>
+      </div>
+    </div>
+
+    <table class="meta-table">
+      <tr>
+        <td style="width:18%;"><span class="k">Data Entrada</span><span class="v">${dateBr}</span></td>
+        <td style="width:36%;"><span class="k">Fornecedor</span><span class="v">${rec.supplier || '-'}</span></td>
+        <td style="width:20%;"><span class="k">Nota Fiscal (NFe)</span><span class="v">${rec.nfe || '-'}</span></td>
+        <td style="width:14%;"><span class="k">Material</span><span class="v">${rec.materialCategory}</span></td>
+        <td style="width:12%;"><span class="k">Rolos</span><span class="v">${rec.lots.length}</span></td>
+      </tr>
+    </table>
+
+    <table class="lots-table">
+      <thead>
+        <tr>
+          <th style="width:28px;text-align:center;">#</th>
+          <th style="width:95px;">Lote Fornec.</th>
+          <th style="width:58px;text-align:center;">Aço</th>
+          <th style="width:105px;">Corrida</th>
+          <th>Bitola / Produto</th>
+          <th style="width:82px;text-align:right;">Peso Etiq.</th>
+          <th style="width:82px;text-align:right;">Peso Balança</th>
+          <th style="width:65px;text-align:right;">Dif.</th>
+          <th style="width:85px;text-align:center;">Lote Merco</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+      </tbody>
+    </table>
+
+    <div class="totals">
+      <div class="tot-box">
+        <div class="k">Total Peso Etiqueta (${rec.lots.length} rolos)</div>
+        <div class="v">${Math.round(totalLabel).toLocaleString('pt-BR')} kg</div>
+      </div>
+      <div class="tot-box" style="background:#fffbeb;border-color:#d97706;">
+        <div class="k" style="color:#92400e;">Total Peso Balança</div>
+        <div class="v" style="color:#78350f;">${totalScale > 0 ? `${Math.round(totalScale).toLocaleString('pt-BR')} kg` : 'Não informado'}</div>
+      </div>
+      <div class="tot-box" style="background:#f8fafc;border-color:#475569;">
+        <div class="k" style="color:#475569;">Diferença (Balança − Etiqueta)</div>
+        <div class="v" style="color:#0f172a;">${totalScale > 0 ? `${totalDiff > 0 ? '+' : ''}${Math.round(totalDiff).toLocaleString('pt-BR')} kg` : '-'}</div>
+      </div>
+    </div>
+
+    ${rec.notes ? `<div class="notes"><strong>Observações:</strong> ${rec.notes}</div>` : ''}
+
+    <div class="signs">
+      <div class="sign-line">Conferente (${rec.createdBy})</div>
+      <div class="sign-line">Fiscal / Logística</div>
+      <div class="sign-line">Lançamento MERCO</div>
+    </div>
+  </div>
+
+  <script>window.onload = () => { window.print(); };</script>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=920,height=800');
+    if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+    }
+};
+
+/**
  * Imprime a ficha oficial "PLANO DE CONTROLE - RECEBIMENTO DE MATÉRIA PRIMA (ISGQ 001)" em A4.
  */
 export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
