@@ -4,6 +4,12 @@ import type { ConferenceData, StockGauge, StockItem, User } from '../types';
 import type { AdminProcessPhase } from '../services/adminProcessService';
 import { getSgqFileUrl, loadSgqDocuments } from '../services/sgqService';
 import {
+    MeasuringEquipmentItem,
+    formatYmdBr,
+    getEquipmentCalibrationStatus,
+    loadMeasuringEquipment,
+} from '../services/measuringEquipmentService';
+import {
     ISGQ_STEEL_CHEMICAL_TABLE,
     IsgqChemicalCheck,
     IsgqDiameterSample,
@@ -142,6 +148,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
     // Modal 3: Inspeção ISGQ-001 + Laudo + Entrada Final no Estoque
     const [isgqModalRecord, setIsgqModalRecord] = useState<ReceivingProcessRecord | null>(null);
     const [isgqDraft, setIsgqDraft] = useState<IsgqInspectionData | null>(null);
+    const [measuringEquipments, setMeasuringEquipments] = useState<MeasuringEquipmentItem[]>([]);
     const [isgqStartedAtMs, setIsgqStartedAtMs] = useState<number>(Date.now());
     const [uploadingLaudo, setUploadingLaudo] = useState(false);
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -666,6 +673,29 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         setIsgqStartedAtMs(Date.now());
         setConfirmPassword('');
         setPasswordError('');
+        loadMeasuringEquipment().then((eqps) => {
+            setMeasuringEquipments(eqps);
+            // Se ainda não tem equipamento selecionado, pré-seleciona o 1º Paquímetro/Micrômetro APTO
+            if (!rawIsgq.equipmentId && eqps.length > 0) {
+                const firstApto = eqps.find((e) => {
+                    const st = getEquipmentCalibrationStatus(e).status;
+                    return st === 'APTO' || st === 'PROXIMO_VENCER';
+                });
+                if (firstApto) {
+                    setIsgqDraft((prev) =>
+                        prev && !prev.equipmentId
+                            ? {
+                                  ...prev,
+                                  equipmentId: firstApto.id,
+                                  equipmentCode: firstApto.code,
+                                  equipmentName: firstApto.name,
+                                  equipmentCertificate: firstApto.certificateNumber,
+                              }
+                            : prev
+                    );
+                }
+            }
+        });
     };
 
     const handleOpenOfficialIsgq001Doc = async () => {
@@ -738,6 +768,10 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
         if (!isgqModalRecord || !isgqDraft) return;
         setPasswordError('');
 
+        if (measuringEquipments.length > 0 && !isgqDraft.equipmentId) {
+            showNotification('Selecione o Equipamento de Medição (DSGQ 011) usado na conferência!', 'warning');
+            return;
+        }
         const missingSamples = isgqDraft.samples.filter((s) => !s.lotNumber.trim() || !s.measuredMm.trim());
         if (missingSamples.length > 0) {
             showNotification(
@@ -1744,16 +1778,43 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                 </div>
                             </div>
 
-                            {/* 1. DIÂMETRO NOMINAL (PAQUÍMETRO) — QUANTIDADE TRAVADA PELA TABELA 2 + APROVAÇÃO AUTOMÁTICA NBR 6354 */}
+                            {/* 1. DIÂMETRO NOMINAL (PAQUÍMETRO) — QUANTIDADE TRAVADA PELA TABELA 2 + EQUIPAMENTO DSGQ 011 + APROVAÇÃO AUTOMÁTICA NBR 6354 */}
                             <div className="border border-slate-200 rounded-xl overflow-hidden">
                                 <div className="bg-[#002060] text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                                     <span className="font-black uppercase">
-                                        📏 Diâmetro Nominal (Paquímetro • NBR 6354) — 🔒 Travado em {isgqDraft.samples.length}{' '}
+                                        📏 Diâmetro Nominal (NBR 6354) — 🔒 Travado em {isgqDraft.samples.length}{' '}
                                         {isgqDraft.samples.length === 1 ? 'amostra obrigatória' : 'amostras obrigatórias'} ({isgqModalRecord.lots.length} rolo(s))
                                     </span>
-                                    <span className="text-[10px] font-bold text-blue-200">
-                                        Aprovação automática pela norma
-                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-[10px] font-black uppercase text-blue-200">
+                                            Equipamento (DSGQ 011):
+                                        </span>
+                                        <select
+                                            value={isgqDraft.equipmentId || ''}
+                                            onChange={(e) => {
+                                                const eq = measuringEquipments.find((x) => x.id === e.target.value);
+                                                setIsgqDraft({
+                                                    ...isgqDraft,
+                                                    equipmentId: eq?.id || '',
+                                                    equipmentCode: eq?.code || '',
+                                                    equipmentName: eq?.name || '',
+                                                    equipmentCertificate: eq?.certificateNumber || '',
+                                                });
+                                            }}
+                                            className="px-2.5 py-1 rounded-lg bg-white text-slate-900 text-[11px] font-black max-w-[270px]"
+                                        >
+                                            <option value="">— Selecione o instrumento —</option>
+                                            {measuringEquipments.map((eq) => {
+                                                const st = getEquipmentCalibrationStatus(eq);
+                                                const blocked = st.status === 'VENCIDO' || st.status === 'INAPTO';
+                                                return (
+                                                    <option key={eq.id} value={eq.id} disabled={blocked}>
+                                                        {eq.code} — {eq.name} ({blocked ? `🚨 ${st.label}` : `✅ Val. ${formatYmdBr(eq.nextCalibrationDate)}`})
+                                                    </option>
+                                                );
+                                            })}
+                                        </select>
+                                    </div>
                                 </div>
 
                                 <div className="divide-y divide-slate-100 bg-white">
