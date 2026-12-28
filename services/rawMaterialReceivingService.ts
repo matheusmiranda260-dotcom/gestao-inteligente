@@ -428,6 +428,7 @@ export const printRawMaterialEntryConference = (rec: ReceivingProcessRecord): vo
     const totalLabel = rec.lots.reduce((sum, l) => sum + Number(l.labelWeight || 0), 0);
     const totalScale = rec.lots.reduce((sum, l) => sum + Number(l.scaleWeight || 0), 0);
     const totalDiff = totalScale > 0 ? totalScale - totalLabel : 0;
+    const hasInternalLots = rec.lots.some((l) => Boolean((l.internalLot || '').trim()));
 
     const rowsHtml = rec.lots
         .map((l, idx) => {
@@ -437,6 +438,7 @@ export const printRawMaterialEntryConference = (rec: ReceivingProcessRecord): vo
             return `
                 <tr>
                     <td style="text-align:center;font-weight:700;">${idx + 1}</td>
+                    ${hasInternalLots ? `<td style="font-weight:900;color:#002060;">${l.internalLot || '-'}</td>` : ''}
                     <td style="font-weight:800;color:#002060;">${l.supplierLot || '-'}</td>
                     <td style="text-align:center;font-weight:700;">${l.steelType || '-'}</td>
                     <td style="font-weight:700;">${l.runNumber || '-'}</td>
@@ -518,6 +520,7 @@ export const printRawMaterialEntryConference = (rec: ReceivingProcessRecord): vo
       <thead>
         <tr>
           <th style="width:28px;text-align:center;">#</th>
+          ${hasInternalLots ? '<th style="width:92px;">Lote Interno</th>' : ''}
           <th style="width:95px;">Lote Fornec.</th>
           <th style="width:58px;text-align:center;">Aço</th>
           <th style="width:105px;">Corrida</th>
