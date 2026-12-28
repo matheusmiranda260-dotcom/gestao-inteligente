@@ -9,10 +9,13 @@ import {
     K7ControlStore,
     K7MeshGroupId,
     K7PartItem,
+    K7PartMedia,
     K7UnitStatus,
+    deleteK7PartMedia,
     getDefaultK7Store,
     loadK7Store,
     saveK7Store,
+    uploadK7PartMedia,
 } from '../services/trefilaK7Service';
 
 interface TrefilaK7ManagerModalProps {
@@ -60,6 +63,11 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
     const [partFilter, setPartFilter] = useState<'all' | 'buy'>('all');
     const [partSearch, setPartSearch] = useState('');
     const [showSpecs, setShowSpecs] = useState(false);
+
+    // Dossiê da peça: fotos, vídeos, encaixe, parafusos e medidas detalhadas
+    const [mediaModalOpen, setMediaModalOpen] = useState(false);
+    const [mediaCaption, setMediaCaption] = useState('');
+    const [uploadingMedia, setUploadingMedia] = useState(false);
 
     // Modal rápido de editar K7
     const [editingK7, setEditingK7] = useState<K7CassetteUnit | null>(null);
@@ -238,6 +246,63 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
             notes: `Reposição Cassete K7 MCL Masiero ASIC-M • Estoque atual: ${part.qtyStored} (Mín: ${part.minStock})`,
         });
         showNotification(`🛒 Solicitação de ${deficit}x "${part.name}" enviada para Compras (Processos ADM)!`, 'success');
+    };
+
+    const handleUploadPartMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file || !selectedPart) return;
+        if (file.size > 45 * 1024 * 1024) {
+            showNotification('⚠️ Arquivo muito grande (máx. 45 MB). Envie um vídeo mais curto ou foto.', 'warning');
+            return;
+        }
+        setUploadingMedia(true);
+        try {
+            const added = await uploadK7PartMedia(selectedPart.id, file, userName, mediaCaption);
+            const nextMedia = [...(selectedPart.media || []), added];
+            await handleUpdatePart(selectedPart.id, { media: nextMedia });
+            setMediaCaption('');
+            showNotification(
+                added.type === 'video'
+                    ? `🎬 Vídeo anexado em "${selectedPart.name}"!`
+                    : `📸 Foto anexada em "${selectedPart.name}"!`,
+                'success'
+            );
+        } catch (err: any) {
+            showNotification(`Erro ao enviar mídia: ${err?.message || 'verifique a conexão'}`, 'error');
+        } finally {
+            setUploadingMedia(false);
+        }
+    };
+
+    const handleRemovePartMedia = async (mediaItem: K7PartMedia) => {
+        if (!selectedPart) return;
+        if (!window.confirm(`Remover "${mediaItem.name}" desta peça?`)) return;
+        await deleteK7PartMedia(mediaItem.storagePath);
+        const nextMedia = (selectedPart.media || []).filter((m) => m.id !== mediaItem.id);
+        await handleUpdatePart(selectedPart.id, { media: nextMedia });
+        showNotification('🗑️ Mídia removida.', 'info');
+    };
+
+    const handleCopyDossierForAI = async (part: K7PartItem) => {
+        const lines = [
+            `=== PEÇA ASIC-M (${part.code}) ===`,
+            `Nome: ${part.name}`,
+            `Qtd por Cassete: ${part.qtyPerCassette}`,
+            `Medidas Resumo: ${part.dimensions}`,
+            part.mountLocation ? `Onde encaixa: ${part.mountLocation}` : '',
+            part.fasteners ? `Parafusos / Roscas / Travas: ${part.fasteners}` : '',
+            part.detailedSpecs ? `Medidas Detalhadas: ${part.detailedSpecs}` : '',
+            ...(part.media || []).map(
+                (m, i) => `Mídia ${i + 1} (${m.type === 'video' ? 'VÍDEO' : 'FOTO'}${m.caption ? ' - ' + m.caption : ''}): ${m.url}`
+            ),
+        ].filter(Boolean);
+        try {
+            await navigator.clipboard.writeText(lines.join('\n'));
+            showNotification('📋 Ficha completa copiada! Agora é só colar no chat.', 'success');
+        } catch (_) {
+            showNotification('Não foi possível copiar automaticamente.', 'warning');
+        }
     };
 
     const inMachineCount = store.cassettes.filter((c) => c.status === 'na_maquina').length;
@@ -493,14 +558,24 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                             className="w-full mt-0.5 text-[11px] font-semibold text-slate-600 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-sky-500 focus:outline-none"
                                         />
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => handleSendPartToCompras(selectedPart)}
-                                        className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10.5px] font-black shrink-0 cursor-pointer"
-                                        title="Enviar pedido de reposição direto para Compras no Processos ADM"
-                                    >
-                                        🛒 Pedir Compras
-                                    </button>
+                                    <div className="flex flex-col gap-1 shrink-0">
+                                        <button
+                                            type="button"
+                                            onClick={() => setMediaModalOpen(true)}
+                                            className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[10.5px] font-black cursor-pointer"
+                                            title="Anexar vídeos, fotos, onde encaixa, parafusos e medidas detalhadas"
+                                        >
+                                            🎬 Vídeos / Encaixe ({selectedPart.media?.length || 0})
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSendPartToCompras(selectedPart)}
+                                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10.5px] font-black cursor-pointer"
+                                            title="Enviar pedido de reposição direto para Compras no Processos ADM"
+                                        >
+                                            🛒 Pedir Compras
+                                        </button>
+                                    </div>
                                 </div>
 
                                 {/* 4 Contadores Rápidos: Na Máquina / Limpando / Guardado / Mínimo */}
@@ -678,6 +753,11 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                                         {p.code}
                                                     </span>
                                                     {p.name}
+                                                    {(p.media?.length || 0) > 0 && (
+                                                        <span className="ml-1.5 inline-block px-1.5 py-0.2 rounded bg-sky-100 text-sky-800 text-[9px] font-black">
+                                                            🎬 {p.media!.length}
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <div className="text-[10px] text-slate-500 truncate mt-0.5">
                                                     <b>{p.qtyPerCassette}x/K7</b> • {p.dimensions}
@@ -720,6 +800,167 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                     </div>
                 </div>
             </div>
+
+            {/* Sub-modal: Dossiê Real da Peça (Vídeos, Fotos, Onde Encaixa, Parafusos e Medidas) */}
+            {mediaModalOpen && selectedPart && (
+                <div className="fixed inset-0 z-[65] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-300">
+                        <div className="bg-gradient-to-r from-[#092334] to-[#0369A1] text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+                            <div className="min-w-0">
+                                <div className="text-[10px] font-black uppercase text-cyan-200">
+                                    Dossiê Técnico & Mídia Real • {selectedPart.code}
+                                </div>
+                                <h3 className="text-sm font-black !text-white truncate">{selectedPart.name}</h3>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => handleCopyDossierForAI(selectedPart)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black cursor-pointer"
+                                    title="Copia medidas, encaixe, parafusos e links de vídeos/fotos para enviar no chat"
+                                >
+                                    📋 Copiar p/ IA
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setMediaModalOpen(false)}
+                                    className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-black text-sm cursor-pointer"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="p-4 overflow-y-auto space-y-4 text-xs">
+                            {/* Campos estruturados: Onde encaixa / Parafusos / Medidas detalhadas */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
+                                    <label className="block text-[10px] font-black uppercase text-sky-900 mb-1">
+                                        📍 Onde Encaixa no Cassete K7
+                                    </label>
+                                    <textarea
+                                        rows={2}
+                                        value={selectedPart.mountLocation || ''}
+                                        onChange={(e) => handleUpdatePart(selectedPart.id, { mountLocation: e.target.value })}
+                                        placeholder="Ex: Encaixa na face externa da flange lateral, centralizado no eixo árvore..."
+                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium focus:outline-none focus:border-sky-500"
+                                    />
+                                </div>
+                                <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
+                                    <label className="block text-[10px] font-black uppercase text-amber-900 mb-1">
+                                        🔩 Parafusos, Roscas e Travas
+                                    </label>
+                                    <textarea
+                                        rows={2}
+                                        value={selectedPart.fasteners || ''}
+                                        onChange={(e) => handleUpdatePart(selectedPart.id, { fasteners: e.target.value })}
+                                        placeholder="Ex: 6x Parafuso Allen M10×35 cabeça cilíndrica + arruela pressão..."
+                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium focus:outline-none focus:border-amber-500"
+                                    />
+                                </div>
+                                <div className="md:col-span-2 bg-slate-50 rounded-xl p-3 border border-slate-200">
+                                    <label className="block text-[10px] font-black uppercase text-slate-800 mb-1">
+                                        📐 Medidas Detalhadas (Paquímetro / Micrômetro / Material)
+                                    </label>
+                                    <textarea
+                                        rows={2}
+                                        value={selectedPart.detailedSpecs || ''}
+                                        onChange={(e) => handleUpdatePart(selectedPart.id, { detailedSpecs: e.target.value })}
+                                        placeholder="Ex: Ø externo 125mm • Ø interno 82mm • Espessura 15mm • Chanfro 45° • Aço temperado / Metal duro..."
+                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium focus:outline-none focus:border-sky-500"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Upload de Foto ou Vídeo da Peça */}
+                            <div className="bg-sky-50 rounded-xl p-3 border-2 border-dashed border-sky-300 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <div className="text-xs font-black text-sky-950">
+                                            🎥 Enviar Vídeo ou Foto Real desta Peça (máx. 45 MB)
+                                        </div>
+                                        <div className="text-[10.5px] text-sky-800">
+                                            Grave um vídeo girando a peça na mão, mostrando onde encaixa ou medindo no paquímetro!
+                                        </div>
+                                    </div>
+                                    <label
+                                        className={`px-3.5 py-2 rounded-xl font-black text-xs text-white cursor-pointer transition ${
+                                            uploadingMedia ? 'bg-slate-400 pointer-events-none' : 'bg-sky-600 hover:bg-sky-500'
+                                        }`}
+                                    >
+                                        {uploadingMedia ? '⏳ Enviando...' : '📤 Selecionar Vídeo / Foto'}
+                                        <input
+                                            type="file"
+                                            accept="image/*,video/*"
+                                            onChange={handleUploadPartMedia}
+                                            className="hidden"
+                                        />
+                                    </label>
+                                </div>
+                                <input
+                                    type="text"
+                                    value={mediaCaption}
+                                    onChange={(e) => setMediaCaption(e.target.value)}
+                                    placeholder="Legenda opcional antes de enviar (ex: 'Mostrando os 6 parafusos Allen e o encaixe da mangueira')"
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-medium focus:outline-none focus:border-sky-500"
+                                />
+                            </div>
+
+                            {/* Galeria de Vídeos & Fotos da Peça */}
+                            <div>
+                                <div className="text-[11px] font-black uppercase text-slate-600 mb-2">
+                                    Galeria Salva ({selectedPart.media?.length || 0})
+                                </div>
+                                {!selectedPart.media || selectedPart.media.length === 0 ? (
+                                    <div className="text-center py-6 bg-slate-50 rounded-xl border border-slate-200 text-slate-500 font-semibold">
+                                        Nenhum vídeo ou foto anexado ainda para {selectedPart.code}.
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        {selectedPart.media.map((m) => (
+                                            <div key={m.id} className="rounded-xl border border-slate-200 overflow-hidden bg-slate-950 flex flex-col">
+                                                {m.type === 'video' ? (
+                                                    <video
+                                                        src={m.url}
+                                                        controls
+                                                        playsInline
+                                                        className="w-full max-h-56 bg-black object-contain"
+                                                    />
+                                                ) : (
+                                                    <a href={m.url} target="_blank" rel="noreferrer" className="block bg-slate-900">
+                                                        <img
+                                                            src={m.url}
+                                                            alt={m.caption || m.name}
+                                                            className="w-full max-h-56 object-contain"
+                                                        />
+                                                    </a>
+                                                )}
+                                                <div className="bg-white px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
+                                                    <div className="min-w-0">
+                                                        <div className="font-black text-slate-800 truncate">
+                                                            {m.type === 'video' ? '🎬' : '📸'} {m.caption || m.name}
+                                                        </div>
+                                                        <div className="text-[9.5px] text-slate-500">
+                                                            {new Date(m.uploadedAt).toLocaleDateString('pt-BR')} • {m.uploadedBy || 'gestor'}
+                                                        </div>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRemovePartMedia(m)}
+                                                        className="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-black cursor-pointer shrink-0"
+                                                    >
+                                                        Excluir
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Sub-modal: Editar Status/Posição de um dos 6 Cassetes K7 */}
             {editingK7 && (

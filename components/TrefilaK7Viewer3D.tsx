@@ -17,8 +17,157 @@ interface ExplodablePart {
     groupId: K7MeshGroupId;
     basePos: THREE.Vector3;
     explodeOffset: THREE.Vector3;
-    radialDir?: THREE.Vector3; // para simular abertura/fechamento dos rolos (Fig. 13/14)
+    radialDir?: THREE.Vector3;
     meshes: THREE.Mesh[];
+}
+
+// Textura procedural: aço usinado escovado (flanges, garfos e anéis)
+function createBrushedSteelTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#c8d2dc';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 2) {
+        const v = 185 + Math.floor(Math.random() * 48);
+        ctx.fillStyle = `rgb(${v},${v + 4},${v + 9})`;
+        ctx.fillRect(0, y, 256, 1.5);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    return tex;
+}
+
+// Textura procedural: mangueira trançada malha de aço inox com listra azul (mod. Atomat)
+function createBraidedHoseTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.lineWidth = 4;
+    for (let i = -128; i < 256; i += 14) {
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + 128, 128);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#475569';
+        ctx.beginPath();
+        ctx.moveTo(i + 7, 0);
+        ctx.lineTo(i + 135, 128);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.beginPath();
+        ctx.moveTo(i + 128, 0);
+        ctx.lineTo(i, 128);
+        ctx.stroke();
+    }
+    // Listra azul helicoidal característica das mangueiras Atomat
+    ctx.strokeStyle = '#1d4ed8';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(0, 24);
+    ctx.lineTo(128, 152);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -104);
+    ctx.lineTo(128, 24);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(10, 2);
+    return tex;
+}
+
+// Textura procedural: contador laranja + placa ABRIR / FECHAR do Redutor Atomat 10:1
+function createCounterPlateTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#181e27';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Visor laranja com dígitos
+    ctx.fillStyle = '#ea580c';
+    ctx.fillRect(28, 22, 200, 62);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(40, 32, 176, 42);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 34px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('0 0 0 4', 128, 65);
+
+    // Placa prateada ABRIR / FECHAR
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(28, 108, 200, 118);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(28, 108, 200, 118);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('ABRIR   FECHAR', 128, 138);
+    ctx.font = 'bold 36px sans-serif';
+    ctx.fillText('↺     ↻', 128, 192);
+
+    return new THREE.CanvasTexture(c);
+}
+
+// Textura procedural: plaqueta metálica MCL ASIC-M na barra superior
+function createNameplateTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 96;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(0, 0, 256, 96);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, 248, 88);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('CASSETES DE LAMINAÇÃO', 128, 30);
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('MCL • ASIC-M', 128, 60);
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText('ATOMAT 10:1', 128, 82);
+    return new THREE.CanvasTexture(c);
+}
+
+// Helper: Parafuso Allen cilíndrico realista (cabeça + sextavado interno escuro)
+function createAllenBolt(radius = 0.065, height = 0.08, boltMat: THREE.Material, darkMat: THREE.Material): THREE.Group {
+    const g = new THREE.Group();
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 16), boltMat);
+    g.add(head);
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.52, radius * 0.52, 0.015, 6), darkMat);
+    socket.position.y = height / 2 + 0.002;
+    g.add(socket);
+    return g;
+}
+
+// Helper: Bico de engraxar reto 1/8 BSP (sextavado + pescoço + esfera ponta)
+function createGreaseNipple(chromeMat: THREE.Material): THREE.Group {
+    const g = new THREE.Group();
+    const hexBase = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.07, 6), chromeMat);
+    g.add(hexBase);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.036, 0.07, 12), chromeMat);
+    neck.position.y = 0.065;
+    g.add(neck);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), chromeMat);
+    tip.position.y = 0.105;
+    g.add(tip);
+    return g;
 }
 
 const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
@@ -51,10 +200,10 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
         const cam = cameraRef.current;
         const ctrl = controlsRef.current;
         ctrl.target.set(0, 0, 0);
-        if (cameraPresetTrigger.view === 'front') cam.position.set(0, 0.35, 8.2);
-        else if (cameraPresetTrigger.view === 'side') cam.position.set(8.6, 0.4, 0.1);
-        else if (cameraPresetTrigger.view === 'top') cam.position.set(0, 8.8, 0.4);
-        else cam.position.set(6.2, 3.6, 6.6);
+        if (cameraPresetTrigger.view === 'front') cam.position.set(0, 0.35, 8.0);
+        else if (cameraPresetTrigger.view === 'side') cam.position.set(8.4, 0.4, 0.1);
+        else if (cameraPresetTrigger.view === 'top') cam.position.set(0, 8.6, 0.4);
+        else cam.position.set(5.4, 2.7, 5.8);
         ctrl.update();
     }, [cameraPresetTrigger]);
 
@@ -63,12 +212,12 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
         if (!container) return;
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color('#09111f');
+        scene.background = new THREE.Color('#0c1526');
 
         const width = Math.max(container.clientWidth, 320);
         const height = Math.max(container.clientHeight, 320);
-        const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
-        camera.position.set(5.6, 3.0, 5.8);
+        const camera = new THREE.PerspectiveCamera(39, width / height, 0.1, 100);
+        camera.position.set(5.4, 2.7, 5.8);
         camera.lookAt(0, 0, 0);
         cameraRef.current = camera;
 
@@ -80,7 +229,7 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
         renderer.domElement.style.display = 'block';
         renderer.shadowMap.enabled = true;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.22;
+        renderer.toneMappingExposure = 1.24;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
@@ -88,35 +237,51 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
         controls.target.set(0, 0, 0);
         controls.enableDamping = true;
         controls.dampingFactor = 0.07;
-        controls.minDistance = 3.2;
+        controls.minDistance = 3.0;
         controls.maxDistance = 18;
         controls.update();
         controlsRef.current = controls;
 
-        // Iluminação industrial de estúdio
-        scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-        scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95));
+        // Iluminação de estúdio industrial (realça brilho do aço usinado, malha trançada e pintura azul MCL)
+        scene.add(new THREE.AmbientLight(0xffffff, 0.62));
+        scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95));
 
-        const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
-        keyLight.position.set(7, 10, 8);
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.7);
+        keyLight.position.set(6, 9, 8);
         keyLight.castShadow = true;
         scene.add(keyLight);
 
-        const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.72);
-        fillLight.position.set(-8, 4, -6);
+        const fillLight = new THREE.DirectionalLight(0x7dd3fc, 0.85);
+        fillLight.position.set(-7, 4, -5);
         scene.add(fillLight);
 
-        const rimLight = new THREE.DirectionalLight(0xfbbf24, 0.45);
-        rimLight.position.set(0, -5, 7);
+        const rimLight = new THREE.DirectionalLight(0xfde68a, 0.5);
+        rimLight.position.set(0, -4, 7);
         scene.add(rimLight);
 
-        // Grade sutil no piso
         const grid = new THREE.GridHelper(18, 28, 0x334155, 0x1e293b);
         grid.position.y = -2.18;
         scene.add(grid);
 
-        const makeMat = (color: number, metalness: number, roughness: number) =>
-            new THREE.MeshStandardMaterial({ color, metalness, roughness });
+        // Texturas procedurais
+        const brushedTex = createBrushedSteelTexture();
+        const braidedTex = createBraidedHoseTexture();
+        const counterTex = createCounterPlateTexture();
+        const nameplateTex = createNameplateTexture();
+
+        const makeMat = (color: number, metalness: number, roughness: number, map?: THREE.Texture) =>
+            new THREE.MeshStandardMaterial({ color, metalness, roughness, ...(map ? { map } : {}) });
+
+        // Paleta fiel à foto real MCL Masiero ASIC-M
+        const mclSkyBlue = makeMat(0x63a9db, 0.28, 0.36);
+        const brushedSteel = makeMat(0xdce4ec, 0.86, 0.22, brushedTex);
+        const machinedSteel = makeMat(0xb8c4d0, 0.88, 0.24, brushedTex);
+        const darkOxide = makeMat(0x232a35, 0.65, 0.42);
+        const socketDark = makeMat(0x090d14, 0.2, 0.85);
+        const chromeMat = makeMat(0xf1f5f9, 0.95, 0.14);
+        const blackRubberMat = makeMat(0x14181f, 0.15, 0.72);
+        const braidedHoseMat = makeMat(0xe2e8f0, 0.72, 0.3, braidedTex);
+        const brassMat = makeMat(0xd9a426, 0.88, 0.24);
 
         const parts: ExplodablePart[] = [];
         const interactiveMeshes: THREE.Mesh[] = [];
@@ -153,94 +318,110 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
         };
 
         // =========================================================================
-        // 1. ITEM 7 — BASE SOLDADA (150mm) + BARRAS TIRANTES + OLHAL M12 + 4x M20
+        // 1. ITEM 7 — BASE SOLDADA AZUL MCL (150mm) + BARRA SUPERIOR + PLAQUETA + M20
         // =========================================================================
         const baseGroup = new THREE.Group();
-        const masieroBlueSteel = makeMat(0x2d6a8e, 0.45, 0.42);
-        const chromeMat = makeMat(0xe2e8f0, 0.92, 0.18);
 
-        // Chapa inferior da base com recorte central (Item 7 & Fig. 06: 552×400mm)
-        const baseFrontBeam = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.22, 0.68), masieroBlueSteel);
-        baseFrontBeam.position.set(0, -1.86, 1.08);
-        baseGroup.add(baseFrontBeam);
-        const baseBackBeam = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.22, 0.68), masieroBlueSteel);
-        baseBackBeam.position.set(0, -1.86, -1.08);
-        baseGroup.add(baseBackBeam);
+        // Vigas longitudinais da base azul (recorte central aberto igual foto/Item 7)
+        const baseFront = new THREE.Mesh(new THREE.BoxGeometry(4.45, 0.24, 0.7), mclSkyBlue);
+        baseFront.position.set(0, -1.86, 1.12);
+        baseGroup.add(baseFront);
+        const baseBack = new THREE.Mesh(new THREE.BoxGeometry(4.45, 0.24, 0.7), mclSkyBlue);
+        baseBack.position.set(0, -1.86, -1.12);
+        baseGroup.add(baseBack);
         [-1.82, 1.82].forEach((x) => {
-            const sidePlate = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.22, 1.52), masieroBlueSteel);
+            const sidePlate = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.24, 1.56), mclSkyBlue);
             sidePlate.position.set(x, -1.86, 0);
             baseGroup.add(sidePlate);
         });
 
-        // 2 Berços (saddles) laterais onde apoiam as flanges
+        // Berços + nervuras triangulares azuis apoiando as flanges
         [-1.82, 1.82].forEach((x) => {
-            [-1.12, 1.12].forEach((z) => {
-                const cradle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.88, 0.36), masieroBlueSteel);
-                cradle.position.set(x, -1.36, z);
+            [-1.14, 1.14].forEach((z) => {
+                const cradle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.92, 0.36), mclSkyBlue);
+                cradle.position.set(x, -1.34, z);
                 baseGroup.add(cradle);
+                // Parafuso de fixação lateral da flange no berço
+                const sideBolt = createAllenBolt(0.065, 0.09, chromeMat, socketDark);
+                sideBolt.rotation.x = z > 0 ? Math.PI / 2 : -Math.PI / 2;
+                sideBolt.position.set(x, -1.25, z > 0 ? z + 0.21 : z - 0.21);
+                baseGroup.add(sideBolt);
             });
         });
 
-        // 4 Orelhas com Parafusos Sextavados M20 da base (Fig. 06 & Fig. 07)
-        [-1.86, 1.86].forEach((bx) => {
-            [-1.24, 1.24].forEach((bz) => {
-                const boltHead = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 6), chromeMat);
-                boltHead.position.set(bx, -1.67, bz);
-                baseGroup.add(boltHead);
+        // 4 Parafusos Sextavados M20 + arruelas nos 4 cantos da base (Fig. 06 & 07)
+        [-1.92, 1.92].forEach((bx) => {
+            [-1.26, 1.26].forEach((bz) => {
+                const washer = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.03, 20), chromeMat);
+                washer.position.set(bx, -1.72, bz);
+                baseGroup.add(washer);
+                const hexM20 = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.16, 6), chromeMat);
+                hexM20.position.set(bx, -1.64, bz);
+                baseGroup.add(hexM20);
             });
         });
 
-        // Barras tirantes superiores + Olhal de içamento M12 (Fig. 02, 04, 05, 10)
-        [-0.55, 0.55].forEach((z) => {
-            const topTie = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 3.65, 20), masieroBlueSteel);
-            topTie.rotation.z = Math.PI / 2;
-            topTie.position.set(0, 1.56, z);
-            baseGroup.add(topTie);
-        });
-        const eyeBridge = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 1.25), masieroBlueSteel);
-        eyeBridge.position.set(0, 1.58, 0);
-        baseGroup.add(eyeBridge);
-        const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.065, 14, 28), chromeMat);
-        eyeRing.position.set(0, 1.94, 0);
+        // Barra tirante superior azul + plaqueta prateada MCL ASIC-M + olhal M12
+        const topTieBar = new THREE.Mesh(new THREE.BoxGeometry(3.26, 0.32, 0.44), mclSkyBlue);
+        topTieBar.position.set(0, 1.54, 0.18);
+        baseGroup.add(topTieBar);
+        const topBackBar = new THREE.Mesh(new THREE.BoxGeometry(3.26, 0.22, 0.28), mclSkyBlue);
+        topBackBar.position.set(0, 1.48, -0.68);
+        baseGroup.add(topBackBar);
+        // Plaqueta metálica MCL ASIC-M na face frontal da barra superior
+        const nameplate = new THREE.Mesh(
+            new THREE.BoxGeometry(0.92, 0.3, 0.03),
+            makeMat(0xffffff, 0.45, 0.35, nameplateTex)
+        );
+        nameplate.position.set(0, 1.54, 0.415);
+        baseGroup.add(nameplate);
+        // Olhal de içamento M12
+        const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.068, 16, 32), chromeMat);
+        eyeRing.position.set(0, 1.98, 0.18);
         baseGroup.add(eyeRing);
-        const eyeStem = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.22, 16), chromeMat);
-        eyeStem.position.set(0, 1.72, 0);
+        const eyeStem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.22, 16), chromeMat);
+        eyeStem.position.set(0, 1.74, 0.18);
         baseGroup.add(eyeStem);
 
-        registerPart(baseGroup, 'base', new THREE.Vector3(0, -0.85, 0));
+        registerPart(baseGroup, 'base', new THREE.Vector3(0, -0.9, 0));
 
         // =========================================================================
         // 2. DOIS MÓDULOS LATERAIS (ESQUERDO x=-1, DIREITO x=+1) — ASIC-M REAL
-        //    Cada módulo tem: Flange (Item 1), Redutor 10:1 (Item 9), Eixo Árvore &
-        //    Porca M80x2 (Itens 4 e 8), Rolamentos AXK/51116 (Itens 18-20) e
-        //    3 conjuntos completos de Garfo + Anel MD + Rolamento + Pinos = 6/K7!
         // =========================================================================
         [-1, 1].forEach((side) => {
-            const flangeX = side * 1.72;
-            const moduleAxialExplode = side * 1.75; // Fig. 10: módulos se separam axialmente!
+            const flangeX = side * 1.68;
+            const moduleAxialExplode = side * 1.85;
 
-            // 2a. ITEM 1 — Flange lateral (porta garfo) com 3 guias radiais em V a 120°
+            // 2a. ITEM 1 — Flange lateral de aço inox escovado com parafusos Allen periféricos
             const flangeGroup = new THREE.Group();
-            const flangeSteel = makeMat(0x94a3b8, 0.82, 0.28);
-            const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.62, 0.34, 48), flangeSteel);
-            disc.rotation.z = Math.PI / 2;
-            flangeGroup.add(disc);
+            const outerDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.66, 1.66, 0.36, 56), brushedSteel);
+            outerDisc.rotation.z = Math.PI / 2;
+            flangeGroup.add(outerDisc);
+            // Chanfro externo usinado
+            const chamfer = new THREE.Mesh(new THREE.TorusGeometry(1.64, 0.035, 10, 48), chromeMat);
+            chamfer.rotation.y = Math.PI / 2;
+            chamfer.position.x = side * 0.17;
+            flangeGroup.add(chamfer);
             // Furo central de passagem do arame
-            const centerHole = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.38, 0.38, 0.37, 28),
-                makeMat(0x0f172a, 0.4, 0.7)
-            );
-            centerHole.rotation.z = Math.PI / 2;
-            flangeGroup.add(centerHole);
-            // 3 Guias radiais em V na face interna (idêntico à foto do Item 1!)
-            const phaseOffset = side === -1 ? 0 : Math.PI / 3; // defasados 60° entre módulos
+            const centerBore = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.4, 32), socketDark);
+            centerBore.rotation.z = Math.PI / 2;
+            flangeGroup.add(centerBore);
+
+            // 8 Parafusos Allen na borda externa da flange
+            for (let b = 0; b < 8; b++) {
+                const ba = (b * Math.PI * 2) / 8 + Math.PI / 8;
+                const bolt = createAllenBolt(0.058, 0.06, chromeMat, socketDark);
+                bolt.rotation.z = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+                bolt.position.set(side * 0.19, Math.sin(ba) * 1.46, Math.cos(ba) * 1.46);
+                flangeGroup.add(bolt);
+            }
+
+            // 3 Guias radiais em V na face interna (Item 1)
+            const phaseOffset = side === -1 ? 0 : Math.PI / 3;
             for (let i = 0; i < 3; i++) {
                 const a = Math.PI / 2 + phaseOffset + (i * 2 * Math.PI) / 3;
-                const guide = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.14, 0.72, 0.38),
-                    makeMat(0x334155, 0.75, 0.35)
-                );
-                guide.position.set(-side * 0.22, Math.sin(a) * 0.88, Math.cos(a) * 0.88);
+                const guide = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.78, 0.42), darkOxide);
+                guide.position.set(-side * 0.24, Math.sin(a) * 0.88, Math.cos(a) * 0.88);
                 guide.rotation.x = -a;
                 flangeGroup.add(guide);
             }
@@ -249,67 +430,80 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
 
             // 2b. ITENS 18, 19 e 20 — Rolamento AXK 120155 + Chapa AS120155 + Rolamento 51116
             const axkGroup = new THREE.Group();
-            const axkBearing = new THREE.Mesh(
-                new THREE.TorusGeometry(0.76, 0.08, 14, 36),
-                makeMat(0xf59e0b, 0.86, 0.24)
-            );
+            const axkBearing = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.08, 16, 36), brassMat);
             axkBearing.rotation.y = Math.PI / 2;
             axkGroup.add(axkBearing);
-            const asPlate = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.86, 0.86, 0.05, 36),
-                makeMat(0xcbd5e1, 0.9, 0.18)
-            );
+            const asPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 0.05, 36), chromeMat);
             asPlate.rotation.z = Math.PI / 2;
             asPlate.position.x = side * 0.09;
             axkGroup.add(asPlate);
-            const bearing51116 = new THREE.Mesh(
-                new THREE.TorusGeometry(0.54, 0.075, 14, 32),
-                makeMat(0xd97706, 0.88, 0.22)
-            );
+            const bearing51116 = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.075, 16, 32), makeMat(0xd97706, 0.88, 0.22));
             bearing51116.rotation.y = Math.PI / 2;
             bearing51116.position.x = side * 0.16;
             axkGroup.add(bearing51116);
             axkGroup.position.set(flangeX + side * 0.22, 0, 0);
             registerPart(axkGroup, 'rolamentos_axk', new THREE.Vector3(moduleAxialExplode + side * 0.65, 0, 0));
 
-            // 2c. ITEM 9 — Redutor Atomat 10:1 (anel + caixa superior + visor contador + eixo catraca)
+            // 2c. ITEM 9 — Redutor Atomat 10:1 (preto fosco + 6 Allen + contador laranja + eixo sextavado)
             const redutorGroup = new THREE.Group();
-            const redutorBodyMat = makeMat(0x1e3a4c, 0.6, 0.38);
-            const ringHousing = new THREE.Mesh(new THREE.CylinderGeometry(1.24, 1.24, 0.44, 42), redutorBodyMat);
+            const ringHousing = new THREE.Mesh(new THREE.CylinderGeometry(1.24, 1.24, 0.48, 48), darkOxide);
             ringHousing.rotation.z = Math.PI / 2;
             redutorGroup.add(ringHousing);
-            const topGearBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.68, 1.48), redutorBodyMat);
-            topGearBox.position.set(0, 1.02, 0);
-            redutorGroup.add(topGearBox);
-            // Contador digital de voltas (Fig. 04 & 10)
-            const counterBox = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.26, 0.42), makeMat(0x0f172a, 0.3, 0.5));
-            counterBox.position.set(0, 1.08, 0.88);
-            redutorGroup.add(counterBox);
-            const counterScreen = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.04), makeMat(0xef4444, 0.1, 0.2));
-            counterScreen.position.set(0, 1.08, 1.1);
-            redutorGroup.add(counterScreen);
-            // Eixo de entrada da chave catraca (Fig. 04 & 13/14)
-            const crankShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.42, 16), chromeMat);
-            crankShaft.rotation.x = Math.PI / 2;
-            crankShaft.position.set(0, 1.08, -0.92);
-            redutorGroup.add(crankShaft);
-            redutorGroup.position.set(flangeX + side * 0.52, 0, 0);
-            registerPart(redutorGroup, 'redutores', new THREE.Vector3(moduleAxialExplode + side * 1.45, 0, 0));
 
-            // 2d. ITENS 4 e 8 — Eixo árvore + Porca de aperto M80×2
-            const eixoPorcaGroup = new THREE.Group();
-            const eixoArvore = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.52, 0.52, 0.62, 32),
-                makeMat(0x64748b, 0.85, 0.25)
+            // 6 Parafusos Allen na face externa do Redutor (igual foto real!)
+            for (let b = 0; b < 6; b++) {
+                const ba = (b * Math.PI * 2) / 6;
+                const allen = createAllenBolt(0.068, 0.08, makeMat(0x64748b, 0.85, 0.28), socketDark);
+                allen.rotation.z = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+                allen.position.set(side * 0.25, Math.sin(ba) * 1.04, Math.cos(ba) * 1.04);
+                redutorGroup.add(allen);
+            }
+
+            // Caixa superior retangular do redutor + 3 bicos graxeiros no topo
+            const topGearBox = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.66, 1.55), darkOxide);
+            topGearBox.position.set(0, 1.02, -0.05);
+            redutorGroup.add(topGearBox);
+            [-0.48, 0.05, 0.56].forEach((gz) => {
+                const nip = createGreaseNipple(chromeMat);
+                nip.position.set(0, 1.38, gz);
+                redutorGroup.add(nip);
+            });
+
+            // Caixa do contador laranja + placa ABRIR / FECHAR
+            const counterBox = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.68, 0.46), makeMat(0x111827, 0.4, 0.5));
+            counterBox.position.set(0, 0.96, 0.92);
+            redutorGroup.add(counterBox);
+            const counterFace = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.46, 0.62),
+                new THREE.MeshStandardMaterial({ map: counterTex, roughness: 0.35, metalness: 0.1 })
             );
+            counterFace.position.set(0, 0.96, 1.155);
+            redutorGroup.add(counterFace);
+
+            // Eixo sextavado da chave catraca (igual à foto!)
+            const hexCrank = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.42, 6), chromeMat);
+            hexCrank.rotation.x = Math.PI / 2;
+            hexCrank.position.set(0, 0.72, 1.32);
+            redutorGroup.add(hexCrank);
+            const crankHole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.44, 12), socketDark);
+            crankHole.rotation.x = Math.PI / 2;
+            crankHole.position.set(0, 0.72, 1.32);
+            redutorGroup.add(crankHole);
+
+            redutorGroup.position.set(flangeX + side * 0.52, 0, 0);
+            registerPart(redutorGroup, 'redutores', new THREE.Vector3(moduleAxialExplode + side * 1.48, 0, 0));
+
+            // 2d. ITENS 4 e 8 — Eixo árvore + Porca de aperto M80×2 (face externa central)
+            const eixoPorcaGroup = new THREE.Group();
+            const eixoArvore = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.56, 36), machinedSteel);
             eixoArvore.rotation.z = Math.PI / 2;
             eixoPorcaGroup.add(eixoArvore);
-            const porcaM80 = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.62, 0.62, 0.22, 8),
-                makeMat(0xcbd5e1, 0.9, 0.2)
-            );
+            const innerRing = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.6, 28), socketDark);
+            innerRing.rotation.z = Math.PI / 2;
+            eixoPorcaGroup.add(innerRing);
+            const porcaM80 = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.2, 8), chromeMat);
             porcaM80.rotation.z = Math.PI / 2;
-            porcaM80.position.x = side * 0.32;
+            porcaM80.position.x = side * 0.28;
             eixoPorcaGroup.add(porcaM80);
             eixoPorcaGroup.position.set(flangeX + side * 0.72, 0, 0);
             registerPart(eixoPorcaGroup, 'eixo_porca', new THREE.Vector3(moduleAxialExplode + side * 2.25, 0, 0));
@@ -322,178 +516,182 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
                 const dirZ = Math.cos(ang);
                 const radialVec = new THREE.Vector3(0, dirY, dirZ);
 
-                // ITEM 21 — Anel de Laminação Metal Duro (Ø125 × Ø82 × 15mm)
+                // ITEM 21 — Anel de Laminação Metal Duro (Ø125×Ø82×15mm) c/ chanfro e canal
                 const anelGroup = new THREE.Group();
-                const carbideRing = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.52, 0.52, 0.22, 42),
-                    makeMat(0xdbeafe, 0.94, 0.14)
-                );
+                const carbideRing = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.24, 48), brushedSteel);
                 carbideRing.rotation.z = Math.PI / 2;
                 anelGroup.add(carbideRing);
-                const groove = new THREE.Mesh(
-                    new THREE.TorusGeometry(0.515, 0.036, 12, 36),
-                    makeMat(0x1e293b, 0.85, 0.28)
-                );
+                [-0.12, 0.12].forEach((cx) => {
+                    const bevel = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.53, 0.04, 40), chromeMat);
+                    bevel.rotation.z = Math.PI / 2;
+                    bevel.position.x = cx;
+                    anelGroup.add(bevel);
+                });
+                const groove = new THREE.Mesh(new THREE.TorusGeometry(0.535, 0.036, 14, 40), darkOxide);
                 groove.rotation.y = Math.PI / 2;
                 anelGroup.add(groove);
                 anelGroup.position.set(passX, dirY * 0.62, dirZ * 0.62);
-                registerPart(
-                    anelGroup,
-                    'aneis',
-                    new THREE.Vector3(side * 0.65, dirY * 0.85, dirZ * 0.85),
-                    radialVec
-                );
+                registerPart(anelGroup, 'aneis', new THREE.Vector3(side * 0.65, dirY * 0.85, dirZ * 0.85), radialVec);
 
-                // ITEM 22 — Rolamento do Rolo / Mancal (Ø82 × Ø25 × 15mm)
+                // ITEM 22 — Rolamento do Rolo / Mancal (Ø82×Ø25×15mm)
                 const rolRoloGroup = new THREE.Group();
-                const mancal = new THREE.Mesh(
-                    new THREE.TorusGeometry(0.28, 0.085, 16, 30),
-                    makeMat(0xf59e0b, 0.86, 0.22)
-                );
+                const mancal = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.085, 16, 32), brassMat);
                 mancal.rotation.y = Math.PI / 2;
                 rolRoloGroup.add(mancal);
                 rolRoloGroup.position.set(passX, dirY * 0.62, dirZ * 0.62);
-                registerPart(
-                    rolRoloGroup,
-                    'rolamentos_rolo',
-                    new THREE.Vector3(side * 0.95, dirY * 1.15, dirZ * 1.15),
-                    radialVec
-                );
+                registerPart(rolRoloGroup, 'rolamentos_rolo', new THREE.Vector3(side * 0.95, dirY * 1.15, dirZ * 1.15), radialVec);
 
-                // ITEM 3 — Pino de refrigeração com passagem direta (c/ cotovelos de latão)
+                // ITEM 3 — Pino de refrigeração com passagem direta + porca sextavada grande + cotovelo
                 const pinoRefrigGroup = new THREE.Group();
-                const pinShaft = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.13, 0.13, 0.88, 24),
-                    makeMat(0xf1f5f9, 0.95, 0.12)
-                );
+                const pinShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.92, 24), chromeMat);
                 pinShaft.rotation.z = Math.PI / 2;
                 pinoRefrigGroup.add(pinShaft);
-                // Conexões de latão nas pontas do pino (igual foto do Item 3!)
-                [-0.46, 0.46].forEach((px) => {
-                    const brassElbow = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.06, 0.06, 0.14, 12),
-                        makeMat(0xd4a017, 0.85, 0.25)
-                    );
-                    brassElbow.position.set(px, 0.06, 0);
-                    pinoRefrigGroup.add(brassElbow);
+                // Porca sextavada grande de aperto do pino (bem visível na foto real!)
+                const bigNut = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.13, 6), machinedSteel);
+                bigNut.rotation.z = Math.PI / 2;
+                bigNut.position.x = -side * 0.44;
+                pinoRefrigGroup.add(bigNut);
+                // Cotovelos 1/4 NPT nas pontas
+                [-0.48, 0.48].forEach((px) => {
+                    const elbow = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.15, 12), chromeMat);
+                    elbow.position.set(px, 0.06, 0.06);
+                    elbow.rotation.x = Math.PI / 3;
+                    pinoRefrigGroup.add(elbow);
                 });
                 pinoRefrigGroup.position.set(passX, dirY * 0.62, dirZ * 0.62);
-                registerPart(
-                    pinoRefrigGroup,
-                    'pinos_refrig',
-                    new THREE.Vector3(side * 1.35, dirY * 1.45, dirZ * 1.45),
-                    radialVec
-                );
+                registerPart(pinoRefrigGroup, 'pinos_refrig', new THREE.Vector3(side * 1.35, dirY * 1.45, dirZ * 1.45), radialVec);
 
-                // ITEM 2 — Garfo (suporte em U porta-rolo)
+                // ITEM 2 — Garfo usinado (bloco em U + parafusos Allen de trava)
                 const garfoGroup = new THREE.Group();
-                const garfoMat = makeMat(0x334155, 0.72, 0.36);
-                const garfoBack = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.32, 0.56), garfoMat);
-                garfoBack.position.set(0, 0.34, 0);
+                const garfoBack = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.34, 0.58), machinedSteel);
+                garfoBack.position.set(0, 0.36, 0);
                 garfoGroup.add(garfoBack);
-                [-0.28, 0.28].forEach((gx) => {
-                    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.64, 0.52), garfoMat);
+                [-0.3, 0.3].forEach((gx) => {
+                    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.66, 0.54), machinedSteel);
                     cheek.position.set(gx, 0.02, 0);
                     garfoGroup.add(cheek);
+                    const lockBolt = createAllenBolt(0.055, 0.07, darkOxide, socketDark);
+                    lockBolt.position.set(gx, 0.55, 0);
+                    garfoGroup.add(lockBolt);
                 });
                 garfoGroup.position.set(passX, dirY * 0.76, dirZ * 0.76);
                 garfoGroup.rotation.x = -(ang - Math.PI / 2);
-                registerPart(
-                    garfoGroup,
-                    'garfos',
-                    new THREE.Vector3(side * 1.15, dirY * 1.85, dirZ * 1.85),
-                    radialVec
-                );
+                registerPart(garfoGroup, 'garfos', new THREE.Vector3(side * 1.15, dirY * 1.85, dirZ * 1.85), radialVec);
 
                 // ITENS 5 e 6 — Pinos Ø14mm e Ø25mm
                 const pinosGroup = new THREE.Group();
-                const pin25 = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.075, 0.075, 0.68, 16),
-                    makeMat(0x94a3b8, 0.9, 0.2)
-                );
+                const pin25 = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.078, 0.7, 18), machinedSteel);
                 pin25.rotation.z = Math.PI / 2;
                 pin25.position.set(0, 0.14, 0.16);
                 pinosGroup.add(pin25);
-                const pin14 = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.045, 0.045, 0.54, 14),
-                    makeMat(0xe2e8f0, 0.92, 0.18)
-                );
+                const pin14 = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.56, 16), chromeMat);
                 pin14.rotation.z = Math.PI / 2;
                 pin14.position.set(0, 0.14, -0.16);
                 pinosGroup.add(pin14);
-                pinosGroup.position.set(passX, dirY * 1.04, dirZ * 1.04);
-                registerPart(
-                    pinosGroup,
-                    'pinos_14_25',
-                    new THREE.Vector3(side * 1.45, dirY * 2.15, dirZ * 2.15),
-                    radialVec
-                );
+                pinosGroup.position.set(passX, dirY * 1.05, dirZ * 1.05);
+                registerPart(pinosGroup, 'pinos_14_25', new THREE.Vector3(side * 1.45, dirY * 2.15, dirZ * 2.15), radialVec);
             }
         });
 
         // =========================================================================
-        // 3. ITENS 10, 11 e 12 — MANGUEIRAS DE REFRIGERAÇÃO (3/8") E LUBRIFICAÇÃO
-        // =========================================================================
-        const hoseGroup = new THREE.Group();
-        const coolingHoseMat = makeMat(0x0ea5e9, 0.35, 0.45);
-        const lubHoseMat = makeMat(0x94a3b8, 0.78, 0.32);
-
-        // Entrada e Saída de Refrigeração 3/8" (Fig. 08: 450 L/h @ 5-6 BAR)
-        [-0.42, 0.42].forEach((xOff) => {
-            const curve = new THREE.CatmullRomCurve3([
-                new THREE.Vector3(xOff, -0.55, 1.05),
-                new THREE.Vector3(xOff * 1.4, -1.15, 1.55),
-                new THREE.Vector3(xOff * 1.7, -1.78, 2.05),
-            ]);
-            hoseGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 22, 0.055, 10, false), coolingHoseMat));
-        });
-
-        // Mangueiras de lubrificação 400mm / 500mm (Atomat)
-        [-1.08, -0.78, -0.48, 0.48, 0.78, 1.08].forEach((xOff) => {
-            const curve = new THREE.CatmullRomCurve3([
-                new THREE.Vector3(xOff, -1.22, 1.32),
-                new THREE.Vector3(xOff * 0.85, -0.45, 1.38),
-                new THREE.Vector3(xOff * 0.65, 0.15, 1.05),
-            ]);
-            hoseGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.032, 8, false), lubHoseMat));
-        });
-        registerPart(hoseGroup, 'mangueiras', new THREE.Vector3(0, -0.45, 1.85));
-
-        // =========================================================================
-        // 4. ITENS 13 a 17 — CONEXÕES 1/4 NPT, 1/8 BSP E 6 BICOS DE ENGRAXAR (Fig. 09)
+        // 3. ITENS 13 a 17 — BARRA FRONTAL AZUL COM 6 BICOS DE ENGRAXAR (TOPO) E
+        //    6 CONEXÕES SEXTAVADAS (EMBAIXO) — EXATAMENTE COMO NA FOTO REAL!
         // =========================================================================
         const fittingsGroup = new THREE.Group();
-        const brassMat = makeMat(0xeab308, 0.88, 0.24);
-        // Régua frontal com os 6 bicos de engraxar 1/8 BSP (3 por lateral — Fig. 09)
-        const manifoldBar = new THREE.Mesh(
-            new THREE.BoxGeometry(2.6, 0.18, 0.2),
-            makeMat(0x475569, 0.7, 0.35)
-        );
-        manifoldBar.position.set(0, -1.28, 1.32);
-        fittingsGroup.add(manifoldBar);
-        [-1.08, -0.78, -0.48, 0.48, 0.78, 1.08].forEach((xPos) => {
-            const nipple = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.055, 0.18, 12), brassMat);
-            nipple.rotation.x = Math.PI / 2;
-            nipple.position.set(xPos, -1.28, 1.46);
-            fittingsGroup.add(nipple);
+        const frontManifoldBar = new THREE.Mesh(new THREE.BoxGeometry(3.22, 0.28, 0.34), mclSkyBlue);
+        frontManifoldBar.position.set(0, -0.42, 1.38);
+        fittingsGroup.add(frontManifoldBar);
+
+        const nippleXs = [-1.14, -0.82, -0.5, 0.5, 0.82, 1.14];
+        nippleXs.forEach((xPos) => {
+            // Bico de engraxar 1/8 BSP no TOPO da barra azul (igual foto!)
+            const nip = createGreaseNipple(chromeMat);
+            nip.position.set(xPos, -0.24, 1.38);
+            fittingsGroup.add(nip);
+
+            // Conexão sextavada 1/8 BSP saindo por BAIXO da barra azul
+            const crimpHex = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.14, 6), chromeMat);
+            crimpHex.position.set(xPos, -0.62, 1.38);
+            fittingsGroup.add(crimpHex);
+            const crimpCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.12, 14), machinedSteel);
+            crimpCollar.position.set(xPos, -0.74, 1.38);
+            fittingsGroup.add(crimpCollar);
         });
-        registerPart(fittingsGroup, 'conexoes_bicos', new THREE.Vector3(0, -0.75, 2.15));
+        registerPart(fittingsGroup, 'conexoes_bicos', new THREE.Vector3(0, -0.35, 1.85));
 
         // =========================================================================
-        // 5. FIO DE AÇO PASSANDO NO CENTRO (EIXO DE LAMINAÇÃO — Fig. 05)
+        // 4. ITENS 10, 11 e 12 — MANGUEIRAS TRANÇADAS DE LUBRIFICAÇÃO (6x) +
+        //    MANGUEIRAS PRETAS DE REFRIGERAÇÃO 3/8" COM ABRAÇADEIRAS INOX
+        // =========================================================================
+        const hoseGroup = new THREE.Group();
+
+        // 6 Mangueiras trançadas de malha de aço inox (400mm / 500mm) fazendo curva por baixo da barra azul
+        nippleXs.forEach((xPos, idx) => {
+            const targetY = idx % 3 === 0 ? 0.65 : idx % 3 === 1 ? -0.35 : -0.75;
+            const targetZ = idx % 3 === 0 ? 0.72 : 0.88;
+            const curve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(xPos, -0.78, 1.38),
+                new THREE.Vector3(xPos * 0.96, -1.32, 1.48),
+                new THREE.Vector3(xPos * 0.85, -1.46, 1.1),
+                new THREE.Vector3(xPos * 0.72, targetY, targetZ),
+            ]);
+            const braidedTube = new THREE.Mesh(new THREE.TubeGeometry(curve, 26, 0.044, 12, false), braidedHoseMat);
+            hoseGroup.add(braidedTube);
+        });
+
+        // 2 Mangueiras trançadas superiores subindo pelos lados das flanges (como na foto!)
+        [-1.08, 1.08].forEach((xPos) => {
+            const topCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(xPos, -0.25, 1.24),
+                new THREE.Vector3(xPos * 0.92, 0.62, 1.18),
+                new THREE.Vector3(xPos * 0.75, 1.38, 0.76),
+                new THREE.Vector3(xPos * 0.5, 1.15, 0.35),
+            ]);
+            hoseGroup.add(new THREE.Mesh(new THREE.TubeGeometry(topCurve, 24, 0.042, 12, false), braidedHoseMat));
+        });
+
+        // Mangueiras pretas de borracha 3/8" (Refrigeração 300 PSI) com abraçadeiras inox!
+        const coolingRoutes = [
+            [
+                new THREE.Vector3(-0.72, 0.92, 0.95),
+                new THREE.Vector3(-0.95, 0.35, 1.22),
+                new THREE.Vector3(-0.82, -1.15, 1.56),
+                new THREE.Vector3(-0.65, -1.78, 2.02),
+            ],
+            [
+                new THREE.Vector3(0.45, 0.32, 0.92),
+                new THREE.Vector3(0.78, -0.18, 1.18),
+                new THREE.Vector3(0.85, -1.18, 1.56),
+                new THREE.Vector3(0.65, -1.78, 2.02),
+            ],
+        ];
+        coolingRoutes.forEach((pts) => {
+            const c = new THREE.CatmullRomCurve3(pts);
+            hoseGroup.add(new THREE.Mesh(new THREE.TubeGeometry(c, 28, 0.072, 14, false), blackRubberMat));
+            // Abraçadeira metálica inox na conexão da mangueira preta
+            const clampPos = c.getPoint(0.06);
+            const clamp = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.018, 10, 20), chromeMat);
+            clamp.position.copy(clampPos);
+            hoseGroup.add(clamp);
+        });
+
+        registerPart(hoseGroup, 'mangueiras', new THREE.Vector3(0, -0.45, 2.05));
+
+        // =========================================================================
+        // 5. ARAME / FIO DE AÇO NO EIXO CENTRAL DE LAMINAÇÃO
         // =========================================================================
         const wireMat = new THREE.MeshStandardMaterial({
             color: 0x38bdf8,
             emissive: 0x0284c7,
             emissiveIntensity: 0.45,
-            metalness: 0.9,
-            roughness: 0.18,
+            metalness: 0.92,
+            roughness: 0.16,
         });
-        const wireMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.048, 7.6, 18), wireMat);
+        const wireMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.046, 7.8, 18), wireMat);
         wireMesh.rotation.z = Math.PI / 2;
         scene.add(wireMesh);
 
-        // Raycaster para seleção direta por clique nas peças 3D
+        // Raycaster para clique nas peças 3D
         const raycaster = new THREE.Raycaster();
         const pointer = new THREE.Vector2();
         let pointerDownPos = { x: 0, y: 0 };
@@ -535,7 +733,6 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
             resizeObserver = new ResizeObserver(() => syncSize());
             resizeObserver.observe(container);
         }
-        // Sincroniza novamente após o layout do modal assentar
         const initialResizeTimer = window.setTimeout(syncSize, 60);
 
         let rafId = 0;
@@ -548,7 +745,6 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
             explodeCurrentRef.current += (explodeTargetRef.current - explodeCurrentRef.current) * 0.12;
             rollClosureCurrentRef.current += (rollClosureTargetRef.current - rollClosureCurrentRef.current) * 0.14;
             const f = explodeCurrentRef.current;
-            // Deslocamento radial de regulagem dos rolos (0 = aberto +0.11, 1 = fechado -0.07)
             const closureOffset = (0.5 - rollClosureCurrentRef.current) * 0.18;
 
             const sel = selectedGroupRef.current;
@@ -569,10 +765,10 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
                     if (!mat || !mat.emissive) continue;
                     if (isSelected) {
                         mat.emissive.setHex(0x0ea5e9);
-                        mat.emissiveIntensity = 0.55 + pulse * 0.25;
+                        mat.emissiveIntensity = 0.42 + pulse * 0.2;
                     } else if (isLow) {
                         mat.emissive.setHex(0xef4444);
-                        mat.emissiveIntensity = 0.15 + pulse * 0.4;
+                        mat.emissiveIntensity = 0.14 + pulse * 0.35;
                     } else {
                         mat.emissive.setHex(0x000000);
                         mat.emissiveIntensity = 0;
@@ -592,13 +788,17 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
             if (resizeObserver) resizeObserver.disconnect();
             renderer.domElement.removeEventListener('pointerdown', onPointerDown);
             renderer.domElement.removeEventListener('pointerup', onPointerUp);
+            brushedTex.dispose();
+            braidedTex.dispose();
+            counterTex.dispose();
+            nameplateTex.dispose();
             controls.dispose();
             renderer.dispose();
         };
     }, []);
 
     return (
-        <div className="relative w-full h-full min-h-[380px] rounded-xl overflow-hidden bg-[#09111f] border border-slate-700">
+        <div className="relative w-full h-full min-h-[380px] rounded-xl overflow-hidden bg-[#0c1526] border border-slate-700">
             <div ref={mountRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
             <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-bold text-slate-300/90">
                 <span className="px-2 py-0.5 rounded bg-slate-950/75 border border-white/10">

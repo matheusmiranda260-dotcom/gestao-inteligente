@@ -32,6 +32,17 @@ export type K7MeshGroupId =
 
 export type K7PartCategory = 'estrutural' | 'laminacao' | 'rolamento' | 'hidraulica_lubrif';
 
+export interface K7PartMedia {
+    id: string;
+    type: 'image' | 'video';
+    name: string;
+    url: string;
+    storagePath?: string;
+    caption?: string;
+    uploadedAt: string;
+    uploadedBy?: string;
+}
+
 export interface K7PartItem {
     id: string;
     manualItem?: number; // Item 1..20 da Tabela 6.2 MCL Masiero + 21/22 rolos/mancais
@@ -40,6 +51,10 @@ export interface K7PartItem {
     code: string;
     name: string;
     dimensions: string;
+    mountLocation?: string; // Onde encaixa no cassete (ex: face externa da flange lateral)
+    fasteners?: string; // Parafusos, roscas, travas (ex: 6x Allen M10x35)
+    detailedSpecs?: string; // Medidas detalhadas (Ø ext, Ø int, comp., passo rosca, material)
+    media?: K7PartMedia[]; // Fotos e vídeos reais da peça
     qtyPerCassette: number;
     qtyInMachine: number;
     qtyCleaning: number;
@@ -78,7 +93,46 @@ export const ASIC_M_SPECS = {
 
 const DB_ID = 'trefila_k7_atomat_v1';
 const LOCAL_KEY = 'ita_trefila_k7_atomat_v2';
+const STORAGE_BUCKET = 'kb-files';
 const CURRENT_SCHEMA_VERSION = 2;
+
+export const uploadK7PartMedia = async (
+    partId: string,
+    file: File,
+    uploadedBy: string,
+    caption?: string
+): Promise<K7PartMedia> => {
+    const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|avi)$/i.test(file.name);
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storagePath = `trefila-k7-media/${partId}/${Date.now()}_${safeName}`;
+
+    const { error } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .upload(storagePath, file, { upsert: true, contentType: file.type || undefined });
+
+    if (error) {
+        throw new Error(error.message || 'Erro ao enviar arquivo para o armazenamento.');
+    }
+
+    const { data } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
+    return {
+        id: `k7m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: isVideo ? 'video' : 'image',
+        name: file.name,
+        url: data.publicUrl,
+        storagePath,
+        caption: caption?.trim() || '',
+        uploadedAt: new Date().toISOString(),
+        uploadedBy,
+    };
+};
+
+export const deleteK7PartMedia = async (storagePath?: string): Promise<void> => {
+    if (!storagePath) return;
+    try {
+        await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]);
+    } catch (_) {}
+};
 
 export const getOfficialAsicMParts = (now = new Date().toISOString()): K7PartItem[] => [
     // --- Tabela 6.2 MCL Masiero (Itens 1 a 20 oficiais do manual ASIC-M) ---
