@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabaseClient';
+import AdminTransferRow from './AdminTransferRow';
 import {
     DefaultMalhaGauges,
     DefaultTrelicaGauges,
@@ -56,6 +57,17 @@ interface AdminProcessKanbanProps {
     setPage: (page: Page) => void;
     deleteProductionOrder?: (orderId: string) => Promise<void>;
     onConvertStockToCa60?: (payload: StockConversionPayload) => Promise<void>;
+    onDeductTransferStock?: (payload: {
+        transferCode: string;
+        destination: string;
+        stockItemIds: string[];
+        performedBy: string;
+    }) => Promise<void>;
+    onRestoreTransferStock?: (payload: {
+        transferCode: string;
+        stockItemIds: string[];
+        performedBy: string;
+    }) => Promise<void>;
     showNotification: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
@@ -88,6 +100,8 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
     setPage,
     deleteProductionOrder,
     onConvertStockToCa60,
+    onDeductTransferStock,
+    onRestoreTransferStock,
     showNotification,
 }) => {
     const [store, setStore] = useState<AdminProcessStore>(getDefaultAdminProcessStore);
@@ -1631,6 +1645,21 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                                                 </div>
                                             );
                                         })}
+
+                                        {/* Linha Fixa: Controle de Transferências de Materiais */}
+                                        {sectorFilter === 'Todas' && (
+                                            <AdminTransferRow
+                                                stock={stock}
+                                                users={users}
+                                                currentUser={currentUser}
+                                                activePhases={activePhaseColumns.map((c) => c.phase)}
+                                                gridColsStyle={gridColsStyle}
+                                                searchTerm={searchTerm}
+                                                onDeductTransferStock={onDeductTransferStock}
+                                                onRestoreTransferStock={onRestoreTransferStock}
+                                                showNotification={showNotification}
+                                            />
+                                        )}
                                     </div>
                                 </div>
                             </div>

@@ -4762,6 +4762,89 @@ const App: React.FC = () => {
                             `${consumedIds.size} lote(s) Fio Máquina baixado(s) → ${createdItems.length} lote(s) CA-60 gerado(s)`
                         );
                     }}
+                    onDeductTransferStock={async ({ transferCode, destination, stockItemIds, performedBy }) => {
+                        const nowIso = new Date().toISOString();
+                        const todayBr = nowIso.slice(0, 10).split('-').reverse().join('/');
+                        const nowTimeBr = new Date(nowIso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                        const updatedMap = new Map<string, Partial<StockItem>>();
+
+                        for (const id of stockItemIds) {
+                            const item = stock.find((s) => s.id === id);
+                            if (!item) continue;
+                            const transferEvent = {
+                                type: `Transferência (${transferCode})`,
+                                date: nowIso,
+                                details: {
+                                    'Ordem': transferCode,
+                                    'Destino': destination,
+                                    'Data': todayBr,
+                                    'Horário': nowTimeBr,
+                                    'Responsável': performedBy,
+                                },
+                            };
+                            const changes: Partial<StockItem> = {
+                                status: 'Transferido',
+                                remainingQuantity: 0,
+                                lastMovement: nowIso,
+                                history: [...(item.history || []), transferEvent],
+                            };
+                            await updateItem<StockItem>('stock_items', item.id, changes);
+                            updatedMap.set(item.id, changes);
+                        }
+
+                        if (updatedMap.size > 0) {
+                            setStock((prev) =>
+                                prev.map((item) =>
+                                    updatedMap.has(item.id)
+                                        ? { ...item, ...updatedMap.get(item.id) }
+                                        : item
+                                )
+                            );
+                        }
+
+                        logUserAction(
+                            `Criou transferência ${transferCode} (${destination})`,
+                            'adminProcesses',
+                            `${updatedMap.size} lote(s) baixado(s) do estoque`
+                        );
+                    }}
+                    onRestoreTransferStock={async ({ transferCode, stockItemIds, performedBy }) => {
+                        const nowIso = new Date().toISOString();
+                        const updatedMap = new Map<string, Partial<StockItem>>();
+
+                        for (const id of stockItemIds) {
+                            const item = stock.find((s) => s.id === id);
+                            if (!item) continue;
+                            const restoredQty = Number(item.initialQuantity || item.labelWeight || item.weight || 0);
+                            const cleanedHistory = (item.history || []).filter(
+                                (h: any) => h?.type !== `Transferência (${transferCode})`
+                            );
+                            const changes: Partial<StockItem> = {
+                                status: 'Disponível',
+                                remainingQuantity: restoredQty,
+                                lastMovement: nowIso,
+                                history: cleanedHistory,
+                            };
+                            await updateItem<StockItem>('stock_items', item.id, changes);
+                            updatedMap.set(item.id, changes);
+                        }
+
+                        if (updatedMap.size > 0) {
+                            setStock((prev) =>
+                                prev.map((item) =>
+                                    updatedMap.has(item.id)
+                                        ? { ...item, ...updatedMap.get(item.id) }
+                                        : item
+                                )
+                            );
+                        }
+
+                        logUserAction(
+                            `Cancelou transferência ${transferCode} e estornou estoque`,
+                            'adminProcesses',
+                            `${updatedMap.size} lote(s) devolvido(s) como Disponível por ${performedBy}`
+                        );
+                    }}
                     showNotification={showNotification}
                 />
             );
