@@ -29,6 +29,7 @@ import DailyProductionReportSheetModal from './DailyProductionReportSheetModal';
 import MalhaConsumptionReportModal from './MalhaConsumptionReportModal';
 import TrelicaConsumptionReportModal, { TrelicaPackagesOperatorPanel } from './TrelicaConsumptionReportModal';
 import { WhatsAppAlertsModal } from './WhatsAppAlertsModal';
+import TrefilaK7ManagerModal from './TrefilaK7ManagerModal';
 import {
     CalendarIcon, PlusIcon, ChevronRightIcon, XIcon, ArrowLeftIcon,
     TrashIcon, PlayIcon, CheckCircleIcon, ClockIcon, ChartBarIcon,
@@ -302,6 +303,9 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
     // Zoom inteligente: Ativo em Tela Cheia ou no Modo Visualizador (sem barras laterais) para máxima visibilidade
     const isLargeZoom = Boolean(isPcpFullscreen || isViewer);
     const isFullscreenZoom = Boolean(isPcpFullscreen);
+
+    // Estado para o Gêmeo Digital 3D do Cassete Atomat (K7) da Trefila
+    const [showK7Modal, setShowK7Modal] = useState(false);
 
     // Estado para lançamento rápido de peso de lote aguardando pesagem (Trefila 1 e 2)
     const [weighingLotModal, setWeighingLotModal] = useState<{
@@ -5785,6 +5789,13 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                     showNotification={showNotification}
                 />
 
+                <TrefilaK7ManagerModal
+                    isOpen={showK7Modal}
+                    onClose={() => setShowK7Modal(false)}
+                    currentUser={currentUser}
+                    showNotification={showNotification}
+                />
+
                 {/* VISÃO MOBILE DEDICADA (Celular < 768px): Cabeçalho Ultra-Enxuto + 1 linha por máquina */}
                 <div className="md:hidden flex-1 flex flex-col bg-[#F1F5F9] overflow-y-auto">
                     {/* Cabeçalho Ultra-Fino Mobile (~38px): Mostra só o dia ativo; toca para abrir semana e dias */}
@@ -6413,15 +6424,28 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                                                 <span className="text-blue-950 text-sm font-black tracking-wider">{mach.name}</span>
                                                 <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">Sem OP</span>
                                             </div>
-                                            {!isViewer && (
-                                                <button
-                                                    onClick={() => handleOpenCreateModal(mach.name)}
-                                                    className="w-5 h-5 rounded bg-slate-200 hover:bg-orange-500 text-slate-600 hover:text-white flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-sm text-xs font-bold"
-                                                    title={`Criar OP para ${mach.name}`}
-                                                >
-                                                    <PlusIcon className="w-3.5 h-3.5" />
-                                                </button>
-                                            )}
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                {mach.type === 'Trefila' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowK7Modal(true)}
+                                                        className="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[9.5px] font-black uppercase tracking-wide flex items-center gap-1 transition cursor-pointer shadow-sm"
+                                                        title="Abrir Gêmeo Digital 3D & Controle de Peças dos Cassetes Atomat (K7)"
+                                                    >
+                                                        <span>🧊</span>
+                                                        <span>K7 3D</span>
+                                                    </button>
+                                                )}
+                                                {!isViewer && (
+                                                    <button
+                                                        onClick={() => handleOpenCreateModal(mach.name)}
+                                                        className="w-5 h-5 rounded bg-slate-200 hover:bg-orange-500 text-slate-600 hover:text-white flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-sm text-xs font-bold"
+                                                        title={`Criar OP para ${mach.name}`}
+                                                    >
+                                                        <PlusIcon className="w-3.5 h-3.5" />
+                                                    </button>
+                                                )}
+                                            </div>
                                         </div>
                                     ) : (
                                         <div className={`p-1.5 sm:p-2 flex flex-col justify-between border-r border-slate-200 border-l-4 ${mach.color} sticky left-0 z-20 shrink-0 shadow-sm bg-white`}>
@@ -6445,15 +6469,28 @@ export const PCPBoard: React.FC<PCPBoardProps> = ({
                                                         <span className="opacity-80 group-hover:opacity-100 group-hover:rotate-45 text-xs text-blue-600 font-mono transition-all transform duration-300">⚙️</span>
                                                     </button>
                                                 )}
-                                                {!isViewer && (
-                                                    <button
-                                                        onClick={() => handleOpenCreateModal(mach.name)}
-                                                        className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-orange-500 text-slate-600 hover:text-white flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-sm"
-                                                        title={`Criar OP para ${mach.name}`}
-                                                    >
-                                                        <PlusIcon className="w-3.5 h-3.5" />
-                                                    </button>
-                                                )}
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                    {mach.type === 'Trefila' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setShowK7Modal(true)}
+                                                            className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-black uppercase tracking-wide flex items-center gap-1 transition cursor-pointer shadow-sm"
+                                                            title="Abrir Gêmeo Digital 3D & Controle de Peças dos Cassetes Atomat (K7)"
+                                                        >
+                                                            <span>🧊</span>
+                                                            <span>K7 3D</span>
+                                                        </button>
+                                                    )}
+                                                    {!isViewer && (
+                                                        <button
+                                                            onClick={() => handleOpenCreateModal(mach.name)}
+                                                            className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-orange-500 text-slate-600 hover:text-white flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-sm"
+                                                            title={`Criar OP para ${mach.name}`}
+                                                        >
+                                                            <PlusIcon className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    )}
+                                                </div>
                                             </div>
 
                                             {/* Centro: Card do Operador da Máquina */}
