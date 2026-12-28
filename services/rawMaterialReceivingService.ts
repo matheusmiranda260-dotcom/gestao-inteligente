@@ -632,9 +632,9 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
   th, .theme-cell { background: #e5e7eb !important; font-weight: 900; text-transform: uppercase; font-size: 13px; text-align: center; line-height: 1.25; color: #111827; letter-spacing: 0.25px; }
   td { background: #fff; font-weight: 400; font-size: 11px; color: #1f2937; }
   .val { text-align: center; font-weight: 400; font-size: 11.5px; height: 28px; color: #1f2937; }
-  .gap { height: 14px; }
-  .gap-lg { height: 24px; }
-  .gap-sm { height: 8px; }
+  .gap { height: 18px; }
+  .gap-lg { height: 42px; }
+  .gap-sm { height: 10px; }
   .equip-sub { width: 20%; }
   .bottom-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: 14px; }
   .ox-wrap { width: 34%; }
