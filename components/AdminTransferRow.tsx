@@ -115,6 +115,9 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
     const [tripDriver, setTripDriver] = useState('');
     const [tripInvoice, setTripInvoice] = useState('');
     const [tripNotes, setTripNotes] = useState('');
+    const [tripLotSearch, setTripLotSearch] = useState('');
+    const [tripLotSort, setTripLotSort] = useState<'asc' | 'desc'>('asc');
+    const [wizardLotSort, setWizardLotSort] = useState<'asc' | 'desc'>('asc');
     const [tripSelectedItemIds, setTripSelectedItemIds] = useState<Set<string>>(new Set());
 
     // Modal: Detalhes / Histórico / Reimpressão
@@ -271,11 +274,16 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
     const lotsForSelectedModel = useMemo(() => {
         if (!activeModelGroup) return [];
         const q = lotSearch.trim().toLowerCase();
-        return activeModelGroup.lots.filter((s) => {
-            if (!q) return true;
-            return `${s.internalLot} ${s.runNumber || ''} ${s.bitola || ''}`.toLowerCase().includes(q);
-        });
-    }, [activeModelGroup, lotSearch]);
+        return activeModelGroup.lots
+            .filter((s) => {
+                if (!q) return true;
+                return `${s.internalLot} ${s.runNumber || ''} ${s.bitola || ''}`.toLowerCase().includes(q);
+            })
+            .sort((a, b) => {
+                const cmp = String(a.internalLot || '').localeCompare(String(b.internalLot || ''), undefined, { numeric: true });
+                return wizardLotSort === 'asc' ? cmp : -cmp;
+            });
+    }, [activeModelGroup, lotSearch, wizardLotSort]);
 
     const selectedStockItemsList = useMemo(
         () => stock.filter((s) => selectedStockIds.has(s.id)),
@@ -432,6 +440,8 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
         setTripDriver('');
         setTripInvoice('');
         setTripNotes('');
+        setTripLotSearch('');
+        setTripLotSort('asc');
         setTripSelectedItemIds(new Set(remaining.length === 1 ? [remaining[0].id] : []));
     };
 
@@ -1126,6 +1136,14 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                         <div className="flex items-center gap-1.5">
                                             <button
                                                 type="button"
+                                                onClick={() => setWizardLotSort((s) => (s === 'asc' ? 'desc' : 'asc'))}
+                                                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-black cursor-pointer"
+                                                title="Alternar ordem crescente / decrescente"
+                                            >
+                                                {wizardLotSort === 'asc' ? '↑ Crescente' : '↓ Decrescente'}
+                                            </button>
+                                            <button
+                                                type="button"
                                                 onClick={() => {
                                                     setSelectedStockIds((prev) => {
                                                         const next = new Set(prev);
@@ -1493,6 +1511,16 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                 const nextTripNum = (tripModalOrder.trips?.length || 0) + 1;
                 const tripCode = formatPartialCode(tripModalOrder.code, nextTripNum);
                 const remainingItems = tripModalOrder.items.filter((i) => !i.shippedInTripCode);
+                const qLot = tripLotSearch.trim().toLowerCase();
+                const visibleRemainingItems = [...remainingItems]
+                    .filter((i) => {
+                        if (!qLot) return true;
+                        return `${i.lotNumber} ${i.bitolaOrModel} ${i.productCode || ''}`.toLowerCase().includes(qLot);
+                    })
+                    .sort((a, b) => {
+                        const cmp = String(a.lotNumber || '').localeCompare(String(b.lotNumber || ''), undefined, { numeric: true });
+                        return tripLotSort === 'asc' ? cmp : -cmp;
+                    });
                 const selectedWeight = remainingItems
                     .filter((i) => tripSelectedItemIds.has(i.id))
                     .reduce((sum, i) => sum + Number(i.weightKg || 0), 0);
@@ -1560,64 +1588,101 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                    <div>
-                                        <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">NF / Romaneio (Opcional)</label>
-                                        <input
-                                            type="text"
-                                            value={tripInvoice}
-                                            onChange={(e) => setTripInvoice(e.target.value)}
-                                            placeholder="Nº Nota Fiscal"
-                                            className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Observação</label>
-                                        <input
-                                            type="text"
-                                            value={tripNotes}
-                                            onChange={(e) => setTripNotes(e.target.value)}
-                                            placeholder="Observação desta viagem..."
-                                            className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold"
-                                        />
-                                    </div>
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Observação (Opcional)</label>
+                                    <input
+                                        type="text"
+                                        value={tripNotes}
+                                        onChange={(e) => setTripNotes(e.target.value)}
+                                        placeholder="Observação desta viagem..."
+                                        className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold"
+                                    />
                                 </div>
 
-                                {/* Checkboxes dos lotes restantes */}
+                                {/* Busca + Ordenação + Checkboxes dos lotes restantes */}
                                 <div className="border border-slate-200 rounded-xl overflow-hidden">
-                                    <div className="bg-slate-100 px-3 py-2 flex items-center justify-between text-[11px] font-black text-slate-700">
-                                        <span>Marque os lotes carregados nesta viagem ({tripSelectedItemIds.size}/{remainingItems.length}):</span>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                if (tripSelectedItemIds.size === remainingItems.length) {
-                                                    setTripSelectedItemIds(new Set());
-                                                } else {
-                                                    setTripSelectedItemIds(new Set(remainingItems.map((i) => i.id)));
-                                                }
-                                            }}
-                                            className="text-teal-700 hover:underline cursor-pointer"
-                                        >
-                                            {tripSelectedItemIds.size === remainingItems.length ? 'Desmarcar todos' : '✓ Selecionar todos'}
-                                        </button>
+                                    <div className="bg-slate-100 px-3 py-2 space-y-2 border-b border-slate-200">
+                                        <div className="flex items-center justify-between gap-2 text-[11px] font-black text-slate-700">
+                                            <span>
+                                                Marque os lotes carregados nesta viagem ({tripSelectedItemIds.size}/{remainingItems.length}):
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const allVisibleSelected =
+                                                        visibleRemainingItems.length > 0 &&
+                                                        visibleRemainingItems.every((i) => tripSelectedItemIds.has(i.id));
+                                                    setTripSelectedItemIds((prev) => {
+                                                        const next = new Set(prev);
+                                                        if (allVisibleSelected) {
+                                                            visibleRemainingItems.forEach((i) => next.delete(i.id));
+                                                        } else {
+                                                            visibleRemainingItems.forEach((i) => next.add(i.id));
+                                                        }
+                                                        return next;
+                                                    });
+                                                }}
+                                                className="text-teal-700 hover:underline cursor-pointer shrink-0"
+                                            >
+                                                {visibleRemainingItems.length > 0 &&
+                                                visibleRemainingItems.every((i) => tripSelectedItemIds.has(i.id))
+                                                    ? 'Desmarcar'
+                                                    : qLot
+                                                        ? `✓ Marcar filtrados (${visibleRemainingItems.length})`
+                                                        : '✓ Selecionar todos'}
+                                            </button>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <div className="relative flex-1">
+                                                <input
+                                                    type="text"
+                                                    value={tripLotSearch}
+                                                    onChange={(e) => setTripLotSearch(e.target.value)}
+                                                    placeholder="🔍 Procurar nº do lote..."
+                                                    className="w-full px-2.5 py-1.5 pr-7 rounded-lg border border-slate-300 text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                                                />
+                                                {tripLotSearch && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setTripLotSearch('')}
+                                                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 font-black text-xs cursor-pointer"
+                                                    >
+                                                        ×
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setTripLotSort((s) => (s === 'asc' ? 'desc' : 'asc'))}
+                                                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-[11px] font-black cursor-pointer shrink-0"
+                                                title="Ordenar lotes crescente ou decrescente"
+                                            >
+                                                {tripLotSort === 'asc' ? '↑ Crescente' : '↓ Decrescente'}
+                                            </button>
+                                        </div>
                                     </div>
                                     <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
-                                        {remainingItems.map((it) => {
-                                            const checked = tripSelectedItemIds.has(it.id);
-                                            return (
-                                                <label
-                                                    key={it.id}
-                                                    className={`flex items-center justify-between gap-2 px-3 py-2 text-xs cursor-pointer ${
-                                                        checked ? 'bg-teal-50' : 'hover:bg-slate-50'
-                                                    }`}
-                                                >
-                                                    <div className="flex items-center gap-2.5 min-w-0">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={checked}
-                                                            onChange={() => {
-                                                                setTripSelectedItemIds((prev) => {
-                                                                    const next = new Set(prev);
+                                        {visibleRemainingItems.length === 0 ? (
+                                            <div className="p-4 text-center text-xs font-semibold text-slate-400">
+                                                Nenhum lote encontrado para "{tripLotSearch}".
+                                            </div>
+                                        ) : (
+                                            visibleRemainingItems.map((it) => {
+                                                const checked = tripSelectedItemIds.has(it.id);
+                                                return (
+                                                    <label
+                                                        key={it.id}
+                                                        className={`flex items-center justify-between gap-2 px-3 py-2 text-xs cursor-pointer ${
+                                                            checked ? 'bg-teal-50' : 'hover:bg-slate-50'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-center gap-2.5 min-w-0">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={checked}
+                                                                onChange={() => {
+                                                                    setTripSelectedItemIds((prev) => {
+                                                                        const next = new Set(prev);
                                                                     if (next.has(it.id)) next.delete(it.id);
                                                                     else next.add(it.id);
                                                                     return next;
@@ -1637,7 +1702,8 @@ const AdminTransferRow: React.FC<AdminTransferRowProps> = ({
                                                     </span>
                                                 </label>
                                             );
-                                        })}
+                                        })
+                                        )}
                                     </div>
                                 </div>
 

@@ -187,7 +187,12 @@ export const printTransferRomaneio = (
         cur.pcs += getItemPcs(it);
         groupedMap.set(key, cur);
     });
-    const groupedList = Array.from(groupedMap.values());
+    const groupedList = Array.from(groupedMap.values()).map((g) => ({
+        ...g,
+        items: [...g.items].sort((a, b) =>
+            String(a.lotNumber || '').localeCompare(String(b.lotNumber || ''), undefined, { numeric: true })
+        ),
+    }));
     const materialSummaryHtml = groupedList
         .map(
             (g) =>
