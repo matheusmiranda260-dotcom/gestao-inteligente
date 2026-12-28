@@ -280,7 +280,6 @@ export const printRawMaterialEntryConference = (rec: ReceivingProcessRecord): vo
                     <td style="text-align:right;font-weight:700;color:${diff !== null && Math.abs(diff) > 30 ? '#b45309' : '#334155'};">
                         ${diff !== null ? `${diff > 0 ? '+' : ''}${Math.round(diff)} kg` : '-'}
                     </td>
-                    <td style="text-align:center;font-weight:800;color:#475569;">${l.internalLot || ''}</td>
                 </tr>
             `;
         })
@@ -321,8 +320,8 @@ export const printRawMaterialEntryConference = (rec: ReceivingProcessRecord): vo
   .tot-box .v { font-size: 14px; font-weight: 900; color: #002060; margin-top: 1px; }
 
   .notes { border: 1px dashed #64748b; border-radius: 5px; padding: 6px 8px; font-size: 10px; color: #0f172a; margin-bottom: 16px; background: #fffbeb; }
-  .signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 26px; text-align: center; font-size: 10px; color: #334155; }
-  .sign-line { border-top: 1px solid #334155; padding-top: 4px; font-weight: 800; }
+  .signs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 36px; margin-top: 34px; text-align: center; font-size: 11px; color: #334155; }
+  .sign-line { border-top: 1.2px solid #334155; padding-top: 5px; font-weight: 800; }
 </style>
 </head>
 <body>
@@ -360,7 +359,6 @@ export const printRawMaterialEntryConference = (rec: ReceivingProcessRecord): vo
           <th style="width:82px;text-align:right;">Peso Etiq.</th>
           <th style="width:82px;text-align:right;">Peso Balança</th>
           <th style="width:65px;text-align:right;">Dif.</th>
-          <th style="width:85px;text-align:center;">Lote Merco</th>
         </tr>
       </thead>
       <tbody>
@@ -386,9 +384,8 @@ export const printRawMaterialEntryConference = (rec: ReceivingProcessRecord): vo
     ${rec.notes ? `<div class="notes"><strong>Observações:</strong> ${rec.notes}</div>` : ''}
 
     <div class="signs">
-      <div class="sign-line">Conferente (${rec.createdBy})</div>
-      <div class="sign-line">Fiscal / Logística</div>
-      <div class="sign-line">Lançamento MERCO</div>
+      <div class="sign-line">Conferente</div>
+      <div class="sign-line">Encarregado</div>
     </div>
   </div>
 
