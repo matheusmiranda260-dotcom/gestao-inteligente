@@ -599,12 +599,12 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
                 : '-';
             return `
             <tr>
-                <td style="width:20%;text-align:center;">${bitolaDisplay}${s.lotNumber ? ` <span style="font-size:9.5px;color:#475569;">(Lote ${s.lotNumber})</span>` : ''}</td>
-                <td style="width:17%;text-align:center;">${rec.isgq.equipmentName || 'Paquímetro'}${equipCode ? ` (${equipCode})` : ''}</td>
-                <td style="width:14%;text-align:center;">1</td>
-                <td style="width:14%;text-align:center;">${s.measuredMm ? `${s.measuredMm} mm` : ''}</td>
-                <td style="width:16%;text-align:center;font-weight:600;color:${s.result === 'REPROVADO' ? '#991b1b' : '#111827'};">${s.result || ''}</td>
-                <td style="width:19%;text-align:center;height:30px;">&nbsp;</td>
+                <td style="width:20%;text-align:center;height:44px;">${bitolaDisplay}${s.lotNumber ? ` <span style="font-size:9.5px;color:#475569;">(Lote ${s.lotNumber})</span>` : ''}</td>
+                <td style="width:17%;text-align:center;height:44px;">${rec.isgq.equipmentName || 'Paquímetro'}${equipCode ? ` (${equipCode})` : ''}</td>
+                <td style="width:14%;text-align:center;height:44px;">1</td>
+                <td style="width:14%;text-align:center;height:44px;">${s.measuredMm ? `${s.measuredMm} mm` : ''}</td>
+                <td class="stamp-cell" style="width:16%;height:44px;">${s.result || ''}</td>
+                <td style="width:19%;text-align:center;height:44px;">&nbsp;</td>
             </tr>
         `;
         })
@@ -632,6 +632,7 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
   th, .theme-cell { background: #e5e7eb !important; font-weight: 900; text-transform: uppercase; font-size: 13px; text-align: center; line-height: 1.25; color: #111827; letter-spacing: 0.25px; }
   td { background: #fff; font-weight: 400; font-size: 11px; color: #1f2937; }
   .val { text-align: center; font-weight: 400; font-size: 11.5px; height: 28px; color: #1f2937; }
+  .stamp-cell { text-align: center; font-weight: 400; font-size: 8px; color: #d1d5db; vertical-align: bottom; padding-bottom: 2px; letter-spacing: 0.4px; }
   .gap { height: 18px; }
   .gap-lg { height: 42px; }
   .gap-sm { height: 10px; }
@@ -691,11 +692,11 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
         </thead>
         <tbody>
           <tr>
-            <td class="val">${steelTypes}</td>
-            <td class="val">${rec.supplier || ''}</td>
-            <td class="val">${Math.round(totalWeight).toLocaleString('pt-BR')} kg${totalScaleWeight > 0 ? ` <span style="font-size:9.5px;color:#4b5563;">(Bal.: ${Math.round(totalScaleWeight).toLocaleString('pt-BR')} kg)</span>` : ''}</td>
-            <td class="val">${rec.nfe || ''}</td>
-            <td class="val" style="font-weight:600;color:${rec.isgq.finalVerdict === 'REPROVADO' ? '#991b1b' : '#111827'};">${rec.isgq.finalVerdict || ''}</td>
+            <td class="val" style="height:44px;">${steelTypes}</td>
+            <td class="val" style="height:44px;">${rec.supplier || ''}</td>
+            <td class="val" style="height:44px;">${Math.round(totalWeight).toLocaleString('pt-BR')} kg${totalScaleWeight > 0 ? ` <span style="font-size:9.5px;color:#4b5563;">(Bal.: ${Math.round(totalScaleWeight).toLocaleString('pt-BR')} kg)</span>` : ''}</td>
+            <td class="val" style="height:44px;">${rec.nfe || ''}</td>
+            <td class="stamp-cell" style="height:44px;">${rec.isgq.finalVerdict || ''}</td>
           </tr>
         </tbody>
       </table>
@@ -752,12 +753,12 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
                    </thead>
                    <tbody>
                      <tr>
-                       <td class="val">Certif. Usina × ISGQ 001</td>
-                       <td class="val">${chem.cValue || '-'}%</td>
-                       <td class="val">${chem.mnValue || '-'}%</td>
-                       <td class="val">${chem.pValue || '-'}%</td>
-                       <td class="val">${chem.sValue || '-'}%</td>
-                       <td class="val" style="font-weight:600;color:${chem.result === 'REPROVADO' ? '#991b1b' : '#111827'};">${chem.result || ''}</td>
+                       <td class="val" style="height:44px;">Certif. Usina × ISGQ 001</td>
+                       <td class="val" style="height:44px;">${chem.cValue || '-'}%</td>
+                       <td class="val" style="height:44px;">${chem.mnValue || '-'}%</td>
+                       <td class="val" style="height:44px;">${chem.pValue || '-'}%</td>
+                       <td class="val" style="height:44px;">${chem.sValue || '-'}%</td>
+                       <td class="stamp-cell" style="height:44px;">${chem.result || ''}</td>
                      </tr>
                    </tbody>
                  </table>`
@@ -805,10 +806,10 @@ export const printIsgq001ControlPlan = (rec: ReceivingProcessRecord): void => {
           </thead>
           <tbody>
             <tr>
-              <td class="val" style="height:60px;font-weight:600;font-size:12px;color:${rec.isgq.visualResult === 'REPROVADO' ? '#991b1b' : '#111827'};">
+              <td class="stamp-cell" style="height:64px;">
                 ${rec.isgq.visualResult || rec.isgq.finalVerdict || ''}
               </td>
-              <td class="val" style="height:60px;">
+              <td class="val" style="height:64px;">
                 &nbsp;
               </td>
             </tr>
