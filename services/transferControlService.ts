@@ -162,18 +162,19 @@ export const printTransferRomaneio = (
         .filter((it) => !it.shippedInTripCode)
         .reduce((sum, it) => sum + Number(it.weightKg || 0), 0);
 
-    // Agrupa materiais por Código + Descrição para exibir no campo MATERIAL da ficha oficial
-    const groupedMap = new Map<string, { label: string; count: number; weight: number }>();
+    // Agrupa materiais por Código + Descrição para exibir no campo MATERIAL da ficha oficial e agrupar lotes
+    const groupedMap = new Map<string, { label: string; materialType: string; items: TransferItemLine[]; weight: number }>();
     itemsToPrint.forEach((it) => {
         const key = `${it.materialType}|${it.productCode || ''}|${it.bitolaOrModel}`;
         const label = `${it.productCode ? `[${it.productCode}] ` : ''}${it.bitolaOrModel || it.materialType}`;
-        const cur = groupedMap.get(key) || { label, count: 0, weight: 0 };
-        cur.count += 1;
+        const cur = groupedMap.get(key) || { label, materialType: it.materialType, items: [], weight: 0 };
+        cur.items.push(it);
         cur.weight += Number(it.weightKg || 0);
         groupedMap.set(key, cur);
     });
-    const materialSummaryHtml = Array.from(groupedMap.values())
-        .map((g) => `<div>${g.label} <span style="font-size:11px;color:#475569;font-weight:700;">(${g.count} ${g.count === 1 ? 'lote' : 'lotes'} • ${Math.round(g.weight).toLocaleString('pt-BR')} kg)</span></div>`)
+    const groupedList = Array.from(groupedMap.values());
+    const materialSummaryHtml = groupedList
+        .map((g) => `<div>${g.label} <span style="font-size:10.5px;color:#475569;font-weight:700;">(${g.items.length} ${g.items.length === 1 ? 'lote' : 'lotes'} • ${Math.round(g.weight).toLocaleString('pt-BR')} kg)</span></div>`)
         .join('');
 
     const formatShortBrDate = (isoOrYmd: string) => {
@@ -193,19 +194,54 @@ export const printTransferRomaneio = (
         ? `${formatShortBrDate(trip.date)} às ${trip.time}`
         : formatShortBrDate(order.createdAt);
 
-    const rowsHtml = itemsToPrint
-        .map(
-            (it, idx) => `
-            <tr>
-                <td style="text-align:center;font-weight:700;">${idx + 1}</td>
-                <td style="font-weight:900;color:#002060;">${it.lotNumber || '-'}</td>
-                <td style="font-weight:700;">${it.materialType}</td>
-                <td>${it.productCode ? `<strong>[${it.productCode}]</strong> ` : ''}${it.bitolaOrModel}</td>
-                <td style="text-align:right;font-weight:900;">${Math.round(it.weightKg || 0).toLocaleString('pt-BR')} kg</td>
-                <td style="text-align:center;font-size:11px;font-weight:700;">${it.shippedInTripCode || (isPartial ? docCode : 'Aguardando')}</td>
-            </tr>
-        `
-        )
+    // Renderiza lista enxuta em 3 colunas lado a lado (# | Lote | Peso), agrupada por modelo quando houver mais de 1
+    let globalIdx = 0;
+    const compactGroupsHtml = groupedList
+        .map((g) => {
+            const cols = 3;
+            const totalRows = Math.ceil(g.items.length / cols);
+            const tableRows: string[] = [];
+            for (let r = 0; r < totalRows; r++) {
+                let cells = '';
+                for (let c = 0; c < cols; c++) {
+                    const itemIdx = r + c * totalRows;
+                    const it = g.items[itemIdx];
+                    if (it) {
+                        const num = globalIdx + itemIdx + 1;
+                        cells += `
+                            <td class="c-num">${num}</td>
+                            <td class="c-lot">${it.lotNumber || '-'}</td>
+                            <td class="c-kg">${Math.round(it.weightKg || 0).toLocaleString('pt-BR')} kg</td>
+                        `;
+                    } else {
+                        cells += `<td class="c-num"></td><td class="c-lot"></td><td class="c-kg"></td>`;
+                    }
+                }
+                tableRows.push(`<tr>${cells}</tr>`);
+            }
+            globalIdx += g.items.length;
+
+            const groupHeader =
+                groupedList.length > 1
+                    ? `<div class="group-bar">${g.materialType.toUpperCase()} — ${g.label} (${g.items.length} lotes • ${Math.round(g.weight).toLocaleString('pt-BR')} kg)</div>`
+                    : '';
+
+            return `
+                ${groupHeader}
+                <table class="lots-table">
+                    <thead>
+                        <tr>
+                            <th class="c-num">#</th><th class="c-lot">Lote</th><th class="c-kg">Peso</th>
+                            <th class="c-num">#</th><th class="c-lot">Lote</th><th class="c-kg">Peso</th>
+                            <th class="c-num">#</th><th class="c-lot">Lote</th><th class="c-kg">Peso</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${tableRows.join('')}
+                    </tbody>
+                </table>
+            `;
+        })
         .join('');
 
     const html = `<!DOCTYPE html>
@@ -214,36 +250,40 @@ export const printTransferRomaneio = (
 <meta charset="UTF-8" />
 <title>Requisição Interna ${docCode} — Grupo Ita Aços</title>
 <style>
-  @page { size: A4 portrait; margin: 10mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #002060; margin: 0; padding: 8px; }
-  .sheet { border: 2px solid #002060; border-radius: 10px; padding: 14px; background: #fff; }
-  .header { display: flex; align-items: center; justify-content: space-between; border: 2px solid #002060; margin-bottom: 12px; }
-  .logo-box { padding: 8px 16px; background: #fff; border-right: 2px solid #002060; display: flex; align-items: center; }
-  .logo-box img { height: 50px; object-fit: contain; display: block; }
-  .title-box { flex: 1; text-align: center; padding: 8px 10px; }
-  .title-box h1 { margin: 0; font-size: 20px; color: #002060; font-weight: 900; letter-spacing: 0.4px; }
-  .title-box p { margin: 3px 0 0; font-size: 13px; color: #002060; font-weight: 800; letter-spacing: 0.3px; }
-  .code-box { background: #002060; color: #fff; padding: 10px 14px; text-align: center; min-width: 138px; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
-  .code-box .lbl { font-size: 9px; text-transform: uppercase; opacity: 0.85; font-weight: 700; }
-  .code-box .val { font-size: 19px; font-weight: 900; margin-top: 2px; }
+  @page { size: A4 portrait; margin: 7mm; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #002060; margin: 0; padding: 0; }
+  .sheet { border: 1.8px solid #002060; border-radius: 8px; padding: 10px; background: #fff; }
+  .header { display: flex; align-items: center; justify-content: space-between; border: 1.8px solid #002060; margin-bottom: 8px; }
+  .logo-box { padding: 5px 12px; background: #fff; border-right: 1.8px solid #002060; display: flex; align-items: center; }
+  .logo-box img { height: 40px; object-fit: contain; display: block; }
+  .title-box { flex: 1; text-align: center; padding: 5px 8px; }
+  .title-box h1 { margin: 0; font-size: 17px; color: #002060; font-weight: 900; letter-spacing: 0.4px; }
+  .title-box p { margin: 2px 0 0; font-size: 11px; color: #002060; font-weight: 800; letter-spacing: 0.3px; }
+  .code-box { background: #002060; color: #fff; padding: 6px 12px; text-align: center; min-width: 120px; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
+  .code-box .lbl { font-size: 8.5px; text-transform: uppercase; opacity: 0.85; font-weight: 700; }
+  .code-box .val { font-size: 16px; font-weight: 900; margin-top: 1px; }
 
-  .ficha-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-  .ficha-table td { border: 1.5px solid #002060; padding: 9px 12px; vertical-align: middle; }
-  .ficha-table .lbl-col { width: 36%; text-align: center; font-weight: 900; font-size: 12px; color: #002060; text-transform: uppercase; background: #f8fafc; }
-  .ficha-table .val-col { width: 64%; text-align: center; font-weight: 900; font-size: 14px; color: #0f172a; }
-  .sign-space { height: 34px; color: #94a3b8; font-style: italic; font-weight: 600; font-size: 12px; }
+  .ficha-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+  .ficha-table td { border: 1.2px solid #002060; padding: 4.5px 8px; vertical-align: middle; }
+  .ficha-table .lbl-col { width: 34%; text-align: center; font-weight: 900; font-size: 10.5px; color: #002060; text-transform: uppercase; background: #f8fafc; line-height: 1.2; }
+  .ficha-table .val-col { width: 66%; text-align: center; font-weight: 900; font-size: 12px; color: #0f172a; }
+  .sign-space { height: 22px; color: #94a3b8; font-style: italic; font-weight: 600; font-size: 10.5px; }
 
-  .section-title { background: #002060; color: #fff; padding: 6px 10px; font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; display: flex; justify-content: space-between; align-items: center; }
-  .lots-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 11.5px; color: #0f172a; }
-  .lots-table th { background: #e2e8f0; color: #002060; padding: 6px 8px; text-transform: uppercase; font-size: 10px; font-weight: 900; border: 1px solid #94a3b8; text-align: left; }
-  .lots-table td { padding: 5px 8px; border: 1px solid #cbd5e1; }
+  .section-title { background: #002060; color: #fff; padding: 4px 8px; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.4px; display: flex; justify-content: space-between; align-items: center; }
+  .group-bar { background: #e2e8f0; color: #002060; padding: 3px 8px; font-size: 9.5px; font-weight: 900; border: 1px solid #94a3b8; border-top: none; }
+  .lots-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 9.5px; color: #0f172a; }
+  .lots-table th { background: #f1f5f9; color: #002060; padding: 2.5px 4px; text-transform: uppercase; font-size: 8.5px; font-weight: 900; border: 1px solid #94a3b8; }
+  .lots-table td { padding: 1.8px 4px; border: 1px solid #cbd5e1; line-height: 1.15; }
   .lots-table tr:nth-child(even) td { background: #f8fafc; }
+  .c-num { width: 4%; text-align: center; color: #64748b; font-weight: 700; }
+  .c-lot { width: 16%; text-align: left; font-weight: 900; color: #002060; padding-left: 6px !important; }
+  .c-kg  { width: 13.3%; text-align: right; font-weight: 800; padding-right: 6px !important; border-right: 1.5px solid #64748b !important; }
 
-  .footer-bar { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; }
-  .foot-box { flex: 1; border: 1.5px solid #002060; border-radius: 6px; padding: 7px 10px; background: #eff6ff; }
-  .foot-box .k { font-size: 9px; font-weight: 900; text-transform: uppercase; color: #1e3a8a; }
-  .foot-box .v { font-size: 14px; font-weight: 900; color: #002060; margin-top: 2px; }
-  .notes { border: 1px dashed #64748b; border-radius: 6px; padding: 7px 10px; font-size: 11px; color: #0f172a; margin-top: 10px; background: #fffbeb; }
+  .footer-bar { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; }
+  .foot-box { flex: 1; border: 1.2px solid #002060; border-radius: 5px; padding: 5px 8px; background: #eff6ff; }
+  .foot-box .k { font-size: 8.5px; font-weight: 900; text-transform: uppercase; color: #1e3a8a; }
+  .foot-box .v { font-size: 12.5px; font-weight: 900; color: #002060; margin-top: 1px; }
+  .notes { border: 1px dashed #64748b; border-radius: 5px; padding: 5px 8px; font-size: 10px; color: #0f172a; margin-top: 6px; background: #fffbeb; }
 </style>
 </head>
 <body>
@@ -263,75 +303,55 @@ export const printTransferRomaneio = (
     <table class="ficha-table">
       <tr>
         <td class="lbl-col">MATERIAL:</td>
-        <td class="val-col" style="font-size:13px;line-height:1.35;">${materialSummaryHtml}</td>
+        <td class="val-col" style="font-size:11.5px;line-height:1.25;">${materialSummaryHtml}</td>
       </tr>
       <tr>
-        <td class="lbl-col">QUANTIDADE:</td>
-        <td class="val-col">${itemsToPrint.length} ${itemsToPrint.length === 1 ? 'lote' : 'lotes'}</td>
+        <td class="lbl-col">QUANTIDADE / PESO:</td>
+        <td class="val-col" style="font-size:13.5px;color:#002060;">
+          ${itemsToPrint.length} ${itemsToPrint.length === 1 ? 'lote' : 'lotes'} &nbsp;•&nbsp; ${Math.round(totalWeight).toLocaleString('pt-BR')} kg
+        </td>
       </tr>
       <tr>
-        <td class="lbl-col">PESO:</td>
-        <td class="val-col" style="font-size:16px;color:#002060;">${Math.round(totalWeight).toLocaleString('pt-BR')} kg</td>
-      </tr>
-      <tr>
-        <td class="lbl-col">SETOR SAÍDA:</td>
-        <td class="val-col">LAMINAÇÃO E TREFILAÇÃO</td>
-      </tr>
-      <tr>
-        <td class="lbl-col">SETOR ENTRADA:</td>
-        <td class="val-col" style="color:#002060;font-size:15px;">${order.destination}</td>
+        <td class="lbl-col">SETOR SAÍDA → SETOR ENTRADA:</td>
+        <td class="val-col" style="color:#002060;">LAMINAÇÃO E TREFILAÇÃO &nbsp;→&nbsp; ${order.destination}</td>
       </tr>
       ${
           trip
               ? `<tr>
                    <td class="lbl-col">TRANSPORTE / VIAGEM:</td>
-                   <td class="val-col" style="font-size:12px;">
+                   <td class="val-col" style="font-size:11px;">
                      Caminhão: ${trip.truckPlate || '-'} &nbsp;•&nbsp; Motorista: ${trip.driverName || '-'}${trip.invoiceNumber ? ` &nbsp;•&nbsp; NF: ${trip.invoiceNumber}` : ''}
                    </td>
                  </tr>`
               : ''
       }
       <tr>
-        <td class="lbl-col">ASSINATURA RESPONSÁVEL:<br/>SETOR LAMINAÇÃO E TREFILAÇÃO:</td>
+        <td class="lbl-col">ASSINATURA LAMINAÇÃO E TREFILAÇÃO:</td>
         <td class="val-col sign-space">Assinatura...</td>
       </tr>
       <tr>
-        <td class="lbl-col">ASSINATURA RESPONSÁVEL:<br/>SETOR ${order.destination.toUpperCase()}:</td>
+        <td class="lbl-col">ASSINATURA SETOR ${order.destination.toUpperCase()}:</td>
         <td class="val-col sign-space">Assinatura...</td>
       </tr>
       <tr>
-        <td class="lbl-col">DATA DA<br/>TRANSFERÊNCIA DE MATERIAL</td>
-        <td class="val-col" style="font-size:16px;color:#002060;">${dateDisplay}</td>
+        <td class="lbl-col">DATA DA TRANSFERÊNCIA:</td>
+        <td class="val-col" style="font-size:13px;color:#002060;">${dateDisplay}</td>
       </tr>
     </table>
 
     <div class="section-title">
-      <span>LISTA DE LOTES SELECIONADOS (${docCode})</span>
+      <span>LISTA DE LOTES (${docCode} • ${itemsToPrint.length} LOTES)</span>
       <span>RESPONSÁVEL ADM: ${(trip ? trip.createdBy : order.createdBy).toUpperCase()}</span>
     </div>
-    <table class="lots-table">
-      <thead>
-        <tr>
-          <th style="width:32px;text-align:center;">#</th>
-          <th style="width:110px;">Nº do Lote</th>
-          <th style="width:100px;">Material</th>
-          <th>Código / Descrição / Modelo</th>
-          <th style="width:95px;text-align:right;">Peso (kg)</th>
-          <th style="width:95px;text-align:center;">Viagem</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${rowsHtml}
-      </tbody>
-    </table>
+    ${compactGroupsHtml}
 
     <div class="footer-bar">
       <div class="foot-box">
-        <div class="k">${isPartial ? 'Total Carregado Nesta Viagem' : 'Total Geral da Transferência'}</div>
+        <div class="k">${isPartial ? 'Total Nesta Viagem' : 'Total Geral da Transferência'}</div>
         <div class="v">${itemsToPrint.length} lote(s) • ${Math.round(totalWeight).toLocaleString('pt-BR')} kg</div>
       </div>
       <div class="foot-box" style="background:#f8fafc;border-color:#475569;">
-        <div class="k" style="color:#475569;">Saldo Restante da Ordem Mãe (${order.code})</div>
+        <div class="k" style="color:#475569;">Saldo Restante da Mãe (${order.code})</div>
         <div class="v" style="color:#0f172a;">${remainingCount} lote(s) • ${Math.round(remainingWeight).toLocaleString('pt-BR')} kg</div>
       </div>
     </div>
