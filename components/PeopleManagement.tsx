@@ -929,7 +929,7 @@ const EmployeeDetailModal: React.FC<{
     onDelete: () => void;
     currentUser: User | null;
     readOnly?: boolean;
-    initialTab?: 'profile' | 'responsibilities' | 'development' | 'hr' | 'evaluations' | 'documents' | 'tasks';
+    initialTab?: 'profile' | 'responsibilities' | 'development' | 'hr' | 'epis' | 'evaluations' | 'documents' | 'tasks';
     orgUnits?: OrgUnit[];
     orgPositions?: OrgPosition[];
 }> = ({ employee, employees = [], onClose, onSave, onDelete, currentUser, readOnly, initialTab = 'profile', orgUnits = [], orgPositions = [] }) => {
@@ -937,8 +937,10 @@ const EmployeeDetailModal: React.FC<{
     // To ensure I don't break existing features, I will replicate it or assume it's there. 
     // Given the previous step saw the full file, I will perform a full overwrite including the Modal code to be safe.
 
-    const [activeTab, setActiveTab] = useState<'profile' | 'responsibilities' | 'development' | 'hr' | 'evaluations' | 'documents' | 'tasks'>(initialTab);
+    const [activeTab, setActiveTab] = useState<'profile' | 'responsibilities' | 'development' | 'hr' | 'epis' | 'evaluations' | 'documents' | 'tasks'>(initialTab);
     const [empData, setEmpData] = useState<Employee>(employee);
+    const [empEpiHistory, setEmpEpiHistory] = useState<EpiRequest[]>([]);
+    const [epiHistFilter, setEpiHistFilter] = useState<'all' | 'entregue' | 'solicitado' | 'chegada'>('all');
     const [responsibilities, setResponsibilities] = useState<EmployeeResponsibility[]>([]);
     const [courses, setCourses] = useState<EmployeeCourse[]>([]);
     const [absences, setAbsences] = useState<EmployeeAbsence[]>([]);
@@ -1406,6 +1408,21 @@ const EmployeeDetailModal: React.FC<{
 
             setEvaluations(evals.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
 
+            // Fetch EPIs solicitados / entregues do colaborador para o Prontuário Digital
+            try {
+                const allEpis = await loadEpiRequests();
+                const empNameNorm = (employee.name || '').trim().toLowerCase();
+                const myEpis = allEpis
+                    .filter(
+                        (r) =>
+                            (r.requestType || 'epi') === 'epi' &&
+                            (r.employeeId === employee.id ||
+                                (empNameNorm && (r.employeeName || '').trim().toLowerCase() === empNameNorm))
+                    )
+                    .sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime());
+                setEmpEpiHistory(myEpis);
+            } catch (epiErr) { console.error('Error fetching employee EPIs', epiErr); }
+
             // Fetch Kaizen Tasks
             try {
                 const allProblems = await fetchTable<KaizenProblem>('kaizen_problems');
@@ -1719,6 +1736,7 @@ const EmployeeDetailModal: React.FC<{
                         { id: 'responsibilities', label: 'Atribuições', icon: <DocumentTextIcon className="h-4 w-4" /> },
                         { id: 'development', label: 'Desenvolvimento', icon: <BookOpenIcon className="h-4 w-4" /> },
                         { id: 'hr', label: 'RH (Férias/Faltas)', icon: <ClockIcon className="h-4 w-4" /> },
+                        { id: 'epis', label: 'EPIs', icon: <span className="text-sm">🦺</span> },
                         { id: 'documents', label: 'Documentos', icon: <DocumentTextIcon className="h-4 w-4" /> },
                         { id: 'evaluations', label: 'Avaliações', icon: <StarIcon className="h-4 w-4" /> },
                         { id: 'tasks', label: 'Pendências', icon: <CheckCircleIcon className="h-4 w-4" /> },
@@ -2038,6 +2056,127 @@ const EmployeeDetailModal: React.FC<{
                             </div>
                         </div>
                     )}
+                    {activeTab === 'epis' && (() => {
+                        const getStage = (r: EpiRequest) =>
+                            r.status === 'entregue' || r.admStage === 'entregue'
+                                ? 'entregue'
+                                : r.admStage === 'solicitado'
+                                    ? 'solicitado'
+                                    : 'chegada';
+                        const entregueList = empEpiHistory.filter((r) => getStage(r) === 'entregue');
+                        const solicitadoList = empEpiHistory.filter((r) => getStage(r) === 'solicitado');
+                        const chegadaList = empEpiHistory.filter((r) => getStage(r) === 'chegada');
+                        const shown = empEpiHistory.filter((r) =>
+                            epiHistFilter === 'all' ? true : getStage(r) === epiHistFilter
+                        );
+                        return (
+                            <div className="space-y-4">
+                                <div className="grid grid-cols-3 gap-3">
+                                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center">
+                                        <div className="text-[10px] font-black uppercase text-emerald-700">✅ Entregues</div>
+                                        <div className="text-2xl font-black text-emerald-800">{entregueList.length}</div>
+                                    </div>
+                                    <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 text-center">
+                                        <div className="text-[10px] font-black uppercase text-sky-700">📤 Solicitados (Segurança)</div>
+                                        <div className="text-2xl font-black text-sky-800">{solicitadoList.length}</div>
+                                    </div>
+                                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-center">
+                                        <div className="text-[10px] font-black uppercase text-amber-700">⏳ Aguardando Lote</div>
+                                        <div className="text-2xl font-black text-amber-800">{chegadaList.length}</div>
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {([
+                                        { id: 'all', label: `Todos (${empEpiHistory.length})` },
+                                        { id: 'entregue', label: `✅ Entregues (${entregueList.length})` },
+                                        { id: 'solicitado', label: `📤 Solicitados (${solicitadoList.length})` },
+                                        { id: 'chegada', label: `⏳ Pendentes (${chegadaList.length})` },
+                                    ] as const).map((f) => (
+                                        <button
+                                            key={f.id}
+                                            type="button"
+                                            onClick={() => setEpiHistFilter(f.id)}
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
+                                                epiHistFilter === f.id
+                                                    ? 'bg-[#0F3F5C] text-white'
+                                                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                                            }`}
+                                        >
+                                            {f.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                                    <table className="w-full text-xs">
+                                        <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500">
+                                            <tr>
+                                                <th className="p-3 text-left">EPI / Item</th>
+                                                <th className="p-3 text-center">Qtd / Tam.</th>
+                                                <th className="p-3 text-center">Data Pedido</th>
+                                                <th className="p-3 text-center">Situação</th>
+                                                <th className="p-3 text-center">Data Entrega / Resp.</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100">
+                                            {shown.length === 0 ? (
+                                                <tr>
+                                                    <td colSpan={5} className="p-6 text-center text-slate-400 font-semibold">
+                                                        Nenhum registro de EPI encontrado para este colaborador.
+                                                    </td>
+                                                </tr>
+                                            ) : (
+                                                shown.map((req) => {
+                                                    const st = getStage(req);
+                                                    return (
+                                                        <tr key={req.id} className="hover:bg-slate-50">
+                                                            <td className="p-3 font-black text-slate-900">
+                                                                🦺 {req.item}
+                                                                {req.notes && (
+                                                                    <div className="text-[10px] font-normal text-slate-500">{req.notes}</div>
+                                                                )}
+                                                            </td>
+                                                            <td className="p-3 text-center font-bold text-slate-700">
+                                                                {req.quantity}x {req.size ? `(${req.size})` : ''}
+                                                            </td>
+                                                            <td className="p-3 text-center text-slate-600 font-semibold">
+                                                                {new Date(req.requestedAt).toLocaleDateString('pt-BR')}
+                                                            </td>
+                                                            <td className="p-3 text-center">
+                                                                <span
+                                                                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                                                        st === 'entregue'
+                                                                            ? 'bg-emerald-100 text-emerald-800'
+                                                                            : st === 'solicitado'
+                                                                                ? 'bg-sky-100 text-sky-800'
+                                                                                : 'bg-amber-100 text-amber-800'
+                                                                    }`}
+                                                                >
+                                                                    {st === 'entregue'
+                                                                        ? '✅ Entregue'
+                                                                        : st === 'solicitado'
+                                                                            ? '📤 Solicitado'
+                                                                            : '⏳ Pendente'}
+                                                                </span>
+                                                            </td>
+                                                            <td className="p-3 text-center text-slate-600 font-semibold">
+                                                                {req.deliveredAt
+                                                                    ? `${new Date(req.deliveredAt).toLocaleDateString('pt-BR')}${req.deliveredBy ? ` • ${req.deliveredBy}` : ''}`
+                                                                    : req.admRequestedAt
+                                                                        ? `Env. ${new Date(req.admRequestedAt).toLocaleDateString('pt-BR')}`
+                                                                        : '—'}
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        );
+                    })()}
                     {activeTab === 'evaluations' && (
                         <div className="space-y-6">
                             {/* TESTE DE CONHECIMENTO (CHA) */}
@@ -5465,39 +5604,48 @@ const EmployeeSelfDashboard: React.FC<{
                     <div className="space-y-1.5">
                         {epiRequests.slice(0, 10).map(req => {
                             const dt = formatDateTimeBR(req.requestedAt);
-                            const isPending = req.status === 'pendente';
+                            const isDelivered = req.status === 'entregue' || req.admStage === 'entregue';
+                            const isSolicitado = !isDelivered && req.admStage === 'solicitado';
+                            const isPending = !isDelivered && !isSolicitado;
                             const isPart = req.requestType === 'peca_ferramenta';
+                            const delDt = req.deliveredAt ? formatDateTimeBR(req.deliveredAt) : null;
                             return (
                                 <div
                                     key={req.id}
                                     className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs ${
-                                        isPending
-                                            ? isPart
-                                                ? 'bg-indigo-50/70 border-indigo-300'
-                                                : 'bg-amber-50 border-amber-300'
-                                            : 'bg-emerald-50 border-emerald-200'
+                                        isDelivered
+                                            ? 'bg-emerald-50 border-emerald-200'
+                                            : isSolicitado
+                                                ? 'bg-sky-50 border-sky-300'
+                                                : isPart
+                                                    ? 'bg-indigo-50/70 border-indigo-300'
+                                                    : 'bg-amber-50 border-amber-300'
                                     }`}
                                 >
                                     <div className="min-w-0">
                                         <div className="font-black text-slate-800 break-words">
                                             {isPart ? '🔧 ' : '🦺 '}
                                             {req.quantity}x {req.item} {req.size ? `(${req.size})` : ''}
-                                            {req.priority === 'Urgente' && isPending && (
+                                            {req.priority === 'Urgente' && !isDelivered && (
                                                 <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black">URGENTE</span>
                                             )}
                                         </div>
                                         <div className="text-[10px] text-slate-500 font-semibold">
                                             Pedido em {dt.date} às {dt.time}{req.machine ? ` • ${req.machine}` : ''}
+                                            {isDelivered && delDt ? ` • Entregue ${delDt.date}` : ''}
+                                            {isSolicitado ? ` • Enviado p/ ${req.admSentTo || (isPart ? 'Compras' : 'Téc. Segurança')}` : ''}
                                         </div>
                                     </div>
                                     <span
                                         className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
-                                            isPending
-                                                ? 'bg-amber-500 text-white animate-pulse'
-                                                : 'bg-emerald-600 text-white'
+                                            isDelivered
+                                                ? 'bg-emerald-600 text-white'
+                                                : isSolicitado
+                                                    ? 'bg-sky-600 text-white'
+                                                    : 'bg-amber-500 text-white animate-pulse'
                                         }`}
                                     >
-                                        {isPending ? '⏳ Aguardando' : '✅ Entregue'}
+                                        {isDelivered ? '✅ Entregue' : isSolicitado ? '📤 Solicitado' : '⏳ Aguardando'}
                                     </span>
                                 </div>
                             );

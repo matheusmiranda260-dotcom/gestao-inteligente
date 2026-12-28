@@ -58,6 +58,7 @@ const AdminRequestsRow: React.FC<AdminRequestsRowProps> = ({
     const [requests, setRequests] = useState<EpiRequest[]>([]);
     const [queueIdxByPhase, setQueueIdxByPhase] = useState<Record<string, number>>({});
     const [detailCard, setDetailCard] = useState<GroupedRequestCard | null>(null);
+    const [selectedDeliverIds, setSelectedDeliverIds] = useState<Set<string>>(new Set());
     const [admNoteInput, setAdmNoteInput] = useState('');
 
     const userName = currentUser?.username || 'gestor';
@@ -315,11 +316,16 @@ const AdminRequestsRow: React.FC<AdminRequestsRowProps> = ({
         );
     };
 
-    const handleMarkDelivered = async (card: GroupedRequestCard) => {
+    const handleMarkDelivered = async (card: GroupedRequestCard, onlyIds?: Set<string>) => {
         const nowIso = new Date().toISOString();
-        const ids = new Set(card.items.map((i) => i.id));
+        const targetIds = onlyIds && onlyIds.size > 0 ? onlyIds : new Set(card.items.map((i) => i.id));
+        const deliveredCount = card.items.filter((i) => targetIds.has(i.id)).length;
+        if (deliveredCount === 0) {
+            showNotification('Marque pelo menos 1 item que foi entregue.', 'warning');
+            return;
+        }
         const next = requests.map((r) =>
-            ids.has(r.id)
+            targetIds.has(r.id)
                 ? {
                       ...r,
                       status: 'entregue' as const,
@@ -330,8 +336,15 @@ const AdminRequestsRow: React.FC<AdminRequestsRowProps> = ({
                 : r
         );
         await persistRequests(next);
+        setSelectedDeliverIds(new Set());
         setDetailCard(null);
-        showNotification(`✅ ${card.items.length} pedido(s) marcado(s) como ENTREGUE!`, 'success');
+        const remainingCount = card.items.length - deliveredCount;
+        showNotification(
+            remainingCount > 0
+                ? `✅ ${deliveredCount} de ${card.items.length} entregue(s)! Os outros ${remainingCount} continuam em Solicitado.`
+                : `✅ Todos os ${deliveredCount} pedido(s) marcados como ENTREGUE!`,
+            'success'
+        );
     };
 
     const handleMarkSingleItemDelivered = async (itemId: string) => {
@@ -456,6 +469,7 @@ const AdminRequestsRow: React.FC<AdminRequestsRowProps> = ({
                                         type="button"
                                         onClick={() => {
                                             setAdmNoteInput(card.items[0]?.admNote || '');
+                                            setSelectedDeliverIds(new Set());
                                             setDetailCard(card);
                                         }}
                                         className="w-full text-left group cursor-pointer"
@@ -508,10 +522,17 @@ const AdminRequestsRow: React.FC<AdminRequestsRowProps> = ({
                                     {card.stage === 'solicitado' && (
                                         <button
                                             type="button"
-                                            onClick={() => handleMarkDelivered(card)}
+                                            onClick={() => {
+                                                if (card.items.length <= 1) {
+                                                    handleMarkDelivered(card);
+                                                } else {
+                                                    setSelectedDeliverIds(new Set());
+                                                    setDetailCard(card);
+                                                }
+                                            }}
                                             className="flex-1 py-1 px-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black transition cursor-pointer truncate"
                                         >
-                                            ✅ Entregue ›
+                                            {card.items.length > 1 ? `✅ Entregar (${card.items.length}) ›` : '✅ Entregue ›'}
                                         </button>
                                     )}
 
@@ -601,51 +622,91 @@ const AdminRequestsRow: React.FC<AdminRequestsRowProps> = ({
                         </div>
 
                         <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
-                            {/* Lista de Itens do Card / Lote */}
+                            {/* Lista de Itens do Card / Lote (com checkboxes p/ entrega parcial quando em Solicitado) */}
                             <div className="border border-slate-200 rounded-xl overflow-hidden">
-                                <div className="bg-slate-100 px-3 py-2 text-[11px] font-black uppercase text-slate-700">
-                                    Itens da Requisição ({detailCard.items.length})
+                                <div className="bg-slate-100 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-black uppercase text-slate-700">
+                                    <span>
+                                        {detailCard.stage === 'solicitado'
+                                            ? `Marque os itens entregues (${selectedDeliverIds.size}/${detailCard.items.length} selecionados)`
+                                            : `Itens da Requisição (${detailCard.items.length})`}
+                                    </span>
+                                    {detailCard.stage === 'solicitado' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (selectedDeliverIds.size === detailCard.items.length) {
+                                                    setSelectedDeliverIds(new Set());
+                                                } else {
+                                                    setSelectedDeliverIds(new Set(detailCard.items.map((i) => i.id)));
+                                                }
+                                            }}
+                                            className="text-emerald-700 hover:underline cursor-pointer normal-case font-black"
+                                        >
+                                            {selectedDeliverIds.size === detailCard.items.length ? 'Desmarcar todos' : '✓ Selecionar todos'}
+                                        </button>
+                                    )}
                                 </div>
                                 <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto bg-white">
-                                    {detailCard.items.map((it) => (
-                                        <div key={it.id} className="px-3 py-2.5 flex items-center justify-between gap-2">
-                                            <div className="min-w-0">
-                                                <div className="font-black text-slate-900">
-                                                    {it.quantity}x {it.item}
-                                                    {it.size && (
-                                                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
-                                                            Tam/Det: {it.size}
-                                                        </span>
+                                    {detailCard.items.map((it) => {
+                                        const isChecked = selectedDeliverIds.has(it.id);
+                                        return (
+                                            <label
+                                                key={it.id}
+                                                className={`px-3 py-2.5 flex items-center justify-between gap-2.5 ${
+                                                    detailCard.stage === 'solicitado' ? 'cursor-pointer' : ''
+                                                } ${isChecked ? 'bg-emerald-50' : 'hover:bg-slate-50'}`}
+                                            >
+                                                <div className="flex items-start gap-2.5 min-w-0">
+                                                    {detailCard.stage === 'solicitado' && (
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={isChecked}
+                                                            onChange={() => {
+                                                                setSelectedDeliverIds((prev) => {
+                                                                    const next = new Set(prev);
+                                                                    if (next.has(it.id)) next.delete(it.id);
+                                                                    else next.add(it.id);
+                                                                    return next;
+                                                                });
+                                                            }}
+                                                            className="w-4 h-4 mt-0.5 accent-emerald-600 shrink-0"
+                                                        />
                                                     )}
-                                                    {it.priority === 'Urgente' && (
-                                                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-black">
-                                                            🚨 URGENTE
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className="text-[11px] text-slate-600 mt-0.5">
-                                                    👤 <strong>{it.employeeName}</strong>
-                                                    {it.machine ? ` • Máq: ${it.machine}` : it.sector ? ` • Setor: ${it.sector}` : ''}
-                                                    {' • '}
-                                                    {new Date(it.requestedAt).toLocaleDateString('pt-BR')}
-                                                </div>
-                                                {it.notes && (
-                                                    <div className="text-[10.5px] text-slate-500 italic mt-0.5">
-                                                        Obs.: {it.notes}
+                                                    <div className="min-w-0">
+                                                        <div className="font-black text-slate-900">
+                                                            {it.quantity}x {it.item}
+                                                            {it.size && (
+                                                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                                                                    Tam/Det: {it.size}
+                                                                </span>
+                                                            )}
+                                                            {it.priority === 'Urgente' && (
+                                                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-black">
+                                                                    🚨 URGENTE
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="text-[11px] text-slate-600 mt-0.5">
+                                                            👤 <strong>{it.employeeName}</strong>
+                                                            {it.machine ? ` • Máq: ${it.machine}` : it.sector ? ` • Setor: ${it.sector}` : ''}
+                                                            {' • '}
+                                                            {new Date(it.requestedAt).toLocaleDateString('pt-BR')}
+                                                        </div>
+                                                        {it.notes && (
+                                                            <div className="text-[10.5px] text-slate-500 italic mt-0.5">
+                                                                Obs.: {it.notes}
+                                                            </div>
+                                                        )}
                                                     </div>
+                                                </div>
+                                                {detailCard.stage === 'solicitado' && isChecked && (
+                                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black shrink-0">
+                                                        ✓ Vai entregar
+                                                    </span>
                                                 )}
-                                            </div>
-                                            {detailCard.stage === 'solicitado' && detailCard.items.length > 1 && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleMarkSingleItemDelivered(it.id)}
-                                                    className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-[10px] font-black cursor-pointer shrink-0"
-                                                >
-                                                    ✓ Entregar só este
-                                                </button>
-                                            )}
-                                        </div>
-                                    ))}
+                                            </label>
+                                        );
+                                    })}
                                 </div>
                             </div>
 
@@ -702,10 +763,17 @@ const AdminRequestsRow: React.FC<AdminRequestsRowProps> = ({
                                     {detailCard.stage === 'solicitado' && (
                                         <button
                                             type="button"
-                                            onClick={() => handleMarkDelivered(detailCard)}
+                                            onClick={() =>
+                                                handleMarkDelivered(
+                                                    detailCard,
+                                                    selectedDeliverIds.size > 0 ? selectedDeliverIds : undefined
+                                                )
+                                            }
                                             className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-md cursor-pointer"
                                         >
-                                            ✅ Marcar Todos como Entregue
+                                            {selectedDeliverIds.size > 0 && selectedDeliverIds.size < detailCard.items.length
+                                                ? `✅ Confirmar Entrega Parcial (${selectedDeliverIds.size}/${detailCard.items.length})`
+                                                : `✅ Marcar Todos como Entregue (${detailCard.items.length})`}
                                         </button>
                                     )}
                                     {detailCard.stage === 'entregue' && (
