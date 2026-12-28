@@ -1358,6 +1358,7 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
             {/* MODAL 2: CONTROLE DE TEMPO DAS ETAPAS (FISCAL / MERCO / ETIQUETAR) */}
             {timerModal && (() => {
                 const meta = TIMER_STAGE_META[timerModal.stage];
+                const isMerco = timerModal.stage === 'merco';
                 const sessionMs = Math.max(0, nowTick - timerModal.startedAtMs);
                 const accumulatedMs = (timerModal.record.stageTimersMs?.[timerModal.stage] || 0) + sessionMs;
                 const formatClock = (ms: number) => {
@@ -1367,11 +1368,20 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                     const s = String(tot % 60).padStart(2, '0');
                     return `${h}:${m}:${s}`;
                 };
+                const filledMercoCount = timerModal.mercoLotsDraft.filter((l) => l.internalLot.trim().length > 0).length;
+                const totalMercoCount = timerModal.mercoLotsDraft.length;
+                const allMercoFilled = totalMercoCount > 0 && filledMercoCount === totalMercoCount;
+                const mercoTotalLabel = timerModal.mercoLotsDraft.reduce((s, l) => s + Number(l.labelWeight || 0), 0);
+                const mercoTotalScale = timerModal.mercoLotsDraft.reduce((s, l) => s + Number(l.scaleWeight || 0), 0);
 
                 return (
                     <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-                        <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
-                            <div className="bg-gradient-to-r from-violet-700 to-indigo-700 text-white px-5 py-4 flex items-center justify-between shrink-0">
+                        <div
+                            className={`bg-white rounded-2xl shadow-2xl ${
+                                isMerco ? 'max-w-5xl' : 'max-w-xl'
+                            } w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200`}
+                        >
+                            <div className="bg-gradient-to-r from-violet-700 to-indigo-700 text-white px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
                                 <div>
                                     <div className="text-[10px] font-black uppercase tracking-wider text-violet-200">
                                         {timerModal.record.code} • Conf. {timerModal.record.conferenceNumber || '-'} • NF {timerModal.record.nfe || '-'}
@@ -1380,71 +1390,162 @@ const AdminReceivingRow: React.FC<AdminReceivingRowProps> = ({
                                         {meta.emoji} {meta.title}
                                     </h2>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => handleCloseTimerStage(false)}
-                                    className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
-                                >
-                                    ×
-                                </button>
+                                <div className="flex items-center gap-2.5">
+                                    {isMerco && (
+                                        <div className="px-3 py-1 rounded-xl bg-slate-950/60 border border-white/20 text-right">
+                                            <div className="text-[8.5px] font-black uppercase text-violet-200 leading-none">
+                                                ⏱️ Tempo MERCO
+                                            </div>
+                                            <div className="text-sm font-black font-mono text-emerald-400 leading-tight mt-0.5">
+                                                {formatClock(accumulatedMs)}
+                                            </div>
+                                        </div>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => handleCloseTimerStage(false)}
+                                        className="text-white/80 hover:text-white text-2xl font-black px-2 cursor-pointer"
+                                    >
+                                        ×
+                                    </button>
+                                </div>
                             </div>
 
                             <div className="p-5 overflow-y-auto space-y-4 flex-1">
-                                <p className="text-xs font-semibold text-slate-600">{meta.description}</p>
-
-                                {/* Cronômetro Ao Vivo */}
-                                <div className="bg-slate-900 text-white rounded-2xl p-5 text-center space-y-1">
-                                    <div className="text-[10px] font-black uppercase tracking-widest text-violet-300">
-                                        ⏱️ Tempo Registrado Nesta Etapa
-                                    </div>
-                                    <div className="text-4xl font-black font-mono tracking-wider text-emerald-400">
-                                        {formatClock(accumulatedMs)}
-                                    </div>
-                                    <div className="text-[11px] font-semibold text-slate-400">
-                                        Sessão atual: {formatClock(sessionMs)}
-                                    </div>
-                                </div>
-
-                                {/* Na etapa MERCO, permite já digitar os nºs de Lote Interno gerados no Merco */}
-                                {timerModal.stage === 'merco' && (
-                                    <div className="border border-slate-200 rounded-xl overflow-hidden">
-                                        <div className="bg-slate-100 px-3 py-2 text-[11px] font-black text-slate-700">
-                                            🏷️ Lotes Internos gerados no MERCO ({timerModal.mercoLotsDraft.length} rolos):
+                                {!isMerco ? (
+                                    <>
+                                        <p className="text-xs font-semibold text-slate-600">{meta.description}</p>
+                                        {/* Cronômetro Ao Vivo Grande (Fiscal / Etiquetar) */}
+                                        <div className="bg-slate-900 text-white rounded-2xl p-5 text-center space-y-1">
+                                            <div className="text-[10px] font-black uppercase tracking-widest text-violet-300">
+                                                ⏱️ Tempo Registrado Nesta Etapa
+                                            </div>
+                                            <div className="text-4xl font-black font-mono tracking-wider text-emerald-400">
+                                                {formatClock(accumulatedMs)}
+                                            </div>
+                                            <div className="text-[11px] font-semibold text-slate-400">
+                                                Sessão atual: {formatClock(sessionMs)}
+                                            </div>
                                         </div>
-                                        <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
-                                            {timerModal.mercoLotsDraft.map((lot, idx) => (
-                                                <div key={lot.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                                                    <div className="min-w-[110px]">
-                                                        <div className="font-black text-slate-700">
-                                                            #{idx + 1} {lot.supplierLot ? `• Forn: ${lot.supplierLot}` : ''}
-                                                        </div>
-                                                        <div className="text-[10px] text-slate-500">
-                                                            {lot.runNumber ? `Corr: ${lot.runNumber} • ` : ''}{lot.bitola} • {Math.round(lot.labelWeight)} kg
-                                                        </div>
-                                                    </div>
-                                                    <input
-                                                        type="text"
-                                                        value={lot.internalLot}
-                                                        onChange={(e) => {
-                                                            const val = e.target.value;
-                                                            setTimerModal((prev) =>
-                                                                prev
-                                                                    ? {
-                                                                          ...prev,
-                                                                          mercoLotsDraft: prev.mercoLotsDraft.map((l, i) =>
-                                                                              i === idx ? { ...l, internalLot: val } : l
-                                                                          ),
-                                                                      }
-                                                                    : null
-                                                            );
-                                                        }}
-                                                        placeholder="Nº Lote Interno (MERCO)"
-                                                        className="flex-1 px-2.5 py-1.5 rounded-lg border-2 border-violet-300 font-black text-slate-900 bg-white"
-                                                    />
+                                    </>
+                                ) : (
+                                    <>
+                                        {/* Cabeçalho Somente Leitura da Conferência */}
+                                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs">
+                                            <div>
+                                                <div className="text-[9.5px] font-black uppercase text-slate-500">Data</div>
+                                                <div className="font-black text-slate-900">
+                                                    {timerModal.record.entryDate
+                                                        ? timerModal.record.entryDate.split('-').reverse().join('/')
+                                                        : '-'}
                                                 </div>
-                                            ))}
+                                            </div>
+                                            <div>
+                                                <div className="text-[9.5px] font-black uppercase text-slate-500">Fornecedor</div>
+                                                <div className="font-black text-slate-900 truncate">{timerModal.record.supplier || '-'}</div>
+                                            </div>
+                                            <div>
+                                                <div className="text-[9.5px] font-black uppercase text-slate-500">NFe</div>
+                                                <div className="font-black text-slate-900">{timerModal.record.nfe || '-'}</div>
+                                            </div>
+                                            <div>
+                                                <div className="text-[9.5px] font-black uppercase text-slate-500">Nº Conferência</div>
+                                                <div className="font-black text-violet-800">{timerModal.record.conferenceNumber || '-'}</div>
+                                            </div>
+                                            <div>
+                                                <div className="text-[9.5px] font-black uppercase text-slate-500">Peso Total</div>
+                                                <div className="font-black text-slate-900">
+                                                    {Math.round(mercoTotalLabel).toLocaleString('pt-BR')} kg
+                                                    {mercoTotalScale > 0 && (
+                                                        <span className="text-[10px] text-amber-700 ml-1">
+                                                            (Bal: {Math.round(mercoTotalScale).toLocaleString('pt-BR')})
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
                                         </div>
-                                    </div>
+
+                                        {/* Tabela da Conferência Somente Leitura + Campo Editável de Lote Interno (MERCO) */}
+                                        <div className="border border-slate-200 rounded-xl overflow-hidden">
+                                            <div className="bg-slate-100 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                <span className="font-black text-slate-800">
+                                                    🔒 Conferência (Somente Leitura) — Digite apenas o <strong>Nº Lote Interno (MERCO)</strong> de cada rolo:
+                                                </span>
+                                                <span
+                                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${
+                                                        allMercoFilled
+                                                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                                            : 'bg-amber-100 text-amber-900 border border-amber-300'
+                                                    }`}
+                                                >
+                                                    {allMercoFilled ? '✅ ' : '⏳ '}
+                                                    Preenchidos: {filledMercoCount}/{totalMercoCount} rolos
+                                                </span>
+                                            </div>
+                                            <div className="overflow-x-auto max-h-[46vh]">
+                                                <table className="w-full text-xs">
+                                                    <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500 sticky top-0">
+                                                        <tr>
+                                                            <th className="p-2 text-center w-8">#</th>
+                                                            <th className="p-2 text-left">Lote Fornecedor</th>
+                                                            <th className="p-2 text-center">Aço</th>
+                                                            <th className="p-2 text-left">Corrida</th>
+                                                            <th className="p-2 text-left">Bitola / Produto</th>
+                                                            <th className="p-2 text-right">Peso Etiq.</th>
+                                                            <th className="p-2 text-right">⚖️ Balança</th>
+                                                            <th className="p-2 text-left bg-violet-50 text-violet-900 min-w-[165px]">
+                                                                🏷️ Nº Lote Interno (MERCO) *
+                                                            </th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-slate-100 bg-white">
+                                                        {timerModal.mercoLotsDraft.map((lot, idx) => (
+                                                            <tr key={lot.id} className={lot.internalLot.trim() ? 'bg-emerald-50/30' : ''}>
+                                                                <td className="p-2 text-center font-black text-slate-400">{idx + 1}</td>
+                                                                <td className="p-2 font-bold text-slate-700">{lot.supplierLot || '—'}</td>
+                                                                <td className="p-2 text-center font-bold text-slate-600">{lot.steelType || '-'}</td>
+                                                                <td className="p-2 font-bold text-slate-700">{lot.runNumber || '—'}</td>
+                                                                <td className="p-2 font-semibold text-slate-700">
+                                                                    {lot.bitola} mm {lot.productCode ? `[${lot.productCode}]` : ''}
+                                                                </td>
+                                                                <td className="p-2 text-right font-black text-slate-900">
+                                                                    {Math.round(lot.labelWeight || 0).toLocaleString('pt-BR')} kg
+                                                                </td>
+                                                                <td className="p-2 text-right font-bold text-amber-800">
+                                                                    {lot.scaleWeight ? `${Math.round(lot.scaleWeight).toLocaleString('pt-BR')} kg` : '—'}
+                                                                </td>
+                                                                <td className="p-1.5 bg-violet-50/60">
+                                                                    <input
+                                                                        type="text"
+                                                                        value={lot.internalLot}
+                                                                        onChange={(e) => {
+                                                                            const val = e.target.value;
+                                                                            setTimerModal((prev) =>
+                                                                                prev
+                                                                                    ? {
+                                                                                          ...prev,
+                                                                                          mercoLotsDraft: prev.mercoLotsDraft.map((l, i) =>
+                                                                                              i === idx ? { ...l, internalLot: val } : l
+                                                                                          ),
+                                                                                      }
+                                                                                    : null
+                                                                            );
+                                                                        }}
+                                                                        placeholder={`Lote Merco #${idx + 1}`}
+                                                                        className={`w-full px-2.5 py-1.5 rounded-lg border-2 font-black text-slate-950 bg-white focus:outline-none focus:ring-2 focus:ring-violet-500 ${
+                                                                            lot.internalLot.trim()
+                                                                                ? 'border-emerald-400'
+                                                                                : 'border-violet-300'
+                                                                        }`}
+                                                                    />
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    </>
                                 )}
 
                                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
