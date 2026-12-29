@@ -1,6 +1,6 @@
 import { supabase } from '../supabaseClient';
 
-export type SgqCategory = 'PSGQ' | 'ISGQ' | 'DSGQ' | 'MTO';
+export type SgqCategory = string;
 
 export interface SgqCategoryMeta {
     id: SgqCategory;
@@ -10,7 +10,18 @@ export interface SgqCategoryMeta {
     badgeBg: string;
     badgeText: string;
     borderAccent: string;
+    isCustom?: boolean;
 }
+
+export const SGQ_CATEGORY_COLOR_PRESETS = [
+    { id: 'purple', label: 'Roxo', swatch: 'bg-purple-600', badgeBg: 'bg-purple-100', badgeText: 'text-purple-800', borderAccent: 'border-l-purple-600' },
+    { id: 'teal', label: 'Teal', swatch: 'bg-teal-600', badgeBg: 'bg-teal-100', badgeText: 'text-teal-800', borderAccent: 'border-l-teal-600' },
+    { id: 'rose', label: 'Rosa', swatch: 'bg-rose-600', badgeBg: 'bg-rose-100', badgeText: 'text-rose-800', borderAccent: 'border-l-rose-600' },
+    { id: 'cyan', label: 'Ciano', swatch: 'bg-cyan-600', badgeBg: 'bg-cyan-100', badgeText: 'text-cyan-800', borderAccent: 'border-l-cyan-600' },
+    { id: 'blue', label: 'Azul', swatch: 'bg-blue-600', badgeBg: 'bg-blue-100', badgeText: 'text-blue-800', borderAccent: 'border-l-blue-600' },
+    { id: 'emerald', label: 'Verde', swatch: 'bg-emerald-600', badgeBg: 'bg-emerald-100', badgeText: 'text-emerald-800', borderAccent: 'border-l-emerald-600' },
+    { id: 'amber', label: 'Âmbar', swatch: 'bg-amber-600', badgeBg: 'bg-amber-100', badgeText: 'text-amber-800', borderAccent: 'border-l-amber-600' },
+];
 
 export const SGQ_CATEGORIES: SgqCategoryMeta[] = [
     {
@@ -78,6 +89,71 @@ export interface SgqDocumentItem {
 const STORAGE_BUCKET = 'kb-files';
 const REMOTE_RECORD_ID = 'sgq_iso9001_docs_v1';
 const LOCAL_STORAGE_KEY = 'ita_sgq_iso9001_v1';
+const REMOTE_CATEGORIES_ID = 'sgq_iso9001_categories_v1';
+const LOCAL_CATEGORIES_KEY = 'ita_sgq_iso9001_categories_v1';
+
+const mergeWithDefaultCategories = (custom: SgqCategoryMeta[]): SgqCategoryMeta[] => {
+    const defaultIds = new Set(SGQ_CATEGORIES.map(c => c.id));
+    const filteredCustom = custom
+        .filter(c => c && c.id && !defaultIds.has(c.id))
+        .map(c => ({ ...c, isCustom: true }));
+    return [...SGQ_CATEGORIES, ...filteredCustom];
+};
+
+export const loadSgqCategories = async (): Promise<SgqCategoryMeta[]> => {
+    try {
+        const { data, error } = await supabase
+            .from('pcp_shift_config')
+            .select('work_days')
+            .eq('id', REMOTE_CATEGORIES_ID)
+            .maybeSingle();
+
+        if (!error && data?.work_days && Array.isArray(data.work_days.categories)) {
+            const merged = mergeWithDefaultCategories(data.work_days.categories as SgqCategoryMeta[]);
+            try {
+                localStorage.setItem(LOCAL_CATEGORIES_KEY, JSON.stringify(merged));
+            } catch {}
+            return merged;
+        }
+    } catch (e) {
+        console.warn('[SGQ] Falha ao carregar categorias do Supabase:', e);
+    }
+
+    try {
+        const cached = localStorage.getItem(LOCAL_CATEGORIES_KEY);
+        if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed)) return mergeWithDefaultCategories(parsed as SgqCategoryMeta[]);
+        }
+    } catch {}
+
+    return [...SGQ_CATEGORIES];
+};
+
+export const saveSgqCategories = async (categories: SgqCategoryMeta[]): Promise<void> => {
+    const merged = mergeWithDefaultCategories(categories);
+    try {
+        localStorage.setItem(LOCAL_CATEGORIES_KEY, JSON.stringify(merged));
+    } catch {}
+
+    try {
+        const { error } = await supabase
+            .from('pcp_shift_config')
+            .upsert({
+                id: REMOTE_CATEGORIES_ID,
+                work_days: {
+                    categories: merged,
+                    updatedAt: new Date().toISOString(),
+                },
+                updated_at: new Date().toISOString(),
+            });
+        if (error) {
+            console.error('[SGQ] Erro ao salvar categorias no Supabase:', error);
+        }
+    } catch (e) {
+        console.error('[SGQ] Erro de rede ao salvar categorias:', e);
+    }
+};
 
 export const formatSgqCode = (category: SgqCategory, num: number): string => {
     return `${category} ${String(num).padStart(3, '0')}`;
