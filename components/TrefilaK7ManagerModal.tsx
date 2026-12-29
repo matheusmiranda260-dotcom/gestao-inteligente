@@ -63,11 +63,14 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
     const [partFilter, setPartFilter] = useState<'all' | 'buy'>('all');
     const [partSearch, setPartSearch] = useState('');
     const [showSpecs, setShowSpecs] = useState(false);
+    // Aba ativa no celular (em telas menores que lg)
+    const [mobileTab, setMobileTab] = useState<'parts' | '3d' | 'cassettes'>('parts');
 
     // Dossiê da peça: fotos, vídeos, encaixe, parafusos e medidas detalhadas
     const [mediaModalOpen, setMediaModalOpen] = useState(false);
     const [mediaCaption, setMediaCaption] = useState('');
     const [uploadingMedia, setUploadingMedia] = useState(false);
+    const [uploadProgressText, setUploadProgressText] = useState('');
 
     // Modal rápido de editar K7
     const [editingK7, setEditingK7] = useState<K7CassetteUnit | null>(null);
@@ -248,30 +251,44 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
         showNotification(`🛒 Solicitação de ${deficit}x "${part.name}" enviada para Compras (Processos ADM)!`, 'success');
     };
 
-    const handleUploadPartMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
+    const handleUploadPartMedia = async (e: React.ChangeEvent<HTMLInputElement>, targetPart?: K7PartItem) => {
+        const files = Array.from(e.target.files || []);
         e.target.value = '';
-        if (!file || !selectedPart) return;
-        if (file.size > 45 * 1024 * 1024) {
-            showNotification('⚠️ Arquivo muito grande (máx. 45 MB). Envie um vídeo mais curto ou foto.', 'warning');
-            return;
+        const part = targetPart || selectedPart;
+        if (files.length === 0 || !part) return;
+
+        const validFiles = files.filter((f) => f.size <= 45 * 1024 * 1024);
+        if (validFiles.length < files.length) {
+            showNotification('⚠️ Algum arquivo passou de 45 MB e foi ignorado. Grave vídeos curtos (5–20s).', 'warning');
         }
+        if (validFiles.length === 0) return;
+
         setUploadingMedia(true);
         try {
-            const added = await uploadK7PartMedia(selectedPart.id, file, userName, mediaCaption);
-            const nextMedia = [...(selectedPart.media || []), added];
-            await handleUpdatePart(selectedPart.id, { media: nextMedia });
+            const addedList: K7PartMedia[] = [];
+            for (let i = 0; i < validFiles.length; i++) {
+                setUploadProgressText(
+                    validFiles.length > 1 ? `Enviando ${i + 1}/${validFiles.length}...` : 'Enviando...'
+                );
+                const added = await uploadK7PartMedia(part.id, validFiles[i], userName, mediaCaption);
+                addedList.push(added);
+            }
+            const nextMedia = [...(part.media || []), ...addedList];
+            await handleUpdatePart(part.id, { media: nextMedia });
             setMediaCaption('');
             showNotification(
-                added.type === 'video'
-                    ? `🎬 Vídeo anexado em "${selectedPart.name}"!`
-                    : `📸 Foto anexada em "${selectedPart.name}"!`,
+                addedList.length > 1
+                    ? `✅ ${addedList.length} arquivos enviados em "${part.name}"!`
+                    : addedList[0].type === 'video'
+                        ? `🎬 Vídeo salvo em "${part.name}"!`
+                        : `📸 Foto salva em "${part.name}"!`,
                 'success'
             );
         } catch (err: any) {
             showNotification(`Erro ao enviar mídia: ${err?.message || 'verifique a conexão'}`, 'error');
         } finally {
             setUploadingMedia(false);
+            setUploadProgressText('');
         }
     };
 
@@ -308,50 +325,90 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
     const inMachineCount = store.cassettes.filter((c) => c.status === 'na_maquina').length;
 
     return (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-            <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-[1400px] h-[94vh] flex flex-col overflow-hidden border border-slate-300">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4">
+            <div className="bg-slate-100 rounded-none sm:rounded-2xl shadow-2xl w-full max-w-[1400px] h-[100dvh] sm:h-[94vh] flex flex-col overflow-hidden border-0 sm:border border-slate-300">
                 {/* Cabeçalho */}
-                <div className="bg-gradient-to-r from-[#092334] via-[#0F3F5C] to-[#0369A1] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                    <div className="flex items-center gap-2.5">
-                        <span className="text-xl">🧊</span>
-                        <div>
-                            <div className="text-[10px] font-black uppercase tracking-wider text-cyan-200">
+                <div className="bg-gradient-to-r from-[#092334] via-[#0F3F5C] to-[#0369A1] text-white px-3 sm:px-4 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                    <div className="flex items-center gap-2">
+                        <span className="text-lg sm:text-xl">🧊</span>
+                        <div className="min-w-0">
+                            <div className="hidden sm:block text-[10px] font-black uppercase tracking-wider text-cyan-200">
                                 Trefila 1 • Gêmeo Digital 3D & Estoque Oficial (Manual MCL Masiero)
                             </div>
-                            <h2 className="text-base font-black !text-white leading-tight">
-                                Cassete de Laminação ASIC-M (Atomat) — {inMachineCount}/4 na Máquina • 6 Cassetes
+                            <h2 className="text-sm sm:text-base font-black !text-white leading-tight truncate">
+                                K7 ASIC-M — {inMachineCount}/4 na Máquina
                             </h2>
                         </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2">
                         <button
                             type="button"
                             onClick={() => setShowSpecs((v) => !v)}
-                            className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer transition border ${
+                            className={`px-2.5 sm:px-3 py-1 rounded-lg text-[10.5px] sm:text-[11px] font-black cursor-pointer transition border ${
                                 showSpecs
                                     ? 'bg-cyan-400 text-slate-950 border-cyan-300'
                                     : 'bg-white/15 hover:bg-white/25 text-white border-white/20'
                             }`}
                         >
-                            📘 Ficha Técnica ASIC-M
+                            📘 <span className="hidden sm:inline">Ficha Técnica ASIC-M</span><span className="sm:hidden">Ficha</span>
                         </button>
                         {partsToBuyCount > 0 && (
                             <button
                                 type="button"
-                                onClick={() => setPartFilter(partFilter === 'buy' ? 'all' : 'buy')}
-                                className="px-3 py-1 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black animate-pulse cursor-pointer"
+                                onClick={() => {
+                                    setMobileTab('parts');
+                                    setPartFilter(partFilter === 'buy' ? 'all' : 'buy');
+                                }}
+                                className="px-2.5 sm:px-3 py-1 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[10.5px] sm:text-[11px] font-black animate-pulse cursor-pointer"
                             >
-                                🚨 {partsToBuyCount} p/ Comprar
+                                🚨 {partsToBuyCount}
                             </button>
                         )}
                         <button
                             type="button"
                             onClick={onClose}
-                            className="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-black text-sm cursor-pointer"
+                            className="px-2.5 sm:px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-black text-xs sm:text-sm cursor-pointer"
                         >
-                            ✕ Fechar
+                            ✕ <span className="hidden sm:inline">Fechar</span>
                         </button>
                     </div>
+                </div>
+
+                {/* Navegação Rápida no Celular (somente < lg) */}
+                <div className="lg:hidden bg-white border-b border-slate-200 px-2 py-1.5 grid grid-cols-3 gap-1.5 shrink-0">
+                    <button
+                        type="button"
+                        onClick={() => setMobileTab('parts')}
+                        className={`py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                            mobileTab === 'parts'
+                                ? 'bg-[#0F3F5C] text-white shadow-sm'
+                                : 'bg-slate-100 text-slate-700'
+                        }`}
+                    >
+                        📸 Peças & Vídeos
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setMobileTab('3d')}
+                        className={`py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                            mobileTab === '3d'
+                                ? 'bg-[#0F3F5C] text-white shadow-sm'
+                                : 'bg-slate-100 text-slate-700'
+                        }`}
+                    >
+                        🧊 Ver 3D
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setMobileTab('cassettes')}
+                        className={`py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                            mobileTab === 'cassettes'
+                                ? 'bg-[#0F3F5C] text-white shadow-sm'
+                                : 'bg-slate-100 text-slate-700'
+                        }`}
+                    >
+                        ⚙️ 6 K7s ({inMachineCount}/4)
+                    </button>
                 </div>
 
                 {/* Painel Recolhível: Ficha Técnica Oficial ASIC-M (Seções 4.2, 4.4, 4.5 e 4.6) */}
@@ -406,8 +463,8 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                     </div>
                 )}
 
-                {/* Faixa dos 6 Cassetes K7 (4 posições na máquina + reservas/limpeza) */}
-                <div className="bg-white border-b border-slate-200 px-3 py-2 shrink-0">
+                {/* Faixa dos 6 Cassetes K7 (sempre visível no PC; no celular aparece na aba '6 K7s') */}
+                <div className={`${mobileTab === 'cassettes' ? 'block flex-1 overflow-y-auto' : 'hidden'} lg:block bg-white border-b border-slate-200 px-3 py-2 shrink-0`}>
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                         {store.cassettes.map((k7) => {
                             const meta = STATUS_META[k7.status];
@@ -437,9 +494,9 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                 </div>
 
                 {/* Corpo Principal: 3D à Esquerda + Controle de Peças à Direita */}
-                <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 overflow-hidden">
+                <div className={`${mobileTab === 'cassettes' ? 'hidden lg:grid' : 'flex-1 grid'} grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 p-2 sm:p-3 overflow-hidden`}>
                     {/* Esquerda: Visualizador 3D Interativo + Controles Montado / Explodido + Regulagem */}
-                    <div className="lg:col-span-7 flex flex-col gap-2 min-h-[340px]">
+                    <div className={`${mobileTab === '3d' ? 'flex' : 'hidden'} lg:flex lg:col-span-7 flex-col gap-2 min-h-[340px]`}>
                         <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs shrink-0">
                             <div className="flex items-center gap-2 flex-1 min-w-[180px]">
                                 <span className="text-[10.5px] font-black uppercase text-slate-700 shrink-0">
@@ -525,7 +582,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                     </div>
 
                     {/* Direita: Ficha da Peça Selecionada + Lista Oficial das 22 Peças */}
-                    <div className="lg:col-span-5 flex flex-col gap-2.5 overflow-hidden">
+                    <div className={`${mobileTab === 'parts' ? 'flex' : 'hidden'} lg:flex lg:col-span-5 flex-col gap-2 sm:gap-2.5 overflow-hidden`}>
                         {/* Ficha da Peça Selecionada */}
                         {selectedPart && (
                             <div className="bg-white rounded-xl border-2 border-sky-300 p-3 shadow-sm space-y-2.5 shrink-0">
@@ -563,9 +620,9 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                             type="button"
                                             onClick={() => setMediaModalOpen(true)}
                                             className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[10.5px] font-black cursor-pointer"
-                                            title="Anexar vídeos, fotos, onde encaixa, parafusos e medidas detalhadas"
+                                            title="Abrir galeria, onde encaixa, parafusos e medidas detalhadas"
                                         >
-                                            🎬 Vídeos / Encaixe ({selectedPart.media?.length || 0})
+                                            📂 Dossiê ({selectedPart.media?.length || 0})
                                         </button>
                                         <button
                                             type="button"
@@ -573,9 +630,58 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                             className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10.5px] font-black cursor-pointer"
                                             title="Enviar pedido de reposição direto para Compras no Processos ADM"
                                         >
-                                            🛒 Pedir Compras
+                                            🛒 Compras
                                         </button>
                                     </div>
+                                </div>
+
+                                {/* Captura Rápida 1-Toque (Celular / Câmera Direta / Galeria) */}
+                                <div className="grid grid-cols-3 gap-1.5">
+                                    <label
+                                        className={`py-2 px-2 rounded-xl text-center text-[11px] font-black text-white cursor-pointer transition shadow-xs flex items-center justify-center gap-1 ${
+                                            uploadingMedia ? 'bg-slate-400 pointer-events-none' : 'bg-indigo-600 hover:bg-indigo-500 active:scale-95'
+                                        }`}
+                                    >
+                                        <span>📹</span>
+                                        <span>{uploadingMedia ? uploadProgressText || '...' : 'Gravar Vídeo'}</span>
+                                        <input
+                                            type="file"
+                                            accept="video/*"
+                                            capture="environment"
+                                            onChange={handleUploadPartMedia}
+                                            className="hidden"
+                                        />
+                                    </label>
+                                    <label
+                                        className={`py-2 px-2 rounded-xl text-center text-[11px] font-black text-white cursor-pointer transition shadow-xs flex items-center justify-center gap-1 ${
+                                            uploadingMedia ? 'bg-slate-400 pointer-events-none' : 'bg-sky-600 hover:bg-sky-500 active:scale-95'
+                                        }`}
+                                    >
+                                        <span>📷</span>
+                                        <span>Tirar Foto</span>
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            capture="environment"
+                                            onChange={handleUploadPartMedia}
+                                            className="hidden"
+                                        />
+                                    </label>
+                                    <label
+                                        className={`py-2 px-2 rounded-xl text-center text-[11px] font-black text-sky-900 cursor-pointer transition border border-sky-300 flex items-center justify-center gap-1 ${
+                                            uploadingMedia ? 'bg-slate-200 pointer-events-none' : 'bg-sky-50 hover:bg-sky-100 active:scale-95'
+                                        }`}
+                                    >
+                                        <span>🖼️</span>
+                                        <span>Galeria</span>
+                                        <input
+                                            type="file"
+                                            accept="image/*,video/*"
+                                            multiple
+                                            onChange={handleUploadPartMedia}
+                                            className="hidden"
+                                        />
+                                    </label>
                                 </div>
 
                                 {/* 4 Contadores Rápidos: Na Máquina / Limpando / Guardado / Mínimo */}
@@ -872,30 +978,15 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                 </div>
                             </div>
 
-                            {/* Upload de Foto ou Vídeo da Peça */}
-                            <div className="bg-sky-50 rounded-xl p-3 border-2 border-dashed border-sky-300 space-y-2">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                        <div className="text-xs font-black text-sky-950">
-                                            🎥 Enviar Vídeo ou Foto Real desta Peça (máx. 45 MB)
-                                        </div>
-                                        <div className="text-[10.5px] text-sky-800">
-                                            Grave um vídeo girando a peça na mão, mostrando onde encaixa ou medindo no paquímetro!
-                                        </div>
+                            {/* Upload de Foto ou Vídeo da Peça (Câmera Direta + Galeria Múltipla) */}
+                            <div className="bg-sky-50 rounded-xl p-3 border-2 border-dashed border-sky-300 space-y-2.5">
+                                <div>
+                                    <div className="text-xs font-black text-sky-950">
+                                        🎥 Enviar Vídeo ou Foto Real desta Peça (máx. 45 MB por arquivo)
                                     </div>
-                                    <label
-                                        className={`px-3.5 py-2 rounded-xl font-black text-xs text-white cursor-pointer transition ${
-                                            uploadingMedia ? 'bg-slate-400 pointer-events-none' : 'bg-sky-600 hover:bg-sky-500'
-                                        }`}
-                                    >
-                                        {uploadingMedia ? '⏳ Enviando...' : '📤 Selecionar Vídeo / Foto'}
-                                        <input
-                                            type="file"
-                                            accept="image/*,video/*"
-                                            onChange={handleUploadPartMedia}
-                                            className="hidden"
-                                        />
-                                    </label>
+                                    <div className="text-[10.5px] text-sky-800">
+                                        No celular, use os botões diretos da câmera ou escolha vários arquivos da galeria de uma vez!
+                                    </div>
                                 </div>
                                 <input
                                     type="text"
@@ -904,6 +995,50 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                     placeholder="Legenda opcional antes de enviar (ex: 'Mostrando os 6 parafusos Allen e o encaixe da mangueira')"
                                     className="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-medium focus:outline-none focus:border-sky-500"
                                 />
+                                <div className="grid grid-cols-3 gap-2">
+                                    <label
+                                        className={`py-2.5 px-2 rounded-xl font-black text-xs text-white text-center cursor-pointer transition ${
+                                            uploadingMedia ? 'bg-slate-400 pointer-events-none' : 'bg-indigo-600 hover:bg-indigo-500'
+                                        }`}
+                                    >
+                                        {uploadingMedia ? uploadProgressText || '⏳...' : '📹 Gravar Vídeo'}
+                                        <input
+                                            type="file"
+                                            accept="video/*"
+                                            capture="environment"
+                                            onChange={handleUploadPartMedia}
+                                            className="hidden"
+                                        />
+                                    </label>
+                                    <label
+                                        className={`py-2.5 px-2 rounded-xl font-black text-xs text-white text-center cursor-pointer transition ${
+                                            uploadingMedia ? 'bg-slate-400 pointer-events-none' : 'bg-sky-600 hover:bg-sky-500'
+                                        }`}
+                                    >
+                                        📷 Tirar Foto
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            capture="environment"
+                                            onChange={handleUploadPartMedia}
+                                            className="hidden"
+                                        />
+                                    </label>
+                                    <label
+                                        className={`py-2.5 px-2 rounded-xl font-black text-xs text-sky-950 text-center cursor-pointer transition border border-sky-300 ${
+                                            uploadingMedia ? 'bg-slate-200 pointer-events-none' : 'bg-white hover:bg-sky-100'
+                                        }`}
+                                    >
+                                        🖼️ Galeria (Vários)
+                                        <input
+                                            type="file"
+                                            accept="image/*,video/*"
+                                            multiple
+                                            onChange={handleUploadPartMedia}
+                                            className="hidden"
+                                        />
+                                    </label>
+                                </div>
                             </div>
 
                             {/* Galeria de Vídeos & Fotos da Peça */}

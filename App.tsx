@@ -40,6 +40,7 @@ import Laboratory from './components/Laboratory';
 import DocumentManager from './components/DocumentManager';
 import MaintenanceManager from './components/MaintenanceManager';
 import QualitySGQManager from './components/QualitySGQManager';
+import TrefilaK7ManagerModal from './components/TrefilaK7ManagerModal';
 import {
     CalibrationAlertsSummary,
     getCalibrationAlertsSummary,
@@ -175,6 +176,7 @@ const App: React.FC = () => {
     >([]);
     const [calibrationAlerts, setCalibrationAlerts] = useState<CalibrationAlertsSummary | null>(null);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+    const [isK7QuickModalOpen, setIsK7QuickModalOpen] = useState(false);
     const [isPcpFullscreen, setIsPcpFullscreen] = useState<boolean>(() => {
         return localStorage.getItem('pcp_fullscreen_mode') === 'true';
     });
@@ -5099,6 +5101,15 @@ const App: React.FC = () => {
                         </div>
 
                         <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setIsK7QuickModalOpen(true)}
+                                title="Abrir Cassetes K7 ASIC-M (3D, Vídeos, Fotos e Peças)"
+                                className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-gradient-to-r from-[#0F3F5C] to-[#0284C7] hover:from-[#092334] hover:to-[#0369A1] text-white text-[11px] font-black uppercase tracking-wide shadow-sm transition cursor-pointer"
+                            >
+                                <span>🧊</span>
+                                <span>K7 3D</span>
+                            </button>
                             {isGestorUser && calibrationAlerts && calibrationAlerts.totalAlerts > 0 && (
                                 <button
                                     type="button"
@@ -5421,6 +5432,14 @@ const App: React.FC = () => {
                 </div>
                 <ShiftMotivationPrompt currentUser={currentUser} setPage={setPage} />
                 <PwaInstallPrompt />
+                {isK7QuickModalOpen && (
+                    <TrefilaK7ManagerModal
+                        isOpen={isK7QuickModalOpen}
+                        onClose={() => setIsK7QuickModalOpen(false)}
+                        currentUser={currentUser}
+                        showNotification={showNotification}
+                    />
+                )}
             </main>
         </div>
     );
