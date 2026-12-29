@@ -6,6 +6,7 @@ import type { K7MeshGroupId } from '../services/trefilaK7Service';
 interface TrefilaK7Viewer3DProps {
     explodeFactor: number; // 0 = montado, 1 = totalmente explodido (Fig. 10)
     rollClosure?: number; // 0 = rolos abertos (Fig. 13), 1 = rolos fechados (Fig. 14)
+    isolateSelected?: boolean; // true = destaca apenas a peça selecionada (fade no restante)
     selectedGroup: K7MeshGroupId | null;
     lowStockGroups: Set<K7MeshGroupId>;
     onSelectGroup: (group: K7MeshGroupId) => void;
@@ -173,6 +174,7 @@ function createGreaseNipple(chromeMat: THREE.Material): THREE.Group {
 const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
     explodeFactor,
     rollClosure = 0.5,
+    isolateSelected = false,
     selectedGroup,
     lowStockGroups,
     onSelectGroup,
@@ -183,6 +185,7 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
     const explodeCurrentRef = useRef(explodeFactor);
     const rollClosureTargetRef = useRef(rollClosure);
     const rollClosureCurrentRef = useRef(rollClosure);
+    const isolateSelectedRef = useRef(isolateSelected);
     const selectedGroupRef = useRef<K7MeshGroupId | null>(selectedGroup);
     const lowStockRef = useRef<Set<K7MeshGroupId>>(lowStockGroups);
     const onSelectRef = useRef(onSelectGroup);
@@ -191,6 +194,7 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
 
     explodeTargetRef.current = explodeFactor;
     rollClosureTargetRef.current = rollClosure;
+    isolateSelectedRef.current = isolateSelected;
     selectedGroupRef.current = selectedGroup;
     lowStockRef.current = lowStockGroups;
     onSelectRef.current = onSelectGroup;
@@ -541,23 +545,103 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
                 rolRoloGroup.position.set(passX, dirY * 0.62, dirZ * 0.62);
                 registerPart(rolRoloGroup, 'rolamentos_rolo', new THREE.Vector3(side * 0.95, dirY * 1.15, dirZ * 1.15), radialVec);
 
-                // ITEM 3 — Pino de refrigeração com passagem direta + porca sextavada grande + cotovelo
+                // ITEM 3 — Pino de refrigeração com passagem direta (MODELAGEM REAL: 145,07mm)
+                // Baseado na foto c/ paquímetro (145,07mm) e vídeo 360° real da peça:
+                // [Cabeça c/ 2 rebaixos planos] + [Colar Ø35mm c/ conexão lateral de graxa] +
+                // [Haste retificada Ø25mm c/ furo radial de lubrificação no centro] +
+                // [Ponta c/ rosca fina + furo passante de refrigeração + porca sextavada]
                 const pinoRefrigGroup = new THREE.Group();
-                const pinShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.92, 24), chromeMat);
+                const dirSign = side; // colar voltado p/ fora, rosca+porca p/ dentro
+
+                // 1) Haste principal retificada Ø25mm (~96mm proporcionais)
+                const pinShaft = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.115, 0.115, 0.72, 28),
+                    chromeMat
+                );
                 pinShaft.rotation.z = Math.PI / 2;
+                pinShaft.position.x = -dirSign * 0.04;
                 pinoRefrigGroup.add(pinShaft);
-                // Porca sextavada grande de aperto do pino (bem visível na foto real!)
-                const bigNut = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.13, 6), machinedSteel);
-                bigNut.rotation.z = Math.PI / 2;
-                bigNut.position.x = -side * 0.44;
-                pinoRefrigGroup.add(bigNut);
-                // Cotovelos 1/4 NPT nas pontas
-                [-0.48, 0.48].forEach((px) => {
-                    const elbow = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.15, 12), chromeMat);
-                    elbow.position.set(px, 0.06, 0.06);
-                    elbow.rotation.x = Math.PI / 3;
-                    pinoRefrigGroup.add(elbow);
-                });
+
+                // Furo radial de saída de graxa bem no centro da haste (visto aos 00:02 e 00:05 do vídeo!)
+                const radialGreasePort = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.022, 0.022, 0.03, 12),
+                    socketDark
+                );
+                radialGreasePort.position.set(-dirSign * 0.04, 0.11, 0);
+                pinoRefrigGroup.add(radialGreasePort);
+
+                // 2) Colar escalonado Ø35mm (~25mm proporcionais) na extremidade externa
+                const collar = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.165, 0.165, 0.19, 32),
+                    brushedSteel
+                );
+                collar.rotation.z = Math.PI / 2;
+                collar.position.x = dirSign * 0.39;
+                pinoRefrigGroup.add(collar);
+
+                // Conexão/bujão sextavado radial de graxa na lateral do colar (visto aos 00:02 e 00:12!)
+                const sideGreasePlug = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.045, 0.045, 0.08, 6),
+                    chromeMat
+                );
+                sideGreasePlug.position.set(dirSign * 0.39, 0.185, 0);
+                pinoRefrigGroup.add(sideGreasePlug);
+                const sidePlugBore = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.022, 0.022, 0.02, 10),
+                    socketDark
+                );
+                sidePlugBore.position.set(dirSign * 0.39, 0.225, 0);
+                pinoRefrigGroup.add(sidePlugBore);
+
+                // 3) Cabeça c/ rebaixos paralelos p/ chave (~10mm) na ponta do colar + furo passante
+                const wrenchBoss = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.09, 0.21, 0.26),
+                    machinedSteel
+                );
+                wrenchBoss.position.x = dirSign * 0.525;
+                pinoRefrigGroup.add(wrenchBoss);
+                const headThroughBore = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.058, 0.058, 0.04, 18),
+                    socketDark
+                );
+                headThroughBore.rotation.z = Math.PI / 2;
+                headThroughBore.position.x = dirSign * 0.56;
+                pinoRefrigGroup.add(headThroughBore);
+
+                // 4) Ponta roscada fina (~14mm) + filetes de rosca + furo passante central de água
+                const threadCore = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.105, 0.105, 0.13, 24),
+                    darkOxide
+                );
+                threadCore.rotation.z = Math.PI / 2;
+                threadCore.position.x = -dirSign * 0.46;
+                pinoRefrigGroup.add(threadCore);
+                for (let tr = 0; tr < 5; tr++) {
+                    const threadRing = new THREE.Mesh(
+                        new THREE.TorusGeometry(0.108, 0.008, 8, 24),
+                        machinedSteel
+                    );
+                    threadRing.rotation.y = Math.PI / 2;
+                    threadRing.position.x = -dirSign * (0.415 + tr * 0.022);
+                    pinoRefrigGroup.add(threadRing);
+                }
+                const tailThroughBore = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.058, 0.058, 0.04, 18),
+                    socketDark
+                );
+                tailThroughBore.rotation.z = Math.PI / 2;
+                tailThroughBore.position.x = -dirSign * 0.52;
+                pinoRefrigGroup.add(tailThroughBore);
+
+                // 5) Porca sextavada grande de travamento na ponta roscada (vista aos 00:15–00:19 do vídeo!)
+                const lockHexNut = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.185, 0.185, 0.11, 6),
+                    brushedSteel
+                );
+                lockHexNut.rotation.z = Math.PI / 2;
+                lockHexNut.position.x = -dirSign * 0.455;
+                pinoRefrigGroup.add(lockHexNut);
+
                 pinoRefrigGroup.position.set(passX, dirY * 0.62, dirZ * 0.62);
                 registerPart(pinoRefrigGroup, 'pinos_refrig', new THREE.Vector3(side * 1.35, dirY * 1.45, dirZ * 1.45), radialVec);
 
@@ -748,6 +832,7 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
             const closureOffset = (0.5 - rollClosureCurrentRef.current) * 0.18;
 
             const sel = selectedGroupRef.current;
+            const isolate = isolateSelectedRef.current && Boolean(sel);
             const lowSet = lowStockRef.current;
             const pulse = (Math.sin(t * 5) + 1) * 0.5;
 
@@ -759,14 +844,15 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
 
                 const isSelected = sel === p.groupId;
                 const isLow = lowSet.has(p.groupId);
+                p.object.visible = !isolate || isSelected;
 
                 for (const m of p.meshes) {
                     const mat = m.material as THREE.MeshStandardMaterial;
                     if (!mat || !mat.emissive) continue;
-                    if (isSelected) {
+                    if (isSelected && !isolate) {
                         mat.emissive.setHex(0x0ea5e9);
                         mat.emissiveIntensity = 0.42 + pulse * 0.2;
-                    } else if (isLow) {
+                    } else if (isLow && !isolate) {
                         mat.emissive.setHex(0xef4444);
                         mat.emissiveIntensity = 0.14 + pulse * 0.35;
                     } else {

@@ -57,6 +57,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
     const [store, setStore] = useState<K7ControlStore>(getDefaultK7Store);
     const [explodePct, setExplodePct] = useState<number>(0);
     const [rollClosurePct, setRollClosurePct] = useState<number>(50);
+    const [isolateSelected, setIsolateSelected] = useState<boolean>(false);
     const [selectedGroup, setSelectedGroup] = useState<K7MeshGroupId | null>('aneis');
     const [selectedPartId, setSelectedPartId] = useState<string>('asic-21');
     const [camTrigger, setCamTrigger] = useState<{ view: 'iso' | 'front' | 'side' | 'top'; seq: number }>({ view: 'iso', seq: 0 });
@@ -564,6 +565,18 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                 </button>
                                 <button
                                     type="button"
+                                    onClick={() => setIsolateSelected((v) => !v)}
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer transition ${
+                                        isolateSelected
+                                            ? 'bg-amber-500 text-slate-950 shadow-sm'
+                                            : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                                    }`}
+                                    title="Oculta as outras peças para inspecionar somente a peça selecionada em 360°"
+                                >
+                                    {isolateSelected ? '👁️ Ver Tudo' : '🔍 Isolar Peça'}
+                                </button>
+                                <button
+                                    type="button"
                                     onClick={() => setCamTrigger((c) => ({ view: 'iso', seq: c.seq + 1 }))}
                                     className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[10px] font-black cursor-pointer"
                                 >
@@ -590,6 +603,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                             <TrefilaK7Viewer3D
                                 explodeFactor={explodePct / 100}
                                 rollClosure={rollClosurePct / 100}
+                                isolateSelected={isolateSelected}
                                 selectedGroup={selectedGroup}
                                 lowStockGroups={lowStockGroups}
                                 onSelectGroup={handleSelect3DGroup}
