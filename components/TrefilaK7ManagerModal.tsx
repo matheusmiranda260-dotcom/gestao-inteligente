@@ -65,6 +65,8 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
     const [showSpecs, setShowSpecs] = useState(false);
     // Aba ativa no celular (em telas menores que lg)
     const [mobileTab, setMobileTab] = useState<'parts' | '3d' | 'cassettes'>('parts');
+    const [showMobileCounters, setShowMobileCounters] = useState(false);
+    const partsScrollRef = React.useRef<HTMLDivElement>(null);
 
     // Dossiê da peça: fotos, vídeos, encaixe, parafusos e medidas detalhadas
     const [mediaModalOpen, setMediaModalOpen] = useState(false);
@@ -582,10 +584,37 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                     </div>
 
                     {/* Direita: Ficha da Peça Selecionada + Lista Oficial das 22 Peças */}
-                    <div className={`${mobileTab === 'parts' ? 'flex' : 'hidden'} lg:flex lg:col-span-5 flex-col gap-2 sm:gap-2.5 overflow-hidden`}>
+                    <div
+                        ref={partsScrollRef}
+                        className={`${mobileTab === 'parts' ? 'flex' : 'hidden'} lg:flex lg:col-span-5 flex-col gap-2 sm:gap-2.5 overflow-y-auto lg:overflow-hidden min-h-0`}
+                    >
+                        {/* Seletor Rápido Nativo no Celular (1 toque para trocar entre os 22 itens!) */}
+                        <div className="lg:hidden bg-[#0F3F5C] rounded-xl p-2.5 shadow-sm shrink-0 space-y-1">
+                            <label className="block text-[10px] font-black uppercase tracking-wider text-cyan-200">
+                                👆 Escolher Peça da Lista ({store.parts.length} itens):
+                            </label>
+                            <select
+                                value={selectedPart?.id || ''}
+                                onChange={(e) => {
+                                    const found = store.parts.find((p) => p.id === e.target.value);
+                                    if (found) {
+                                        setSelectedPartId(found.id);
+                                        setSelectedGroup(found.meshGroup);
+                                    }
+                                }}
+                                className="w-full px-3 py-2.5 rounded-lg bg-white text-slate-900 font-black text-sm border-2 border-cyan-300 focus:outline-none"
+                            >
+                                {store.parts.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                        {p.code} — {p.name} ({p.qtyPerCassette}x){(p.media?.length || 0) > 0 ? ` [🎬 ${p.media!.length}]` : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
                         {/* Ficha da Peça Selecionada */}
                         {selectedPart && (
-                            <div className="bg-white rounded-xl border-2 border-sky-300 p-3 shadow-sm space-y-2.5 shrink-0">
+                            <div className="bg-white rounded-xl border-2 border-sky-300 p-2.5 sm:p-3 shadow-sm space-y-2 shrink-0">
                                 <div className="flex items-start justify-between gap-2">
                                     <div className="min-w-0 flex-1">
                                         <div className="flex flex-wrap items-center gap-1.5">
@@ -684,8 +713,22 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                     </label>
                                 </div>
 
+                                {/* Toggle compacto de estoque no celular */}
+                                <div className="lg:hidden flex items-center justify-between pt-1 border-t border-slate-100">
+                                    <span className="text-[10.5px] font-bold text-slate-600">
+                                        Estoque: 🟢{selectedPart.qtyInMachine} • 🔵{selectedPart.qtyCleaning} • ⚪{selectedPart.qtyStored} (Mín {selectedPart.minStock})
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowMobileCounters((v) => !v)}
+                                        className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-black cursor-pointer"
+                                    >
+                                        {showMobileCounters ? 'Ocultar ▲' : 'Ajustar Qtd ▼'}
+                                    </button>
+                                </div>
+
                                 {/* 4 Contadores Rápidos: Na Máquina / Limpando / Guardado / Mínimo */}
-                                <div className="grid grid-cols-4 gap-1.5 text-center">
+                                <div className={`${showMobileCounters ? 'grid' : 'hidden'} lg:grid grid-cols-4 gap-1.5 text-center`}>
                                     {[
                                         { key: 'qtyInMachine' as const, label: '🟢 Máquina', cls: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
                                         { key: 'qtyCleaning' as const, label: '🔵 Limpando', cls: 'bg-sky-50 border-sky-200 text-sky-900' },
@@ -728,7 +771,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                         )}
 
                         {/* Lista Completa de Peças do Manual ASIC-M */}
-                        <div className="bg-white rounded-xl border border-slate-200 flex-1 flex flex-col overflow-hidden shadow-xs">
+                        <div className="bg-white rounded-xl border border-slate-200 lg:flex-1 flex flex-col lg:overflow-hidden shadow-xs">
                             <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-1.5 shrink-0">
                                 <div className="flex items-center gap-1.5">
                                     <button
@@ -834,7 +877,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                 </form>
                             )}
 
-                            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+                            <div className="lg:flex-1 lg:overflow-y-auto divide-y divide-slate-100">
                                 {visibleParts.map((p) => {
                                     const active = p.id === selectedPart?.id;
                                     const needBuy = p.qtyStored < p.minStock;
@@ -844,8 +887,11 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                             onClick={() => {
                                                 setSelectedPartId(p.id);
                                                 setSelectedGroup(p.meshGroup);
+                                                if (partsScrollRef.current && window.innerWidth < 1024) {
+                                                    partsScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+                                                }
                                             }}
-                                            className={`px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer transition ${
+                                            className={`px-3 py-2.5 lg:py-2 flex items-center justify-between gap-2 text-xs cursor-pointer transition ${
                                                 active
                                                     ? 'bg-sky-50 border-l-4 border-l-sky-600'
                                                     : needBuy
@@ -853,8 +899,8 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                                         : 'hover:bg-slate-50'
                                             }`}
                                         >
-                                            <div className="min-w-0">
-                                                <div className="font-black text-slate-900 truncate">
+                                            <div className="min-w-0 flex-1">
+                                                <div className="font-black text-slate-900 leading-snug lg:truncate">
                                                     <span className="inline-block px-1.5 py-0.2 rounded bg-slate-200 text-sky-900 text-[9.5px] font-black mr-1.5">
                                                         {p.code}
                                                     </span>
