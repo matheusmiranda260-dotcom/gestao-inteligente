@@ -73,6 +73,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
     const [mediaCaption, setMediaCaption] = useState('');
     const [uploadingMedia, setUploadingMedia] = useState(false);
     const [uploadProgressText, setUploadProgressText] = useState('');
+    const [uploadFeedback, setUploadFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
     // Modal rápido de editar K7
     const [editingK7, setEditingK7] = useState<K7CassetteUnit | null>(null);
@@ -266,6 +267,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
         if (validFiles.length === 0) return;
 
         setUploadingMedia(true);
+        setUploadFeedback(null);
         try {
             const addedList: K7PartMedia[] = [];
             for (let i = 0; i < validFiles.length; i++) {
@@ -278,16 +280,18 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
             const nextMedia = [...(part.media || []), ...addedList];
             await handleUpdatePart(part.id, { media: nextMedia });
             setMediaCaption('');
-            showNotification(
+            const okMsg =
                 addedList.length > 1
-                    ? `✅ ${addedList.length} arquivos enviados em "${part.name}"!`
+                    ? `✅ ${addedList.length} arquivos salvos em "${part.code}"!`
                     : addedList[0].type === 'video'
-                        ? `🎬 Vídeo salvo em "${part.name}"!`
-                        : `📸 Foto salva em "${part.name}"!`,
-                'success'
-            );
+                        ? `✅ Vídeo salvo em "${part.code}"! (${nextMedia.length} anexo(s))`
+                        : `✅ Foto salva em "${part.code}"! (${nextMedia.length} anexo(s))`;
+            setUploadFeedback({ type: 'success', text: okMsg });
+            showNotification(okMsg, 'success');
         } catch (err: any) {
-            showNotification(`Erro ao enviar mídia: ${err?.message || 'verifique a conexão'}`, 'error');
+            const errMsg = `❌ Erro ao enviar: ${err?.message || 'verifique a conexão'}`;
+            setUploadFeedback({ type: 'error', text: errMsg });
+            showNotification(errMsg, 'error');
         } finally {
             setUploadingMedia(false);
             setUploadProgressText('');
@@ -712,6 +716,61 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                         />
                                     </label>
                                 </div>
+
+                                {/* Feedback visível direto dentro do card (nunca fica escondido atrás do modal) */}
+                                {uploadFeedback && (
+                                    <div
+                                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black flex items-center justify-between gap-2 ${
+                                            uploadFeedback.type === 'success'
+                                                ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                                                : 'bg-rose-100 text-rose-900 border border-rose-300'
+                                        }`}
+                                    >
+                                        <span>{uploadFeedback.text}</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setUploadFeedback(null)}
+                                            className="font-black opacity-70 hover:opacity-100 cursor-pointer"
+                                        >
+                                            ×
+                                        </button>
+                                    </div>
+                                )}
+
+                                {/* Miniaturas imediatas dos vídeos/fotos já salvos nesta peça */}
+                                {selectedPart.media && selectedPart.media.length > 0 && (
+                                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                                        {selectedPart.media.map((m) => (
+                                            <button
+                                                key={m.id}
+                                                type="button"
+                                                onClick={() => setMediaModalOpen(true)}
+                                                className="relative w-14 h-14 rounded-lg overflow-hidden border-2 border-sky-300 bg-slate-900 shrink-0 cursor-pointer hover:border-sky-500"
+                                                title={m.caption || m.name}
+                                            >
+                                                {m.type === 'video' ? (
+                                                    <div className="w-full h-full flex flex-col items-center justify-center bg-indigo-950 text-white text-[9px] font-black">
+                                                        <span className="text-base leading-none">🎬</span>
+                                                        <span>VÍDEO</span>
+                                                    </div>
+                                                ) : (
+                                                    <img
+                                                        src={m.url}
+                                                        alt={m.caption || m.name}
+                                                        className="w-full h-full object-cover"
+                                                    />
+                                                )}
+                                            </button>
+                                        ))}
+                                        <button
+                                            type="button"
+                                            onClick={() => setMediaModalOpen(true)}
+                                            className="px-2.5 h-14 rounded-lg border border-dashed border-sky-300 bg-sky-50 text-sky-900 text-[10px] font-black shrink-0 cursor-pointer"
+                                        >
+                                            Ver todos ({selectedPart.media.length})
+                                        </button>
+                                    </div>
+                                )}
 
                                 {/* Toggle compacto de estoque no celular */}
                                 <div className="lg:hidden flex items-center justify-between pt-1 border-t border-slate-100">

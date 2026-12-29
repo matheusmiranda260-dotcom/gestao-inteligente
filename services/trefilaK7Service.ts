@@ -1,4 +1,4 @@
-import { supabase } from '../supabaseClient';
+import { supabase, supabaseDirect } from '../supabaseClient';
 
 export type K7UnitStatus = 'na_maquina' | 'setup_pronto' | 'em_limpeza' | 'guardado';
 
@@ -96,6 +96,33 @@ const LOCAL_KEY = 'ita_trefila_k7_atomat_v2';
 const STORAGE_BUCKET = 'kb-files';
 const CURRENT_SCHEMA_VERSION = 2;
 
+// Comprime fotos pesadas de celular (> 1,2 MB) para ~300-500 KB mantendo ótima nitidez
+const compressImageIfNeeded = async (file: File): Promise<File> => {
+    if (!file.type.startsWith('image/') || file.size <= 1.2 * 1024 * 1024) return file;
+    try {
+        const bitmap = await createImageBitmap(file);
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+        const w = Math.round(bitmap.width * scale);
+        const h = Math.round(bitmap.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return file;
+        ctx.drawImage(bitmap, 0, 0, w, h);
+        bitmap.close();
+        const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.84)
+        );
+        if (!blob || blob.size >= file.size) return file;
+        const baseName = file.name.replace(/\.[^.]+$/, '');
+        return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
+    } catch {
+        return file;
+    }
+};
+
 export const uploadK7PartMedia = async (
     partId: string,
     file: File,
@@ -103,22 +130,58 @@ export const uploadK7PartMedia = async (
     caption?: string
 ): Promise<K7PartMedia> => {
     const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|avi)$/i.test(file.name);
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const preparedFile = isVideo ? file : await compressImageIfNeeded(file);
+    const safeName = preparedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storagePath = `trefila-k7-media/${partId}/${Date.now()}_${safeName}`;
 
-    const { error } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(storagePath, file, { upsert: true, contentType: file.type || undefined });
+    // Proxy da Vercel tem limite de ~4,5 MB por requisição.
+    // Arquivos > 3,5 MB (especialmente vídeos) sobem direto no Supabase; se falhar, tenta via proxy.
+    const isLarge = preparedFile.size > 3.5 * 1024 * 1024;
+    const primaryClient = isLarge ? supabaseDirect : supabase;
+    const fallbackClient = isLarge ? supabase : supabaseDirect;
 
-    if (error) {
-        throw new Error(error.message || 'Erro ao enviar arquivo para o armazenamento.');
+    let uploadError: any = null;
+    try {
+        const res = await primaryClient.storage
+            .from(STORAGE_BUCKET)
+            .upload(storagePath, preparedFile, { upsert: true, contentType: preparedFile.type || undefined });
+        uploadError = res.error;
+    } catch (e: any) {
+        uploadError = e;
     }
 
+    if (uploadError) {
+        try {
+            const res2 = await fallbackClient.storage
+                .from(STORAGE_BUCKET)
+                .upload(storagePath, preparedFile, { upsert: true, contentType: preparedFile.type || undefined });
+            if (!res2.error) {
+                uploadError = null;
+            } else {
+                uploadError = res2.error;
+            }
+        } catch (e2: any) {
+            uploadError = uploadError || e2;
+        }
+    }
+
+    if (uploadError) {
+        const sizeMb = (preparedFile.size / (1024 * 1024)).toFixed(1);
+        const msg = String(uploadError?.message || uploadError || '');
+        if (isLarge && /413|payload|fetch|network/i.test(msg)) {
+            throw new Error(
+                `Vídeo de ${sizeMb} MB bloqueado pela rede/proxy. Tente no 4G/5G ou grave um vídeo mais curto (até 10s).`
+            );
+        }
+        throw new Error(msg || 'Erro ao enviar arquivo para o armazenamento.');
+    }
+
+    // Usa supabase.storage.getPublicUrl para respeitar proxy da fábrica na visualização
     const { data } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
     return {
         id: `k7m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         type: isVideo ? 'video' : 'image',
-        name: file.name,
+        name: preparedFile.name,
         url: data.publicUrl,
         storagePath,
         caption: caption?.trim() || '',

@@ -23,3 +23,5 @@ const supabaseUrl = isUsingSupabaseProxy
     : directSupabaseUrl;
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+// Cliente direto (usado para uploads grandes > 3,5 MB como vídeos, contornando limite de 4,5 MB do proxy Vercel)
+export const supabaseDirect = createClient(directSupabaseUrl, supabaseAnonKey);
