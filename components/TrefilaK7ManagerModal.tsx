@@ -73,6 +73,7 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
     const [mediaCaption, setMediaCaption] = useState('');
     const [uploadingMedia, setUploadingMedia] = useState(false);
     const [uploadProgressText, setUploadProgressText] = useState('');
+    const [uploadProgressPct, setUploadProgressPct] = useState(0);
     const [uploadFeedback, setUploadFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
     // Modal rápido de editar K7
@@ -267,14 +268,23 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
         if (validFiles.length === 0) return;
 
         setUploadingMedia(true);
+        setUploadProgressPct(0);
         setUploadFeedback(null);
         try {
             const addedList: K7PartMedia[] = [];
             for (let i = 0; i < validFiles.length; i++) {
-                setUploadProgressText(
-                    validFiles.length > 1 ? `Enviando ${i + 1}/${validFiles.length}...` : 'Enviando...'
+                const fileLabel = validFiles.length > 1 ? `(${i + 1}/${validFiles.length}) ` : '';
+                setUploadProgressText(`Enviando ${fileLabel}...`);
+                const added = await uploadK7PartMedia(
+                    part.id,
+                    validFiles[i],
+                    userName,
+                    mediaCaption,
+                    (pct, sizeMb) => {
+                        setUploadProgressPct(pct);
+                        setUploadProgressText(`${fileLabel}${pct}% (${sizeMb} MB)`);
+                    }
                 );
-                const added = await uploadK7PartMedia(part.id, validFiles[i], userName, mediaCaption);
                 addedList.push(added);
             }
             const nextMedia = [...(part.media || []), ...addedList];
@@ -289,12 +299,13 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
             setUploadFeedback({ type: 'success', text: okMsg });
             showNotification(okMsg, 'success');
         } catch (err: any) {
-            const errMsg = `❌ Erro ao enviar: ${err?.message || 'verifique a conexão'}`;
+            const errMsg = `❌ ${err?.message || 'Erro ao enviar, verifique a conexão'}`;
             setUploadFeedback({ type: 'error', text: errMsg });
             showNotification(errMsg, 'error');
         } finally {
             setUploadingMedia(false);
             setUploadProgressText('');
+            setUploadProgressPct(0);
         }
     };
 
@@ -716,6 +727,22 @@ const TrefilaK7ManagerModal: React.FC<TrefilaK7ManagerModalProps> = ({
                                         />
                                     </label>
                                 </div>
+
+                                {/* Barra de Progresso Real do Upload (%) */}
+                                {uploadingMedia && (
+                                    <div className="bg-sky-50 border border-sky-200 rounded-lg p-2 space-y-1">
+                                        <div className="flex items-center justify-between text-[11px] font-black text-sky-900">
+                                            <span>⏳ Enviando arquivo...</span>
+                                            <span>{uploadProgressText || `${uploadProgressPct}%`}</span>
+                                        </div>
+                                        <div className="w-full h-2 bg-sky-200 rounded-full overflow-hidden">
+                                            <div
+                                                className="h-full bg-gradient-to-r from-indigo-600 to-sky-500 transition-all duration-200"
+                                                style={{ width: `${Math.max(5, uploadProgressPct)}%` }}
+                                            />
+                                        </div>
+                                    </div>
+                                )}
 
                                 {/* Feedback visível direto dentro do card (nunca fica escondido atrás do modal) */}
                                 {uploadFeedback && (

@@ -1,4 +1,4 @@
-import { supabase, supabaseDirect } from '../supabaseClient';
+import { supabase, directSupabaseUrl, supabaseUrl, supabaseAnonKey } from '../supabaseClient';
 
 export type K7UnitStatus = 'na_maquina' | 'setup_pronto' | 'em_limpeza' | 'guardado';
 
@@ -123,60 +123,115 @@ const compressImageIfNeeded = async (file: File): Promise<File> => {
     }
 };
 
+// Upload via XMLHttpRequest com progresso real (%) e detector de travamento (firewall FortiGate)
+const uploadWithXhr = (
+    baseUrl: string,
+    storagePath: string,
+    file: File,
+    onProgress?: (pct: number) => void,
+    stallTimeoutMs = 12000
+): Promise<void> => {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const url = `${baseUrl}/storage/v1/object/${STORAGE_BUCKET}/${storagePath}`;
+        let settled = false;
+        let lastLoaded = 0;
+
+        let stallTimer = window.setTimeout(() => {
+            if (!settled) {
+                settled = true;
+                xhr.abort();
+                reject(new Error('TIMEOUT_FIREWALL'));
+            }
+        }, stallTimeoutMs);
+
+        const resetStallTimer = () => {
+            window.clearTimeout(stallTimer);
+            stallTimer = window.setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    xhr.abort();
+                    reject(new Error('TIMEOUT_FIREWALL'));
+                }
+            }, 25000);
+        };
+
+        xhr.upload.onprogress = (ev) => {
+            if (ev.loaded > lastLoaded) {
+                lastLoaded = ev.loaded;
+                resetStallTimer();
+            }
+            if (ev.lengthComputable && ev.total > 0 && onProgress) {
+                onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+            }
+        };
+
+        xhr.onload = () => {
+            window.clearTimeout(stallTimer);
+            if (settled) return;
+            settled = true;
+            if (xhr.status >= 200 && xhr.status < 300) {
+                if (onProgress) onProgress(100);
+                resolve();
+            } else {
+                reject(new Error(`HTTP_${xhr.status}: ${xhr.responseText || xhr.statusText}`));
+            }
+        };
+
+        xhr.onerror = () => {
+            window.clearTimeout(stallTimer);
+            if (settled) return;
+            settled = true;
+            reject(new Error('NETWORK_ERROR'));
+        };
+
+        xhr.open('POST', url, true);
+        xhr.setRequestHeader('apikey', supabaseAnonKey);
+        xhr.setRequestHeader('Authorization', `Bearer ${supabaseAnonKey}`);
+        xhr.setRequestHeader('x-upsert', 'true');
+        xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+        xhr.send(file);
+    });
+};
+
 export const uploadK7PartMedia = async (
     partId: string,
     file: File,
     uploadedBy: string,
-    caption?: string
+    caption?: string,
+    onProgress?: (pct: number, sizeMb: string) => void
 ): Promise<K7PartMedia> => {
     const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|avi)$/i.test(file.name);
     const preparedFile = isVideo ? file : await compressImageIfNeeded(file);
+    const sizeMb = (preparedFile.size / (1024 * 1024)).toFixed(1);
     const safeName = preparedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storagePath = `trefila-k7-media/${partId}/${Date.now()}_${safeName}`;
 
-    // Proxy da Vercel tem limite de ~4,5 MB por requisição.
-    // Arquivos > 3,5 MB (especialmente vídeos) sobem direto no Supabase; se falhar, tenta via proxy.
-    const isLarge = preparedFile.size > 3.5 * 1024 * 1024;
-    const primaryClient = isLarge ? supabaseDirect : supabase;
-    const fallbackClient = isLarge ? supabase : supabaseDirect;
+    // Proxy da Vercel aceita até ~4,0 MB. Arquivos maiores (vídeos) precisam subir direto no Supabase.
+    const isLarge = preparedFile.size > 4.0 * 1024 * 1024;
+    if (onProgress) onProgress(1, sizeMb);
 
-    let uploadError: any = null;
     try {
-        const res = await primaryClient.storage
-            .from(STORAGE_BUCKET)
-            .upload(storagePath, preparedFile, { upsert: true, contentType: preparedFile.type || undefined });
-        uploadError = res.error;
-    } catch (e: any) {
-        uploadError = e;
-    }
-
-    if (uploadError) {
-        try {
-            const res2 = await fallbackClient.storage
-                .from(STORAGE_BUCKET)
-                .upload(storagePath, preparedFile, { upsert: true, contentType: preparedFile.type || undefined });
-            if (!res2.error) {
-                uploadError = null;
-            } else {
-                uploadError = res2.error;
+        if (isLarge) {
+            await uploadWithXhr(directSupabaseUrl, storagePath, preparedFile, (p) => onProgress?.(p, sizeMb), 10000);
+        } else {
+            // Arquivos <= 4 MB sobem pelo proxy (funciona inclusive na Wi-Fi da fábrica!)
+            try {
+                await uploadWithXhr(supabaseUrl, storagePath, preparedFile, (p) => onProgress?.(p, sizeMb), 15000);
+            } catch {
+                await uploadWithXhr(directSupabaseUrl, storagePath, preparedFile, (p) => onProgress?.(p, sizeMb), 10000);
             }
-        } catch (e2: any) {
-            uploadError = uploadError || e2;
         }
-    }
-
-    if (uploadError) {
-        const sizeMb = (preparedFile.size / (1024 * 1024)).toFixed(1);
-        const msg = String(uploadError?.message || uploadError || '');
-        if (isLarge && /413|payload|fetch|network/i.test(msg)) {
+    } catch (err: any) {
+        const msg = String(err?.message || err || '');
+        if (isLarge && /TIMEOUT_FIREWALL|NETWORK_ERROR|HTTP_413/i.test(msg)) {
             throw new Error(
-                `Vídeo de ${sizeMb} MB bloqueado pela rede/proxy. Tente no 4G/5G ou grave um vídeo mais curto (até 10s).`
+                `Vídeo de ${sizeMb} MB: na Wi-Fi da fábrica o firewall bloqueia vídeos acima de 4 MB. Desligue o Wi-Fi do celular (use 4G/5G) para enviar vídeos grandes!`
             );
         }
-        throw new Error(msg || 'Erro ao enviar arquivo para o armazenamento.');
+        throw new Error(msg || 'Erro ao enviar arquivo.');
     }
 
-    // Usa supabase.storage.getPublicUrl para respeitar proxy da fábrica na visualização
     const { data } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
     return {
         id: `k7m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
