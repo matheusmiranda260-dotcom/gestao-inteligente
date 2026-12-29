@@ -520,30 +520,100 @@ const TrefilaK7Viewer3D: React.FC<TrefilaK7Viewer3DProps> = ({
                 const dirZ = Math.cos(ang);
                 const radialVec = new THREE.Vector3(0, dirY, dirZ);
 
-                // ITEM 21 — Anel de Laminação Metal Duro (Ø125×Ø82×15mm) c/ chanfro e canal
+                // ITEM 21 — Anel de Laminação Metal Duro MODELO RO (MEDIDAS REAIS: Ø125,00 × Ø82,00 × 14,95mm)
+                // Perfil LatheGeometry real: furo interno Ø82mm, faces planas, chanfros 45° nos dois lados e canal central!
                 const anelGroup = new THREE.Group();
-                const carbideRing = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.24, 48), brushedSteel);
-                carbideRing.rotation.z = Math.PI / 2;
-                anelGroup.add(carbideRing);
-                [-0.12, 0.12].forEach((cx) => {
-                    const bevel = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.53, 0.04, 40), chromeMat);
-                    bevel.rotation.z = Math.PI / 2;
-                    bevel.position.x = cx;
-                    anelGroup.add(bevel);
-                });
-                const groove = new THREE.Mesh(new THREE.TorusGeometry(0.535, 0.036, 14, 40), darkOxide);
-                groove.rotation.y = Math.PI / 2;
-                anelGroup.add(groove);
+                const roProfile = [
+                    new THREE.Vector2(0.34, -0.075), // furo interno Ø82mm (borda esq)
+                    new THREE.Vector2(0.47, -0.075), // face lateral esq
+                    new THREE.Vector2(0.535, -0.028), // chanfro 45° esq
+                    new THREE.Vector2(0.518, 0.0),    // canal central de laminação
+                    new THREE.Vector2(0.535, 0.028),  // chanfro 45° dir
+                    new THREE.Vector2(0.47, 0.075),   // face lateral dir
+                    new THREE.Vector2(0.34, 0.075),   // furo interno Ø82mm (borda dir)
+                    new THREE.Vector2(0.34, -0.075),  // fecha seção
+                ];
+                const roGeo = new THREE.LatheGeometry(roProfile, 56);
+                const roRingMesh = new THREE.Mesh(roGeo, brushedSteel);
+                roRingMesh.rotation.z = Math.PI / 2;
+                anelGroup.add(roRingMesh);
+                // Friso escuro fino no fundo do canal de laminação
+                const grooveLine = new THREE.Mesh(new THREE.TorusGeometry(0.519, 0.012, 10, 48), darkOxide);
+                grooveLine.rotation.y = Math.PI / 2;
+                anelGroup.add(grooveLine);
                 anelGroup.position.set(passX, dirY * 0.62, dirZ * 0.62);
                 registerPart(anelGroup, 'aneis', new THREE.Vector3(side * 0.65, dirY * 0.85, dirZ * 0.85), radialVec);
 
-                // ITEM 22 — Rolamento do Rolo / Mancal (Ø82×Ø25×15mm)
+                // ITEM 22 — CONJUNTO CUBO CÔNICO PORTA-ANEL (47,85mm) + MANCAL Ø82×Ø25 + PORCA CASTELO 4 RASGOS (Ø90,15mm)
+                // Modelado fielmente dos vídeos asic-21_2/3/4 e fotos asic-21_6/8/9/11:
+                // Encaixa diretamente na haste Ø25mm do Item 3 (Pino de Refrigeração 145,07mm)!
                 const rolRoloGroup = new THREE.Group();
-                const mancal = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.085, 16, 32), brassMat);
-                mancal.rotation.y = Math.PI / 2;
-                rolRoloGroup.add(mancal);
+                const hubDir = side;
+
+                // 1) Base cônica preta do cubo porta-anel (com chanfro cônico característico)
+                const coneHubProfile = [
+                    new THREE.Vector2(0.21, -0.21),
+                    new THREE.Vector2(0.37, -0.21),
+                    new THREE.Vector2(0.41, -0.09),
+                    new THREE.Vector2(0.338, -0.09),
+                    new THREE.Vector2(0.338, 0.16),
+                    new THREE.Vector2(0.21, 0.16),
+                    new THREE.Vector2(0.21, -0.21),
+                ];
+                const coneHubMesh = new THREE.Mesh(new THREE.LatheGeometry(coneHubProfile, 44), darkOxide);
+                coneHubMesh.rotation.z = Math.PI / 2;
+                coneHubMesh.scale.y = hubDir;
+                rolRoloGroup.add(coneHubMesh);
+
+                // 2) Rebaixos planos paralelos na base do cubo (vistos no vídeo asic-21_4 aos 00:04–00:06)
+                [-0.36, 0.36].forEach((fz) => {
+                    const flatFace = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.32, 0.04), machinedSteel);
+                    flatFace.position.set(-hubDir * 0.15, 0, fz);
+                    rolRoloGroup.add(flatFace);
+                });
+
+                // 3) Porca Castelo de Travamento Ø90,15mm com 4 rasgos para chave gancho (foto asic-21_11 & vídeo 3/4!)
+                const castleNut = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.39, 0.39, 0.095, 40),
+                    makeMat(0x52463a, 0.72, 0.38)
+                );
+                castleNut.rotation.z = Math.PI / 2;
+                castleNut.position.x = hubDir * 0.13;
+                rolRoloGroup.add(castleNut);
+                // 4 rasgos radiais a 90° na porca castelo
+                for (let n = 0; n < 4; n++) {
+                    const na = (n * Math.PI) / 2;
+                    const notch = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.065, 0.065), socketDark);
+                    notch.position.set(hubDir * 0.135, Math.sin(na) * 0.375, Math.cos(na) * 0.375);
+                    rolRoloGroup.add(notch);
+                }
+
+                // 4) Rolamento / Mancal interno (pista + gaiola + bucha interna Ø25mm com 2 furos axiais)
+                const bearingCage = new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.042, 12, 32), brassMat);
+                bearingCage.rotation.y = Math.PI / 2;
+                bearingCage.position.x = hubDir * 0.11;
+                rolRoloGroup.add(bearingCage);
+
+                const innerBushing = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.21, 0.21, 0.38, 32),
+                    brushedSteel
+                );
+                innerBushing.rotation.z = Math.PI / 2;
+                rolRoloGroup.add(innerBushing);
+
+                // Furo central Ø25mm (onde desliza o Item 3) + 2 furos axiais de extração/lubrificação (vídeo 4!)
+                const bore25 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.41, 24), socketDark);
+                bore25.rotation.z = Math.PI / 2;
+                rolRoloGroup.add(bore25);
+                [-0.165, 0.165].forEach((hy) => {
+                    const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 12), socketDark);
+                    hole.rotation.z = Math.PI / 2;
+                    hole.position.set(-hubDir * 0.19, hy, 0);
+                    rolRoloGroup.add(hole);
+                });
+
                 rolRoloGroup.position.set(passX, dirY * 0.62, dirZ * 0.62);
-                registerPart(rolRoloGroup, 'rolamentos_rolo', new THREE.Vector3(side * 0.95, dirY * 1.15, dirZ * 1.15), radialVec);
+                registerPart(rolRoloGroup, 'rolamentos_rolo', new THREE.Vector3(side * 0.98, dirY * 1.15, dirZ * 1.15), radialVec);
 
                 // ITEM 3 — Pino de refrigeração com passagem direta (MODELAGEM REAL: 145,07mm)
                 // Baseado na foto c/ paquímetro (145,07mm) e vídeo 360° real da peça:
