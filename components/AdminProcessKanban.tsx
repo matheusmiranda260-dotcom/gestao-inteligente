@@ -867,6 +867,18 @@ const AdminProcessKanban: React.FC<AdminProcessKanbanProps> = ({
                         />
                         <button
                             type="button"
+                            onClick={() => {
+                                try { sessionStorage.removeItem('msm_fechamento_op_context'); } catch {}
+                                setPage('trefilaFechamentoOP');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] shadow-sm flex items-center gap-1 transition cursor-pointer"
+                            title="Abrir a Planilha de Fechamento de OP da Trefila em modo manual/avulso (sem precisar criar OP)"
+                        >
+                            <span>📊</span>
+                            <span>Planilha OP Manual</span>
+                        </button>
+                        <button
+                            type="button"
                             onClick={() => setIsNewModalOpen(true)}
                             className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] shadow-sm flex items-center gap-1 transition cursor-pointer"
                         >

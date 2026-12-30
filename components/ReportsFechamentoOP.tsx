@@ -2,7 +2,24 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import type { Page, ProductionOrderData, StockItem, User } from '../types';
 import { FioMaquinaBitolaOptions, CA60BitolaOptions } from '../types';
 import { loadAdminProcessStore, saveAdminProcessStore } from '../services/adminProcessService';
+import { supabase } from '../supabaseClient';
 import html2canvas from 'html2canvas';
+
+interface SavedManualFechamentoSheet {
+    id: string;
+    ordemProducao: string;
+    responsavel: string;
+    fioMaquinaEntrada: string;
+    bitolaProduzir: string;
+    modoLancamento: 'simples' | 'sublote';
+    selectedDate: string;
+    rows: FechamentoOPRow[];
+    savedAt: string;
+    savedBy: string;
+}
+
+const MANUAL_SHEETS_DB_ID = 'trefila_manual_fechamento_sheets_v1';
+const MANUAL_SHEETS_LOCAL_KEY = 'ita_trefila_manual_fechamento_sheets_v1';
 
 interface ReportsFechamentoOPProps {
     stock: StockItem[];
@@ -52,6 +69,12 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
     const [isSavingAdmin, setIsSavingAdmin] = useState<boolean>(false);
     const sheetOpenedAtRef = useRef<number>(Date.now());
 
+    // Planilhas Manuais Avulsas (salvas no Supabase sem precisar criar OP)
+    const [manualSheets, setManualSheets] = useState<SavedManualFechamentoSheet[]>([]);
+    const [activeManualSheetId, setActiveManualSheetId] = useState<string | null>(null);
+    const [showManualHistory, setShowManualHistory] = useState<boolean>(false);
+    const [savingManual, setSavingManual] = useState<boolean>(false);
+
     // 2. Report States
     const [ordemProducao, setOrdemProducao] = useState<string>('');
     const [responsavel, setResponsavel] = useState<string>('');
@@ -82,6 +105,114 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
         const id = Math.random().toString(36).substring(2, 9);
         setToasts(prev => [...prev, { message, type, id }]);
         setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 5000);
+    };
+
+    // Carregar planilhas manuais salvas
+    useEffect(() => {
+        let mounted = true;
+        (async () => {
+            try {
+                const { data, error } = await supabase
+                    .from('pcp_shift_config')
+                    .select('work_days')
+                    .eq('id', MANUAL_SHEETS_DB_ID)
+                    .maybeSingle();
+                if (!error && data?.work_days && Array.isArray(data.work_days.sheets)) {
+                    if (mounted) setManualSheets(data.work_days.sheets);
+                    try { localStorage.setItem(MANUAL_SHEETS_LOCAL_KEY, JSON.stringify(data.work_days.sheets)); } catch {}
+                    return;
+                }
+            } catch {}
+            try {
+                const raw = localStorage.getItem(MANUAL_SHEETS_LOCAL_KEY);
+                if (raw && mounted) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) setManualSheets(parsed);
+                }
+            } catch {}
+        })();
+        return () => { mounted = false; };
+    }, []);
+
+    const persistManualSheets = async (next: SavedManualFechamentoSheet[]) => {
+        setManualSheets(next);
+        try { localStorage.setItem(MANUAL_SHEETS_LOCAL_KEY, JSON.stringify(next)); } catch {}
+        try {
+            await supabase.from('pcp_shift_config').upsert(
+                {
+                    id: MANUAL_SHEETS_DB_ID,
+                    work_start: String(next.length),
+                    work_end: 'manual_v1',
+                    lunch_start: '00:00',
+                    lunch_end: '00:00',
+                    work_days: { sheets: next, updatedAt: new Date().toISOString() },
+                    updated_at: new Date().toISOString(),
+                },
+                { onConflict: 'id' }
+            );
+        } catch {}
+    };
+
+    const handleSaveManualSheet = async () => {
+        setSavingManual(true);
+        try {
+            const nowIso = new Date().toISOString();
+            const id = activeManualSheetId || `man-${Date.now()}`;
+            const entry: SavedManualFechamentoSheet = {
+                id,
+                ordemProducao: ordemProducao.trim() || `AVULSA-${selectedDate}`,
+                responsavel: responsavel.trim() || currentUser?.username || '',
+                fioMaquinaEntrada,
+                bitolaProduzir,
+                modoLancamento,
+                selectedDate,
+                rows,
+                savedAt: nowIso,
+                savedBy: currentUser?.username || 'gestor',
+            };
+            const exists = manualSheets.some(s => s.id === id);
+            const next = exists
+                ? manualSheets.map(s => (s.id === id ? entry : s))
+                : [entry, ...manualSheets];
+            await persistManualSheets(next);
+            setActiveManualSheetId(id);
+            showToast(`💾 Planilha Manual "${entry.ordemProducao}" salva com sucesso!`, 'success');
+        } finally {
+            setSavingManual(false);
+        }
+    };
+
+    const handleLoadManualSheet = (sheet: SavedManualFechamentoSheet) => {
+        setActiveManualSheetId(sheet.id);
+        setOrdemProducao(sheet.ordemProducao || '');
+        setResponsavel(sheet.responsavel || '');
+        setFioMaquinaEntrada(sheet.fioMaquinaEntrada || '');
+        setBitolaProduzir(sheet.bitolaProduzir || '');
+        setModoLancamento(sheet.modoLancamento === 'simples' ? 'simples' : 'sublote');
+        if (sheet.selectedDate) setSelectedDate(sheet.selectedDate);
+        if (Array.isArray(sheet.rows) && sheet.rows.length > 0) setRows(sheet.rows);
+        setShowManualHistory(false);
+        showToast(`📂 Planilha "${sheet.ordemProducao}" carregada!`, 'info');
+    };
+
+    const handleDeleteManualSheet = async (sheet: SavedManualFechamentoSheet) => {
+        if (!window.confirm(`Excluir a planilha manual "${sheet.ordemProducao}"?`)) return;
+        const next = manualSheets.filter(s => s.id !== sheet.id);
+        await persistManualSheets(next);
+        if (activeManualSheetId === sheet.id) setActiveManualSheetId(null);
+        showToast('🗑️ Planilha manual excluída.', 'info');
+    };
+
+    const handleNewBlankManualSheet = () => {
+        setActiveManualSheetId(null);
+        setOrdemProducao('');
+        setResponsavel(currentUser?.username || '');
+        setFioMaquinaEntrada('');
+        setBitolaProduzir('');
+        setSelectedDate(new Date().toLocaleDateString('sv'));
+        setRows(Array.from({ length: 8 }, createEmptyRow));
+        setShowManualHistory(false);
+        showToast('📄 Nova planilha manual em branco pronta para preencher!', 'info');
     };
 
     // Preenchimento automático (ou restauração de rascunho) quando aberta pelo Processos ADM
@@ -1003,6 +1134,104 @@ const ReportsFechamentoOP: React.FC<ReportsFechamentoOPProps> = ({ stock = [], p
                     </div>
                 ))}
             </div>
+
+            {/* Faixa de Modo Manual / Avulso (quando aberta sem vínculo com OP do ADM) */}
+            {!adminContext && (
+                <div className="mb-4 rounded-2xl bg-gradient-to-r from-[#0F3F5C] via-[#134E6F] to-[#1D5F82] text-white p-3.5 shadow-md border border-sky-400/30 no-print space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="min-w-0">
+                            <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                                ✍️ Planilha Avulsa / Manual (Sem precisar criar OP)
+                            </div>
+                            <div className="text-xs sm:text-sm font-bold text-sky-100">
+                                {activeManualSheetId
+                                    ? `Editando planilha salva: OP #${ordemProducao || 'Avulsa'} — preencha, salve, imprima ou envie no WhatsApp.`
+                                    : 'Preencha manualmente os lotes, pesos e bitolas abaixo — os totais e rendimentos calculam na hora.'}
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                                type="button"
+                                disabled={savingManual}
+                                onClick={handleSaveManualSheet}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black shadow-sm transition cursor-pointer"
+                            >
+                                {savingManual ? 'Salvando...' : '💾 Salvar Planilha'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setShowManualHistory(v => !v)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer border ${
+                                    showManualHistory
+                                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                                        : 'bg-white/15 hover:bg-white/25 text-white border-white/20'
+                                }`}
+                            >
+                                📂 Salvas ({manualSheets.length})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleNewBlankManualSheet}
+                                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-black transition cursor-pointer"
+                            >
+                                ➕ Nova em Branco
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setPage('adminProcesses')}
+                                className="px-2.5 py-1.5 rounded-xl bg-slate-900/40 hover:bg-slate-900/60 border border-white/15 text-sky-100 text-xs font-bold transition cursor-pointer"
+                            >
+                                ↩️ ADM
+                            </button>
+                        </div>
+                    </div>
+
+                    {showManualHistory && (
+                        <div className="bg-slate-950/40 rounded-xl p-2.5 border border-white/15">
+                            {manualSheets.length === 0 ? (
+                                <div className="text-xs text-sky-200/80 text-center py-2">
+                                    Nenhuma planilha manual salva ainda. Preencha abaixo e clique em <strong>💾 Salvar Planilha</strong>.
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-52 overflow-y-auto">
+                                    {manualSheets.map((s) => {
+                                        const filledCount = (s.rows || []).filter(r => !r.isSeparator && (r.lote || r.pesoEtiqueta)).length;
+                                        return (
+                                            <div
+                                                key={s.id}
+                                                className={`p-2 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                                                    activeManualSheetId === s.id
+                                                        ? 'bg-amber-400/20 border-amber-300 text-white'
+                                                        : 'bg-white/10 border-white/15 text-sky-50'
+                                                }`}
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleLoadManualSheet(s)}
+                                                    className="text-left min-w-0 flex-1 cursor-pointer"
+                                                >
+                                                    <div className="font-black truncate">OP #{s.ordemProducao}</div>
+                                                    <div className="text-[10px] text-sky-200 truncate">
+                                                        {s.selectedDate?.split('-').reverse().join('/')} • {filledCount} lote(s) • {s.bitolaProduzir || 's/ bitola'}
+                                                    </div>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteManualSheet(s)}
+                                                    className="px-1.5 py-0.5 rounded bg-rose-500/30 hover:bg-rose-500 text-white text-[10px] font-black cursor-pointer shrink-0"
+                                                    title="Excluir"
+                                                >
+                                                    ✕
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* Faixa de Integração com Processos ADM */}
             {adminContext && (
