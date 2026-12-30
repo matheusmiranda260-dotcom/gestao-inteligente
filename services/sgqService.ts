@@ -82,6 +82,7 @@ export interface SgqDocumentItem {
     revision: string;
     updatedAt: string; // YYYY-MM-DD or ''
     notes?: string;
+    alertActive?: boolean; // Alerta de pendência / ajuste necessário neste item
     highlight?: boolean;
     attachments: SgqAttachment[];
 }
