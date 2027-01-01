@@ -80,7 +80,7 @@ const PersonalFinanceVaultModal: React.FC<PersonalFinanceVaultModalProps> = ({
     const [scanningAI, setScanningAI] = useState(false);
     const [scanError, setScanError] = useState('');
     const [purchaseDraft, setPurchaseDraft] = useState<{
-        modality: 'card' | 'fixed'; // Cartão de Crédito vs Conta Fixa / Avulsa
+        modality: 'card' | 'fixed' | 'entrada'; // Cartão de Crédito vs Conta Fixa vs Entrada/Receita
         startMonthKey: string;
         cardColId: string;
         merchant: string;
@@ -400,12 +400,14 @@ const PersonalFinanceVaultModal: React.FC<PersonalFinanceVaultModalProps> = ({
         }
     };
 
-    const openManualPurchaseDraft = (presetModality: 'card' | 'fixed' = 'card', presetColId?: string) => {
+    const openManualPurchaseDraft = (presetModality: 'card' | 'fixed' | 'entrada' = 'card', presetColId?: string) => {
         const defaultCardId =
             presetColId ||
             (presetModality === 'card'
                 ? (selectedCardFilter !== 'ALL' && cardCols.some(c => c.id === selectedCardFilter) ? selectedCardFilter : cardCols[0]?.id || 'pix_debito')
-                : (saidaCols.find(c => !c.isCard)?.id || 'pix_debito'));
+                : presetModality === 'entrada'
+                    ? (entradaCols[0]?.id || 'entrada_avulsa')
+                    : (saidaCols.find(c => !c.isCard)?.id || 'pix_debito'));
         setScanError('');
         setPurchaseDraft({
             modality: presetModality,
@@ -430,12 +432,53 @@ const PersonalFinanceVaultModal: React.FC<PersonalFinanceVaultModalProps> = ({
         const installments = Math.max(1, Math.min(24, Number(purchaseDraft.installments) || 1));
         const parcelValue = Math.round((total / installments) * 100) / 100;
         const startIdx = Math.max(0, store.months.findIndex((m) => m.key === (purchaseDraft.startMonthKey || selectedMonthKey)));
-        const cardCol = store.columns.find((c) => c.id === purchaseDraft.cardColId);
-        const cardName = cardCol ? cardCol.name : 'PIX / Débito';
+        const targetCol = store.columns.find((c) => c.id === purchaseDraft.cardColId);
+        const isEntrada = purchaseDraft.modality === 'entrada';
 
-        const createdPurchases: CardPurchaseItem[] = [];
         let nextMonths = [...store.months];
         let nextExtras = [...(store.extras || [])];
+
+        if (isEntrada) {
+            for (let i = 0; i < installments; i++) {
+                const targetMonth = nextMonths[startIdx + i];
+                if (!targetMonth) break;
+                const instLabel = installments > 1 ? ` (${i + 1}/${installments})` : '';
+                if (targetCol && purchaseDraft.addToBill) {
+                    nextMonths = nextMonths.map((m) =>
+                        m.key === targetMonth.key
+                            ? {
+                                  ...m,
+                                  values: {
+                                      ...m.values,
+                                      [targetCol.id]: Math.round((Number(m.values[targetCol.id] || 0) + parcelValue) * 100) / 100,
+                                  },
+                              }
+                            : m
+                    );
+                } else {
+                    nextExtras.push({
+                        id: `ext-in-${Date.now()}-${i}`,
+                        monthKey: targetMonth.key,
+                        type: 'entrada',
+                        description: `${purchaseDraft.merchant.trim()}${instLabel}`,
+                        amount: parcelValue,
+                        paid: false,
+                        date: purchaseDraft.date,
+                    });
+                }
+            }
+            await persist({
+                ...store,
+                months: nextMonths,
+                extras: nextExtras,
+            });
+            setPurchaseDraft(null);
+            return;
+        }
+
+        const cardCol = targetCol;
+        const cardName = cardCol ? cardCol.name : 'PIX / Débito';
+        const createdPurchases: CardPurchaseItem[] = [];
 
         for (let i = 0; i < installments; i++) {
             const targetMonth = nextMonths[startIdx + i];
@@ -601,7 +644,7 @@ const PersonalFinanceVaultModal: React.FC<PersonalFinanceVaultModalProps> = ({
                             onClick={() => openManualPurchaseDraft('card')}
                             className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer shadow-sm"
                         >
-                            ➕ <span className="hidden sm:inline">Lançar Conta / Compra</span><span className="sm:hidden">Lançar</span>
+                            ➕ <span className="hidden sm:inline">Lançar Entrada / Saída</span><span className="sm:hidden">Lançar</span>
                         </button>
                         <button
                             type="button"
@@ -1422,10 +1465,10 @@ const PersonalFinanceVaultModal: React.FC<PersonalFinanceVaultModalProps> = ({
                                     </div>
                                 )}
 
-                                {/* 2. Modalidade: Cartão de Crédito vs Conta Fixa / Avulsa */}
+                                {/* 2. Modalidade: Cartão de Crédito vs Conta Fixa vs Entrada / Receita */}
                                 <div>
                                     <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">1. Escolha a Modalidade *</label>
-                                    <div className="grid grid-cols-2 gap-2">
+                                    <div className="grid grid-cols-3 gap-1.5">
                                         <button
                                             type="button"
                                             onClick={() =>
@@ -1436,13 +1479,13 @@ const PersonalFinanceVaultModal: React.FC<PersonalFinanceVaultModalProps> = ({
                                                     addToBill: true,
                                                 })
                                             }
-                                            className={`py-2 px-3 rounded-xl border text-xs font-black cursor-pointer transition ${
+                                            className={`py-2 px-2 rounded-xl border text-[11px] font-black cursor-pointer transition ${
                                                 purchaseDraft.modality === 'card'
                                                     ? 'bg-[#13325c] text-white border-[#13325c] shadow-sm'
                                                     : 'bg-slate-50 text-slate-700 border-slate-200'
                                             }`}
                                         >
-                                            💳 Cartão de Crédito
+                                            💳 Cartão
                                         </button>
                                         <button
                                             type="button"
@@ -1454,22 +1497,44 @@ const PersonalFinanceVaultModal: React.FC<PersonalFinanceVaultModalProps> = ({
                                                     addToBill: true,
                                                 })
                                             }
-                                            className={`py-2 px-3 rounded-xl border text-xs font-black cursor-pointer transition ${
+                                            className={`py-2 px-2 rounded-xl border text-[11px] font-black cursor-pointer transition ${
                                                 purchaseDraft.modality === 'fixed'
                                                     ? 'bg-[#7f1d1d] text-white border-[#7f1d1d] shadow-sm'
                                                     : 'bg-slate-50 text-slate-700 border-slate-200'
                                             }`}
                                         >
-                                            📄 Conta Fixa / PIX
+                                            📄 Conta Fixa
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setPurchaseDraft({
+                                                    ...purchaseDraft,
+                                                    modality: 'entrada',
+                                                    cardColId: entradaCols[0]?.id || 'entrada_avulsa',
+                                                    addToBill: true,
+                                                })
+                                            }
+                                            className={`py-2 px-2 rounded-xl border text-[11px] font-black cursor-pointer transition ${
+                                                purchaseDraft.modality === 'entrada'
+                                                    ? 'bg-[#14532d] text-white border-[#14532d] shadow-sm'
+                                                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                            }`}
+                                        >
+                                            🟢 Entrada
                                         </button>
                                     </div>
                                 </div>
 
-                                {/* 3. Qual Cartão / Conta + Mês de Início */}
+                                {/* 3. Qual Cartão / Conta / Entrada + Mês de Início */}
                                 <div className="grid grid-cols-2 gap-2.5">
                                     <div>
                                         <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">
-                                            {purchaseDraft.modality === 'card' ? '2. Qual Cartão? *' : '2. Qual Conta? *'}
+                                            {purchaseDraft.modality === 'card'
+                                                ? '2. Qual Cartão? *'
+                                                : purchaseDraft.modality === 'entrada'
+                                                    ? '2. Qual Entrada / Origem? *'
+                                                    : '2. Qual Conta? *'}
                                         </label>
                                         <select
                                             value={purchaseDraft.cardColId}
@@ -1480,6 +1545,11 @@ const PersonalFinanceVaultModal: React.FC<PersonalFinanceVaultModalProps> = ({
                                                 <>
                                                     {cardCols.map((c) => <option key={c.id} value={c.id}>💳 {c.name} {c.dueLabel ? `(${c.dueLabel})` : ''}</option>)}
                                                     <option value="pix_debito">💵 PIX / Débito</option>
+                                                </>
+                                            ) : purchaseDraft.modality === 'entrada' ? (
+                                                <>
+                                                    {entradaCols.map((c) => <option key={c.id} value={c.id}>🟢 {c.name} {c.dueLabel ? `(${c.dueLabel})` : ''}</option>)}
+                                                    <option value="entrada_avulsa">💵 Receita Avulsa no Mês</option>
                                                 </>
                                             ) : (
                                                 <>
