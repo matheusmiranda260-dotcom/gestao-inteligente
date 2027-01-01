@@ -55,6 +55,7 @@ export interface CardPurchaseItem {
     date: string; // YYYY-MM-DD
     total: number;
     installmentLabel?: string; // Ex: "1/3"
+    addedToBill?: boolean; // true se o valor foi somado automaticamente na coluna do mês
     items: ReceiptLineItem[]; // Ex: [{name: "Pão Francês", price: 8.5}, {name: "Leite 1L", price: 5.99}]
     notes?: string;
     createdAt: string;
