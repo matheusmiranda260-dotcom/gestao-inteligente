@@ -41,6 +41,7 @@ import DocumentManager from './components/DocumentManager';
 import MaintenanceManager from './components/MaintenanceManager';
 import QualitySGQManager from './components/QualitySGQManager';
 import TrefilaK7ManagerModal from './components/TrefilaK7ManagerModal';
+import PersonalFinanceVaultModal from './components/PersonalFinanceVaultModal';
 import {
     CalibrationAlertsSummary,
     getCalibrationAlertsSummary,
@@ -177,6 +178,23 @@ const App: React.FC = () => {
     const [calibrationAlerts, setCalibrationAlerts] = useState<CalibrationAlertsSummary | null>(null);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isK7QuickModalOpen, setIsK7QuickModalOpen] = useState(false);
+    const [isPersonalVaultOpen, setIsPersonalVaultOpen] = useState(false);
+    const vaultTapCountRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
+
+    const handleSecretLampTap = () => {
+        if ((currentUser?.username || '').trim().toLowerCase() !== 'gestor') return;
+        const now = Date.now();
+        if (now - vaultTapCountRef.current.lastAt > 1500) {
+            vaultTapCountRef.current = { count: 1, lastAt: now };
+        } else {
+            vaultTapCountRef.current.count += 1;
+            vaultTapCountRef.current.lastAt = now;
+        }
+        if (vaultTapCountRef.current.count >= 3) {
+            vaultTapCountRef.current = { count: 0, lastAt: 0 };
+            setIsPersonalVaultOpen(true);
+        }
+    };
     const [isPcpFullscreen, setIsPcpFullscreen] = useState<boolean>(() => {
         return localStorage.getItem('pcp_fullscreen_mode') === 'true';
     });
@@ -5093,7 +5111,12 @@ const App: React.FC = () => {
 
                         <div className="flex-1 flex justify-center px-2 sm:mx-4 overflow-hidden h-[32px] sm:h-[36px]">
                             <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-6 py-1 bg-gradient-to-r from-blue-50 to-slate-50 rounded-full border border-blue-100 shadow-sm w-full max-w-[500px]">
-                                <span className="text-sm sm:text-lg leading-none">💡</span>
+                                <span
+                                    onClick={handleSecretLampTap}
+                                    className="text-sm sm:text-lg leading-none select-none"
+                                >
+                                    💡
+                                </span>
                                 <span key={fraseIndex} className="text-[#0F3F5C] text-[10px] sm:text-xs font-bold italic tracking-tight sm:tracking-wide truncate animate-fade-in flex-1 text-center">
                                     "{motivacionais[fraseIndex]}"
                                 </span>
@@ -5438,6 +5461,13 @@ const App: React.FC = () => {
                         onClose={() => setIsK7QuickModalOpen(false)}
                         currentUser={currentUser}
                         showNotification={showNotification}
+                    />
+                )}
+                {isPersonalVaultOpen && (currentUser?.username || '').trim().toLowerCase() === 'gestor' && (
+                    <PersonalFinanceVaultModal
+                        isOpen={isPersonalVaultOpen}
+                        onClose={() => setIsPersonalVaultOpen(false)}
+                        currentUser={currentUser}
                     />
                 )}
             </main>
